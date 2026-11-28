@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/recommendations/recommendation_provider.dart';
 import '../../core/recommendations/recommendation_service.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/download_manager_service.dart';
@@ -772,14 +773,54 @@ class _IntegrationsSettingsPage extends StatelessWidget {
               enabled: settings.recSourceEnabled,
               leading: const Icon(Icons.auto_awesome),
               title: const Text('Autoplay similar songs'),
-              subtitle: Text(
-                  "When your queue ends, sends the playing song's title and artist to $sourceName to find similar songs"),
+              subtitle: const Text(
+                  'Keep the queue going with similar songs when playback ends'),
               trailing: Switch(
                 value: settings.autoplaySimilar,
                 onChanged: settings.recSourceEnabled
                     ? (val) => settings.setAutoplaySimilar(val)
                     : null,
                 activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            ListTile(
+              enabled: settings.recSourceEnabled && settings.autoplaySimilar,
+              leading: const Icon(Icons.queue_music_outlined),
+              title: const Text('Autoplay & Radio source'),
+              subtitle: const Text(
+                  'Source used for similar tracks and artist/song radio'),
+              trailing: DropdownButton<String>(
+                value: settings.autoplayProviderId ==
+                            SettingsService.autoplayAuto ||
+                        providers.any((p) =>
+                            p.id == settings.autoplayProviderId &&
+                            (!p.needsLogin || p.isLoggedIn) &&
+                            p.capabilities
+                                .contains(RecCapability.similarTracks))
+                    ? settings.autoplayProviderId
+                    : SettingsService.autoplayAuto,
+                underline: const SizedBox.shrink(),
+                items: [
+                  const DropdownMenuItem(
+                    value: SettingsService.autoplayAuto,
+                    child: Text('Auto'),
+                  ),
+                  for (final p in providers)
+                    if ((!p.needsLogin || p.isLoggedIn) &&
+                        p.capabilities.contains(RecCapability.similarTracks))
+                      DropdownMenuItem(
+                        value: p.id,
+                        child: Text(p.displayName),
+                      ),
+                ],
+                onChanged:
+                    settings.recSourceEnabled && settings.autoplaySimilar
+                        ? (id) {
+                            if (id != null) {
+                              settings.setAutoplayProviderId(id);
+                            }
+                          }
+                        : null,
               ),
             ),
             ListTile(

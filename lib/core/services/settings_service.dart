@@ -58,6 +58,7 @@ class SettingsService extends ChangeNotifier {
   // New settings
   static const String _keyUseLastFmRecommendations = 'use_lastfm_recs';
   static const String _keyRecProvider = 'rec_provider';
+  static const String _keyAutoplayProvider = 'autoplay_provider';
   static const String _keyUseAddonCatalogRecs = 'use_addon_catalog_recs';
   static const String _keyAutoplaySimilar = 'autoplay_similar';
   static const String _keyEnablePrefetch = 'enable_prefetch';
@@ -629,6 +630,19 @@ class SettingsService extends ChangeNotifier {
   bool get autoplayActive => autoplaySimilar && recSourceEnabled;
   Future<void> setRecProviderId(String value) async {
     await _box.put(_keyRecProvider, value);
+    notifyListeners();
+  }
+
+  /// Autoplay / radio source: `'auto'` (follow home source / fallback) or a
+  /// specific `RecommendationProvider.id`.
+  static const String autoplayAuto = 'auto';
+
+  String get autoplayProviderId =>
+      (_box.get(_keyAutoplayProvider, defaultValue: autoplayAuto) as String?) ??
+      autoplayAuto;
+
+  Future<void> setAutoplayProviderId(String value) async {
+    await _box.put(_keyAutoplayProvider, value);
     notifyListeners();
   }
 

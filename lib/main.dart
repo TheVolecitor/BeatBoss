@@ -20,10 +20,13 @@ import 'core/services/last_fm_service.dart';
 import 'core/services/listenbrainz_service.dart';
 import 'core/services/youtube_service.dart';
 import 'core/services/spotify_service.dart';
+import 'core/recommendations/apple_music_recommendation_provider.dart';
 import 'core/recommendations/autoplay_controller.dart';
+import 'core/recommendations/deezer_recommendation_provider.dart';
 import 'core/recommendations/lastfm_recommendation_provider.dart';
 import 'core/recommendations/listenbrainz_recommendation_provider.dart';
 import 'core/recommendations/recommendation_service.dart';
+import 'core/recommendations/ytmusic_recommendation_provider.dart';
 
 import 'features/app_shell.dart';
 
@@ -124,13 +127,16 @@ void main() async {
       print('Error initializing ListenBrainz: $e');
     }
 
-    // Recommendations: Last.fm & ListenBrainz providers.
+    // Recommendations: Last.fm, ListenBrainz, YouTube Music, Deezer & Apple Music Charts.
     final recommendationService = RecommendationService(
       settings: settingsService,
       addons: addonService,
       providers: [
-        LastFmRecommendationProvider(lastFmService),
+        YtMusicRecommendationProvider(history: historyService),
+        DeezerRecommendationProvider(history: historyService),
+        AppleMusicRecommendationProvider(),
         ListenBrainzRecommendationProvider(listenBrainzService),
+        LastFmRecommendationProvider(lastFmService),
       ],
     );
     try {

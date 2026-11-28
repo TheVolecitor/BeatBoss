@@ -286,6 +286,163 @@ class YtMusicInnerTube {
     );
   }
 
+  /// Fetches YouTube Music's global/regional Top Charts (`FEmusic_charts`).
+  Future<List<AddonTrack>> getCharts({String addonId = 'ytmusic'}) async {
+    final json = await _post('browse', {'browseId': 'FEmusic_charts'});
+    if (json == null) return const [];
+
+    final tracks = <AddonTrack>[];
+    final seen = <String>{};
+    void add(AddonTrack t, bool _) {
+      if (t.id.isNotEmpty && seen.add(t.id)) tracks.add(t);
+    }
+
+    final sections = json['contents']?['singleColumnBrowseResultsRenderer']
+            ?['tabs']?[0]?['tabRenderer']?['content']?['sectionListRenderer']
+        ?['contents'] as List?;
+    if (sections == null) return const [];
+
+    for (final section in sections) {
+      if (section is! Map) continue;
+      final shelf = section['musicCarouselShelfRenderer'] ??
+          section['musicShelfRenderer'];
+      if (shelf is! Map) continue;
+      final contents = shelf['contents'] as List?;
+      if (contents == null) continue;
+      for (final item in contents) {
+        if (item is! Map) continue;
+        final listItem = item['musicResponsiveListItemRenderer'] as Map?;
+        if (listItem != null) {
+          _parseListItem(
+            listItem,
+            shelfHint: 'songs',
+            addonId: addonId,
+            onTrack: add,
+          );
+          continue;
+        }
+        final twoRow = item['musicTwoRowItemRenderer'] as Map?;
+        if (twoRow != null) {
+          final nav = twoRow['navigationEndpoint'] as Map?;
+          final vid = nav?['watchEndpoint']?['videoId']?.toString() ?? '';
+          if (vid.isEmpty) continue;
+          final title = _runsText(twoRow['title']?['runs']);
+          if (title.isEmpty) continue;
+          final subRuns = _textRuns(twoRow['subtitle']?['runs']);
+          add(
+            AddonTrack(
+              id: vid,
+              title: title,
+              artist: _pickArtistFromRuns(subRuns) ?? 'YouTube Music',
+              artworkURL: _bestThumb(twoRow) ??
+                  'https://i.ytimg.com/vi/$vid/sddefault.jpg',
+              addonId: addonId,
+            ),
+            false,
+          );
+        }
+      }
+    }
+    return tracks;
+  }
+
+  /// Fetches YouTube Music's Up Next radio queue (`RDAMVM<videoId>`) for
+  /// autoplay and song radio.
+  Future<List<AddonTrack>> getRadioTracks(
+    String videoId, {
+    String addonId = 'ytmusic',
+  }) async {
+    if (videoId.isEmpty) return const [];
+    final json = await _post('next', {
+      'videoId': videoId,
+      'playlistId': 'RDAMVM$videoId',
+    });
+    if (json == null) return const [];
+
+    final contents = json['contents']
+            ?['singleColumnMusicWatchNextResultsRenderer']?['tabbedRenderer']
+        ?['watchNextTabbedResultsRenderer']?['tabs']?[0]?['tabRenderer']
+        ?['content']?['musicQueueRenderer']?['content']
+        ?['playlistPanelRenderer']?['contents'] as List?;
+    if (contents == null) return const [];
+
+    final tracks = <AddonTrack>[];
+    final seen = <String>{videoId};
+    for (final entry in contents) {
+      final r = entry is Map
+          ? entry['playlistPanelVideoRenderer'] as Map?
+          : null;
+      if (r == null) continue;
+      final vid = r['videoId']?.toString() ?? '';
+      if (vid.isEmpty || !seen.add(vid)) continue;
+      final title = _runsText(r['title']?['runs']);
+      if (title.isEmpty) continue;
+      final byRuns = _textRuns(r['longBylineText']?['runs'] ??
+          r['shortBylineText']?['runs']);
+      final durText = _runsText(r['lengthText']?['runs']);
+      tracks.add(AddonTrack(
+        id: vid,
+        title: title,
+        artist: _pickArtistFromRuns(byRuns) ?? 'YouTube Music',
+        duration: _pickDurationFromRuns([durText]) ?? _pickDurationFromRuns(byRuns),
+        artworkURL:
+            _bestThumb(r) ?? 'https://i.ytimg.com/vi/$vid/sddefault.jpg',
+        addonId: addonId,
+      ));
+    }
+    return tracks;
+  }
+
+  /// Fetches related artists ("Fans might also like") from an artist's YTM page.
+  Future<List<AddonArtist>> getArtistRelated(
+    String artistId, {
+    String addonId = 'ytmusic',
+  }) async {
+    if (artistId.isEmpty) return const [];
+    final json = await _post('browse', {'browseId': artistId});
+    if (json == null) return const [];
+
+    final sections = json['contents']?['singleColumnBrowseResultsRenderer']
+            ?['tabs']?[0]?['tabRenderer']?['content']?['sectionListRenderer']
+        ?['contents'] as List?;
+    if (sections == null) return const [];
+
+    final artists = <AddonArtist>[];
+    final seen = <String>{artistId};
+    for (final section in sections) {
+      if (section is! Map) continue;
+      final carousel = section['musicCarouselShelfRenderer'] as Map?;
+      if (carousel == null) continue;
+      final contents = carousel['contents'] as List?;
+      if (contents == null) continue;
+      for (final item in contents) {
+        final twoRow = item is Map
+            ? item['musicTwoRowItemRenderer'] as Map?
+            : null;
+        if (twoRow == null) continue;
+        final browse =
+            twoRow['navigationEndpoint']?['browseEndpoint'] as Map?;
+        final browseId = browse?['browseId']?.toString() ?? '';
+        final pageType = browse?['browseEndpointContextSupportedConfigs']
+                ?['browseEndpointContextMusicConfig']?['pageType']
+            ?.toString();
+        if (pageType == 'MUSIC_PAGE_TYPE_ARTIST' ||
+            browseId.startsWith('UC')) {
+          if (!seen.add(browseId)) continue;
+          final name = _runsText(twoRow['title']?['runs']);
+          if (name.isEmpty) continue;
+          artists.add(AddonArtist(
+            id: browseId,
+            name: name,
+            artworkURL: _bestThumb(twoRow),
+            addonId: addonId,
+          ));
+        }
+      }
+    }
+    return artists;
+  }
+
   /// Fetches full album metadata and tracklist (`MPREb_...`).
   Future<AddonAlbum?> getAlbumDetail(
     String albumId, {

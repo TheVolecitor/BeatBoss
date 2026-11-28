@@ -51,6 +51,18 @@ class RecommendationService extends ChangeNotifier {
         orElse: () => _providers.first,
       );
 
+  /// Primary provider for autoplay and artist/song radio.
+  RecommendationProvider get autoplayProvider {
+    final id = _settings.autoplayProviderId;
+    if (id != SettingsService.autoplayAuto) {
+      final match = _providers.where((p) => p.id == id).firstOrNull;
+      if (match != null && (!match.needsLogin || match.isLoggedIn)) {
+        return match;
+      }
+    }
+    return active;
+  }
+
   /// A recommendation source is switched on in Settings (not "Off").
   bool get sourceEnabled => _settings.recSourceEnabled;
 
@@ -357,32 +369,69 @@ class RecommendationService extends ChangeNotifier {
 
   /// Tracks similar to a song. Addon names are often decorated, so
   /// cleaned-up variants are tried when the original isn't recognised.
+  /// Falls back to other configured providers if [active] returns empty
+  /// (e.g. if Last.fm is unavailable or a charts-only source is active).
   Future<List<RecTrack>> similarTracksOf(String artist, String title,
       {int limit = 50}) async {
     if (!sourceEnabled) return const [];
-    for (final v in lookupVariants(artist, title)) {
-      final found = await active.similarTracks(v.artist, v.title, limit: limit);
-      if (found.isNotEmpty) return found;
+    final variants = lookupVariants(artist, title);
+    final primary = autoplayProvider;
+    final ordered = [
+      primary,
+      ..._providers.where((p) =>
+          p.id != primary.id &&
+          (!p.needsLogin || p.isLoggedIn) &&
+          p.capabilities.contains(RecCapability.similarTracks)),
+    ];
+    for (final provider in ordered) {
+      for (final v in variants) {
+        final found = await provider.similarTracks(v.artist, v.title, limit: limit);
+        if (found.isNotEmpty) return found;
+      }
     }
     return const [];
   }
 
-  /// Artists similar to [artist] (any credit format).
+  /// Artists similar to [artist] (any credit format). Falls back to other
+  /// providers if [autoplayProvider] returns empty.
   Future<List<RecArtist>> similarArtistsOf(String artist, {int limit = 20}) async {
     if (!sourceEnabled) return const [];
-    for (final name in artistVariants(artist)) {
-      final found = await active.similarArtists(name, limit: limit);
-      if (found.isNotEmpty) return found;
+    final variants = artistVariants(artist);
+    final primary = autoplayProvider;
+    final ordered = [
+      primary,
+      ..._providers.where((p) =>
+          p.id != primary.id &&
+          (!p.needsLogin || p.isLoggedIn) &&
+          p.capabilities.contains(RecCapability.similarArtists)),
+    ];
+    for (final provider in ordered) {
+      for (final name in variants) {
+        final found = await provider.similarArtists(name, limit: limit);
+        if (found.isNotEmpty) return found;
+      }
     }
     return const [];
   }
 
-  /// Top tracks of [artist] (any credit format).
+  /// Top tracks of [artist] (any credit format). Falls back to other
+  /// providers if [autoplayProvider] returns empty.
   Future<List<RecTrack>> topTracksOf(String artist, {int limit = 30}) async {
     if (!sourceEnabled) return const [];
-    for (final name in artistVariants(artist)) {
-      final found = await active.artistTopTracks(name, limit: limit);
-      if (found.isNotEmpty) return found;
+    final variants = artistVariants(artist);
+    final primary = autoplayProvider;
+    final ordered = [
+      primary,
+      ..._providers.where((p) =>
+          p.id != primary.id &&
+          (!p.needsLogin || p.isLoggedIn) &&
+          p.capabilities.contains(RecCapability.artistTopTracks)),
+    ];
+    for (final provider in ordered) {
+      for (final name in variants) {
+        final found = await provider.artistTopTracks(name, limit: limit);
+        if (found.isNotEmpty) return found;
+      }
     }
     return const [];
   }

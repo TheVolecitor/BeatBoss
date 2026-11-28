@@ -152,86 +152,132 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final hasCache = context.watch<StreamCacheService>().isSupported;
 
     return _selectedLibrary != null
-        ? _buildLibraryDetail(isDark)
+        ? _buildLibraryDetail(isDark, settings)
         : DefaultTabController(
             length: (hasAddonLibrary ? 4 : 3) + (hasCache ? 1 : 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 30, 20, 15),
-                    child: Text(
-                      'Your Collections',
-                      style: TextStyle(
-                        color: isDark ? Colors.white : Colors.black,
-                        fontSize: 36,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -1.0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 14),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Your Library',
+                        style: TextStyle(
+                          color: isDark ? Colors.white : Colors.black,
+                          fontSize: 30,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                  ),
-                  TabBar(
-                    indicatorColor: AppTheme.primaryGreen,
-                    labelColor: AppTheme.primaryGreen,
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
-                    labelStyle:
-                        const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                    unselectedLabelStyle:
-                        const TextStyle(fontWeight: FontWeight.w500, fontSize: 16),
-                    unselectedLabelColor: isDark ? Colors.white38 : Colors.black38,
-                    indicatorSize: TabBarIndicatorSize.label,
-                    dividerColor: Colors.transparent,
-                    tabs: [
-                      const Tab(text: 'Liked Songs'),
-                      if (hasAddonLibrary) const Tab(text: 'Cloud Library'),
-                      const Tab(text: 'Local Library'),
-                      const Tab(text: 'Downloads'),
-                      if (hasCache) const Tab(text: 'Cache'),
                     ],
                   ),
-                  Expanded(
-                    child: TabBarView(
-                      children: [
-                        const FavouritesScreen(),
-                        if (hasAddonLibrary) _buildAddonLibraryList(isDark),
-                        _buildLocalLibraryList(isDark),
-                        const DownloadsScreen(),
-                        if (hasCache) const CacheScreen(),
-                      ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: TabBar(
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    indicatorSize: TabBarIndicatorSize.tab,
+                    indicatorPadding: const EdgeInsets.symmetric(vertical: 4),
+                    indicator: BoxDecoration(
+                      color: AppTheme.primaryGreen
+                          .withValues(alpha: isDark ? 0.18 : 0.14),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: AppTheme.primaryGreen.withValues(alpha: 0.45),
+                      ),
                     ),
+                    labelColor: AppTheme.primaryGreen,
+                    unselectedLabelColor:
+                        isDark ? Colors.white60 : Colors.black54,
+                    labelStyle: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13.5),
+                    unselectedLabelStyle: const TextStyle(
+                        fontWeight: FontWeight.w500, fontSize: 13.5),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    dividerColor: Colors.transparent,
+                    splashBorderRadius: BorderRadius.circular(20),
+                    tabs: [
+                      const Tab(height: 36, text: 'Liked Songs'),
+                      if (hasAddonLibrary)
+                        const Tab(height: 36, text: 'Cloud'),
+                      const Tab(height: 36, text: 'Playlists'),
+                      const Tab(height: 36, text: 'Downloads'),
+                      if (hasCache) const Tab(height: 36, text: 'Cache'),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      const FavouritesScreen(),
+                      if (hasAddonLibrary)
+                        _buildAddonLibraryList(isDark, settings),
+                      _buildLocalLibraryList(isDark, settings),
+                      const DownloadsScreen(),
+                      if (hasCache) const CacheScreen(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           );
   }
 
   // ========== LOCAL LIBRARY LIST ==========
-  Widget _buildLocalLibraryList(bool isDark) {
+  Widget _buildLocalLibraryList(bool isDark, SettingsService settings) {
     final localService = context.watch<LocalLibraryService>();
     final libs = localService.getLibraries();
 
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-              Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              ElevatedButton.icon(
+                onPressed: () => _showCreateLibraryDialog(isLocal: true),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('New Playlist'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.black,
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
+                  textStyle: const TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+              ),
               OutlinedButton.icon(
                 onPressed: () async {
                   final imported = await localService.importLibraries();
                   if (mounted && imported > 0) {
-                    AppToast.show(context, 'Imported $imported libraries');
+                    AppToast.show(context, 'Imported $imported playlists');
                   }
                 },
-                icon: const Icon(Icons.file_download),
+                icon: const Icon(Icons.file_download_outlined, size: 18),
                 label: const Text('Import'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: isDark ? Colors.white70 : Colors.black87,
+                  side: BorderSide(
+                    color: (isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: 0.14),
+                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                 ),
               ),
-              const SizedBox(width: 10),
               OutlinedButton.icon(
                 onPressed: () async {
                   final path = await localService.exportLibraries();
@@ -239,38 +285,48 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     AppToast.show(context, 'Exported to $path');
                   }
                 },
-                icon: const Icon(Icons.file_upload),
+                icon: const Icon(Icons.file_upload_outlined, size: 18),
                 label: const Text('Export'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: isDark ? Colors.white70 : Colors.black87,
+                  side: BorderSide(
+                    color: (isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: 0.14),
+                  ),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
                 ),
-              ),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(Icons.add),
-                color: AppTheme.primaryGreen,
-                tooltip: 'Create Local Library',
-                onPressed: () => _showCreateLibraryDialog(isLocal: true),
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           Expanded(
             child: libs.isEmpty
                 ? Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(
-                          'No local collections',
-                          style: TextStyle(
-                              color: isDark ? Colors.white54 : Colors.black45),
+                        Icon(
+                          Icons.library_music_outlined,
+                          size: 48,
+                          color: isDark ? Colors.white24 : Colors.black26,
                         ),
-                        const SizedBox(height: 10),
-                        ElevatedButton.icon(
-                          onPressed: () => _showCreateLibraryDialog(isLocal: true),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Create Local Library'),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No local playlists yet',
+                          style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white54 : Colors.black54),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Create a playlist or import one to get started',
+                          style: TextStyle(
+                              fontSize: 13,
+                              color: isDark ? Colors.white38 : Colors.black38),
                         ),
                       ],
                     ),
@@ -281,11 +337,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       itemBuilder: (context, index) {
                         return AnimationConfiguration.staggeredList(
                           position: index,
-                          duration: const Duration(milliseconds: 375),
+                          duration: const Duration(milliseconds: 280),
                           child: SlideAnimation(
-                            verticalOffset: 50.0,
+                            verticalOffset: 24.0,
                             child: FadeInAnimation(
-                              child: _buildLibraryItem(libs[index], isDark, true),
+                              child: _buildLibraryItem(
+                                  libs[index], isDark, true, settings),
                             ),
                           ),
                         );
@@ -299,156 +356,266 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   // ========== ADDON LIBRARY LIST ==========
-  Widget _buildAddonLibraryList(bool isDark) {
+  Widget _buildAddonLibraryList(bool isDark, SettingsService settings) {
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-              Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Row(
             children: [
-              IconButton(
-                icon: const Icon(Icons.add),
-                color: AppTheme.primaryGreen,
-                tooltip: 'Create Remote Library',
+              ElevatedButton.icon(
                 onPressed: () => _showCreateLibraryDialog(isLocal: false),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('New Cloud Playlist'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.black,
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20)),
+                  textStyle: const TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 13),
+                ),
               ),
+              const Spacer(),
               IconButton(
-                icon: const Icon(Icons.refresh),
-                color: isDark ? Colors.white54 : Colors.black45,
+                icon: const Icon(Icons.refresh_rounded),
+                color: isDark ? Colors.white60 : Colors.black54,
+                tooltip: 'Refresh Cloud Library',
                 onPressed: _loadAddonLibraries,
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           Expanded(
             child: _isLoadingAddon
-                ? Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
+                ? Center(
+                    child: CircularProgressIndicator(
+                        color: AppTheme.primaryGreen))
                 : _addonLibraries.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'No remote collections found',
-                                  style: TextStyle(color: isDark ? Colors.white54 : Colors.black45),
-                                ),
-                                const SizedBox(height: 10),
-                                ElevatedButton.icon(
-                                  onPressed: () => _showCreateLibraryDialog(isLocal: false),
-                                  icon: const Icon(Icons.add),
-                                  label: const Text('Create Remote Library'),
-                                ),
-                              ],
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.cloud_off_outlined,
+                              size: 48,
+                              color: isDark ? Colors.white24 : Colors.black26,
                             ),
-                          )
-                        : AnimationLimiter(
-                            child: ListView.builder(
-                              itemCount: _addonLibraries.length,
-                              itemBuilder: (context, index) {
-                                return AnimationConfiguration.staggeredList(
-                                  position: index,
-                                  duration: const Duration(milliseconds: 375),
-                                  child: SlideAnimation(
-                                    verticalOffset: 50.0,
-                                    child: FadeInAnimation(
-                                      child: _buildLibraryItem(_addonLibraries[index], isDark, false),
-                                    ),
-                                  ),
-                                );
-                              },
+                            const SizedBox(height: 12),
+                            Text(
+                              'No cloud playlists found',
+                              style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color:
+                                      isDark ? Colors.white54 : Colors.black54),
                             ),
-                          ),
+                          ],
+                        ),
+                      )
+                    : AnimationLimiter(
+                        child: ListView.builder(
+                          itemCount: _addonLibraries.length,
+                          itemBuilder: (context, index) {
+                            return AnimationConfiguration.staggeredList(
+                              position: index,
+                              duration: const Duration(milliseconds: 280),
+                              child: SlideAnimation(
+                                verticalOffset: 24.0,
+                                child: FadeInAnimation(
+                                  child: _buildLibraryItem(
+                                      _addonLibraries[index],
+                                      isDark,
+                                      false,
+                                      settings),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildLibraryItem(MusicLibrary lib, bool isDark, bool isLocal) {
-    final cardColor = isDark ? Colors.white.withOpacity(0.05) : Colors.black.withOpacity(0.03);
+  Widget _buildCollageOrIcon(
+      MusicLibrary lib, bool isDark, bool isLocal, bool isSystem) {
+    final covers = isLocal
+        ? context
+            .read<LocalLibraryService>()
+            .getLibraryTracks(lib.id)
+            .map((t) => t.displayImage)
+            .where((u) => u.isNotEmpty)
+            .take(4)
+            .toList()
+        : const <String>[];
+
+    if (covers.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 52,
+          height: 52,
+          child: covers.length < 4
+              ? Image.network(
+                  covers.first,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _fallbackArtBox(
+                      isDark, isLocal, isSystem),
+                )
+              : GridView.count(
+                  crossAxisCount: 2,
+                  physics: const NeverScrollableScrollPhysics(),
+                  padding: EdgeInsets.zero,
+                  children: [
+                    for (final c in covers)
+                      Image.network(
+                        c,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: (isDark ? Colors.white : Colors.black)
+                              .withValues(alpha: 0.06),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      );
+    }
+    return _fallbackArtBox(isDark, isLocal, isSystem);
+  }
+
+  Widget _fallbackArtBox(bool isDark, bool isLocal, bool isSystem) {
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(
+        isLocal
+            ? Icons.queue_music_rounded
+            : (isSystem ? Icons.favorite_rounded : Icons.cloud_outlined),
+        color: isSystem
+            ? AppTheme.primaryGreen
+            : (isDark ? Colors.white70 : Colors.black54),
+        size: 24,
+      ),
+    );
+  }
+
+  Widget _buildLibraryItem(
+      MusicLibrary lib, bool isDark, bool isLocal, SettingsService settings) {
     final addonService = context.read<AddonService>();
     final isSystem = !isLocal && addonService.isSystemLibrary(lib.name);
-    
+    final radius = BorderRadius.circular(settings.cardRadius);
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(16),
+        color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+        borderRadius: radius,
         border: Border.all(
-          color: isDark ? Colors.white.withOpacity(0.05) : Colors.black.withOpacity(0.05),
+          color:
+              (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
         ),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => _loadLibraryTracks(lib, isLocal),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 50,
-                    height: 50,
-                    decoration: BoxDecoration(
-                      color: (isLocal ? AppTheme.primaryGreen : Colors.blue).withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      isLocal ? Icons.folder_rounded : (isSystem ? Icons.favorite_rounded : Icons.cloud_rounded),
-                      color: isLocal ? AppTheme.primaryGreen : (isSystem ? Colors.redAccent : Colors.blue),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          lib.name,
-                          style: TextStyle(
-                            color: isDark ? Colors.white : Colors.black,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 18,
-                          ),
-                        ),
-                        if (lib.trackCount != null)
-                          Text(
-                            '${lib.trackCount} tracks',
-                            style: TextStyle(
-                              color: isDark ? Colors.white30 : Colors.black38,
-                              fontSize: 12,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => _loadLibraryTracks(lib, isLocal),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                _buildCollageOrIcon(lib, isDark, isLocal, isSystem),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (!isSystem) ...[
-                        IconButton(
-                          icon: const Icon(Icons.edit_rounded, size: 20),
-                          color: isDark ? Colors.white30 : Colors.black38,
-                          onPressed: () => _showEditLibraryDialog(lib, isLocal),
+                      Text(
+                        lib.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isDark ? Colors.white : Colors.black,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15.5,
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_rounded, size: 20),
-                          color: Colors.red.withOpacity(0.5),
-                          onPressed: () => _confirmDeleteLibrary(lib, isLocal),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          isLocal ? 'Local playlist' : 'Cloud playlist',
+                          if (lib.trackCount != null)
+                            '${lib.trackCount} songs',
+                        ].join(' · '),
+                        style: TextStyle(
+                          color: isDark ? Colors.white54 : Colors.black54,
+                          fontSize: 12.5,
                         ),
-                      ] else 
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 12),
-                          child: Icon(Icons.lock_outline_rounded, size: 20, color: Colors.white24),
-                        ),
+                      ),
                     ],
                   ),
-                ],
-              ),
+                ),
+                if (!isSystem)
+                  PopupMenuButton<String>(
+                    icon: Icon(
+                      Icons.more_vert_rounded,
+                      size: 20,
+                      color: isDark ? Colors.white38 : Colors.black38,
+                    ),
+                    onSelected: (value) {
+                      if (value == 'rename') {
+                        _showEditLibraryDialog(lib, isLocal);
+                      } else if (value == 'delete') {
+                        _confirmDeleteLibrary(lib, isLocal);
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'rename',
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 18),
+                            SizedBox(width: 10),
+                            Text('Rename'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline,
+                                size: 18, color: Colors.redAccent),
+                            SizedBox(width: 10),
+                            Text('Delete',
+                                style: TextStyle(color: Colors.redAccent)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      color: isDark ? Colors.white38 : Colors.black38,
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -457,103 +624,149 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   // ========== LIBRARY DETAILS ==========
-  Widget _buildLibraryDetail(bool isDark) {
+  Widget _buildLibraryDetail(bool isDark, SettingsService settings) {
     final player = context.read<AudioPlayerService>();
+    final tracks = _libraryTracks;
+    final hasTracks = tracks != null && tracks.isNotEmpty;
+    final totalSecs = tracks?.fold<int>(
+            0,
+            (sum, t) =>
+                sum +
+                ((t.duration ?? 0) > 10000
+                    ? (t.duration! ~/ 1000)
+                    : (t.duration ?? 0))) ??
+        0;
+    final mins = totalSecs ~/ 60;
+    final hrs = mins ~/ 60;
+    final durLabel = hrs > 0
+        ? '${hrs}h ${mins % 60}m'
+        : (mins > 0 ? '$mins min' : '');
 
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               IconButton(
-                icon: const Icon(Icons.arrow_back),
+                icon: const Icon(Icons.arrow_back_rounded),
                 color: isDark ? Colors.white : Colors.black,
                 onPressed: _goBack,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 6),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            _selectedLibrary!.name,
-                            style: TextStyle(
-                              color: isDark ? Colors.white : Colors.black,
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: _isLocalSelected ? AppTheme.primaryGreen : Colors.blue,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(_isLocalSelected ? 'LOCAL' : 'REMOTE', style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold)),
-                        )
-                      ],
-                    ),
                     Text(
-                      'Library',
-                      style: TextStyle(color: isDark ? Colors.white30 : Colors.black38),
+                      _selectedLibrary!.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isDark ? Colors.white : Colors.black,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        _isLocalSelected ? 'Local playlist' : 'Cloud playlist',
+                        if (tracks != null) '${tracks.length} songs',
+                        if (durLabel.isNotEmpty) durLabel,
+                      ].join(' · '),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
                     ),
                   ],
                 ),
               ),
-              if (_libraryTracks != null && _libraryTracks!.isNotEmpty)
-                IconButton(
-                  icon: const Icon(Icons.play_circle_fill),
-                  iconSize: 50,
-                  color: AppTheme.primaryGreen,
-                  onPressed: () => player.playAll(_libraryTracks!),
+            ],
+          ),
+          if (hasTracks) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: () => player.playAll(tracks),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                  label: const Text('Play'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen,
+                    foregroundColor: Colors.black,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 18, vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
-              if (_libraryTracks != null && _libraryTracks!.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: () {
+                    final shuffled = List<Track>.from(tracks)..shuffle();
+                    player.playAll(shuffled);
+                  },
+                  icon: const Icon(Icons.shuffle_rounded, size: 18),
+                  label: const Text('Shuffle'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: isDark ? Colors.white : Colors.black,
+                    side: BorderSide(
+                      color: (isDark ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.16),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                  ),
+                ),
                 IconButton(
                   icon: const Icon(Icons.download_rounded),
-                  iconSize: 28,
                   color: isDark ? Colors.white70 : Colors.black54,
                   tooltip: 'Download All',
                   onPressed: () {
                     showDialog(
                       context: context,
-                      builder: (context) => BatchDownloadDialog(tracks: _libraryTracks!),
+                      builder: (context) => BatchDownloadDialog(tracks: tracks),
                     );
                   },
                 ),
-              if (_isLocalSelected && _libraryTracks != null && _libraryTracks!.isNotEmpty)
-                IconButton(
-                  icon: const Icon(Icons.cloud_upload_rounded),
-                  iconSize: 28,
-                  color: AppTheme.primaryGreen,
-                  tooltip: 'Sync to Cloud',
-                  onPressed: () => _handleSync(context, _libraryTracks!),
-                ),
-            ],
-          ),
-          const SizedBox(height: 20),
+                if (_isLocalSelected)
+                  IconButton(
+                    icon: const Icon(Icons.cloud_upload_outlined),
+                    color: AppTheme.primaryGreen,
+                    tooltip: 'Sync to Cloud',
+                    onPressed: () => _handleSync(context, tracks),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
           Expanded(
-            child: _libraryTracks == null
-                ? Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen))
-                : _libraryTracks!.isEmpty
+            child: tracks == null
+                ? Center(
+                    child: CircularProgressIndicator(
+                        color: AppTheme.primaryGreen))
+                : tracks.isEmpty
                     ? Center(
-                        child: Text('No tracks in this library',
-                          style: TextStyle(color: isDark ? Colors.white54 : Colors.black45),
+                        child: Text(
+                          'No tracks in this playlist',
+                          style: TextStyle(
+                              color: isDark ? Colors.white54 : Colors.black45),
                         ),
                       )
                     : ListView.builder(
-                        itemCount: _libraryTracks!.length,
+                        itemCount: tracks.length,
                         itemBuilder: (context, index) {
                           return TrackListTile(
-                            track: _libraryTracks![index],
-                            tracks: _libraryTracks!,
+                            track: tracks[index],
+                            tracks: tracks,
                             index: index,
                             libraryId: _selectedLibrary!.id,
                             onRemove: () => _removeTrackFromLibrary(index),
