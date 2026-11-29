@@ -814,6 +814,8 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                 _openArtist(context, track);
                               } else if (value == 'radio') {
                                 toggleRadio(context, player, track);
+                              } else if (value == 'cast') {
+                                openCastOutputSwitcher(context);
                               } else if (value.startsWith('seekbar:')) {
                                 settings.setSeekbarStyle(
                                     value.substring('seekbar:'.length));
@@ -845,6 +847,16 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     Text(player.radioSeed != null
                                         ? 'Stop Radio'
                                         : 'Start Radio'),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'cast',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.cast_rounded, size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Cast / Output'),
                                   ],
                                 ),
                               ),

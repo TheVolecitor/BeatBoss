@@ -56,7 +56,7 @@ class ResolvedShelf extends ChangeNotifier {
   /// Entries to show: resolved ones and those still being searched.
   List<ShelfItem> get items => [
         for (var i = 0; i < _resolvable; i++)
-          if (!(_done[i] && _tracks[i] == null))
+          if (!eagerResolve || !(_done[i] && _tracks[i] == null))
             (index: i, rec: _recs[i], track: _tracks[i]),
       ];
 

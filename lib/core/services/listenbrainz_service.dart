@@ -1,11 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/models.dart';
+import '../utils/safe_secret_store.dart';
 
 /// ListenBrainz API v1 client (https://listenbrainz.readthedocs.io/en/latest/users/api/index.html).
 /// Supports user-token validation, playing-now / single listen submission,
@@ -16,7 +16,6 @@ class ListenBrainzService extends ChangeNotifier {
   ListenBrainzService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
   String? _token;
   String? _username;
@@ -26,8 +25,8 @@ class ListenBrainzService extends ChangeNotifier {
   String? get username => _username;
 
   Future<void> init() async {
-    _token = await _storage.read(key: 'listenbrainz_token');
-    _username = await _storage.read(key: 'listenbrainz_username');
+    _token = await SafeSecretStore.read(key: 'listenbrainz_token');
+    _username = await SafeSecretStore.read(key: 'listenbrainz_username');
     notifyListeners();
   }
 
@@ -69,8 +68,8 @@ class ListenBrainzService extends ChangeNotifier {
       }
       _token = trimmed;
       _username = user;
-      await _storage.write(key: 'listenbrainz_token', value: trimmed);
-      await _storage.write(key: 'listenbrainz_username', value: user);
+      await SafeSecretStore.write(key: 'listenbrainz_token', value: trimmed);
+      await SafeSecretStore.write(key: 'listenbrainz_username', value: user);
       notifyListeners();
       return true;
     } catch (e) {
@@ -83,8 +82,8 @@ class ListenBrainzService extends ChangeNotifier {
   Future<void> logout() async {
     _token = null;
     _username = null;
-    await _storage.delete(key: 'listenbrainz_token');
-    await _storage.delete(key: 'listenbrainz_username');
+    await SafeSecretStore.delete(key: 'listenbrainz_token');
+    await SafeSecretStore.delete(key: 'listenbrainz_username');
     notifyListeners();
   }
 

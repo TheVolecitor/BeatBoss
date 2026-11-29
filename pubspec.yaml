@@ -26,7 +26,8 @@ dependencies:
 
   # System Media Controls (SMTC on Windows, lock-screen on Android, Bluetooth)
   audio_service: ^0.18.18
-  audio_service_win: ^0.0.2
+  audio_service_win:
+    path: packages/audio_service_win
   wakelock_plus: ^1.2.8
 
 

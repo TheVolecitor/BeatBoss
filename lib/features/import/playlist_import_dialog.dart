@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,6 +12,8 @@ import '../../core/services/import_service.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/models/models.dart';
 import '../../core/services/local_library_service.dart';
+import '../../core/utils/csv_playlist_codec.dart';
+import '../../core/utils/platform_helper.dart';
 
 class ImportItem {
   final String id;
@@ -76,7 +81,7 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
             .toList();
       } else {
         throw Exception(
-            'Invalid URL. Please enter a valid YouTube playlist URL.');
+            'Invalid URL. Enter a YouTube, Spotify, Tidal, or Apple Music playlist URL.');
       }
 
       if (items.isEmpty) {
@@ -90,6 +95,61 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
         _step = 1; // Move to selection step
       });
     } catch (e) {
+      setState(() {
+        _error = e.toString().replaceAll('Exception:', '').trim();
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _pickCsvFile() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        dialogTitle: 'Select playlist CSV file',
+        type: FileType.custom,
+        allowedExtensions: const ['csv'],
+        withData: kIsWeb,
+      );
+      if (result == null || result.files.isEmpty) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+      final file = result.files.single;
+      String? content;
+      if (file.bytes != null) {
+        content = utf8.decode(file.bytes!, allowMalformed: true);
+      } else if (file.path != null) {
+        content = await PlatformHelper.readFile(file.path!);
+      }
+      if (content == null || content.trim().isEmpty) {
+        throw Exception('Could not read CSV file.');
+      }
+      final parsed = CsvPlaylistCodec.parse(content);
+      if (parsed.isEmpty) {
+        throw Exception('No tracks found in CSV file.');
+      }
+      final items = parsed
+          .asMap()
+          .entries
+          .map((e) => ImportItem(
+                id: 'csv_${e.key}_${e.value.title}',
+                title: e.value.title,
+                subtitle: e.value.artist,
+              ))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _playlistItems = items;
+        _selectedItems = {for (var item in items) item.id: true};
+        _isLoading = false;
+        _step = 1;
+      });
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString().replaceAll('Exception:', '').trim();
         _isLoading = false;
@@ -170,19 +230,55 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
     }
 
     switch (_step) {
-      case 0: // URL Input
+      case 0: // URL Input or CSV
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-                'Enter a YouTube or Spotify Playlist URL to fetch tracks.'),
-            const SizedBox(height: 20),
+              'Enter a YouTube, Spotify, Tidal, or Apple Music playlist URL, or import a CSV file.',
+            ),
+            const SizedBox(height: 16),
             TextField(
               controller: _urlController,
               decoration: const InputDecoration(
-                hintText: 'YouTube or Spotify Playlist URL...',
+                hintText: 'Playlist URL (YouTube, Spotify, Tidal, Apple Music)...',
                 border: OutlineInputBorder(),
               ),
               onSubmitted: (_) => _fetchPlaylist(),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                const Expanded(child: Divider()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(
+                    'OR',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? Colors.white54 : Colors.black54,
+                    ),
+                  ),
+                ),
+                const Expanded(child: Divider()),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Center(
+              child: TextButton.icon(
+                onPressed: _pickCsvFile,
+                style: TextButton.styleFrom(
+                  foregroundColor: isDark ? Colors.white60 : Colors.black54,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.table_chart_outlined, size: 16),
+                label: const Text(
+                  'Import from CSV file',
+                  style: TextStyle(fontSize: 13),
+                ),
+              ),
             ),
             if (_error != null) ...[
               const SizedBox(height: 10),

@@ -318,5 +318,108 @@ void main() {
     expect(addons.searchCalls, 1);
     shelf2.dispose();
   });
+
+  test('TrackResolver skips MusicBrainz metadata lookup and uses addon search when ISRC and MBID are absent',
+      () async {
+    var mbCalled = false;
+    final client = MockClient((req) async {
+      if (req.url.host == 'musicbrainz.org') mbCalled = true;
+      return http.Response('{}', 404);
+    });
+
+    final addons = _IsrcTrackingAddonService(settingsService: settings);
+    final mb = MusicBrainzLookup(client: client, minInterval: Duration.zero);
+    final resolver = TrackResolver(addons, mbLookup: mb);
+    await resolver.init();
+
+    final track = await resolver.resolve(const RecTrack(
+      title: 'Track',
+      artist: 'Artist',
+      durationMs: 181000,
+    ));
+
+    expect(mbCalled, isFalse);
+    expect(addons.isrcCalls, 0);
+    expect(addons.searchCalls, 1);
+    expect(track, isNotNull);
+    expect(track!.id, 'search-hit');
+  });
+
+  test('TrackResolver falls back to secondary enabled addon when primary addon has no match',
+      () async {
+    final addons = _FallbackAddonService(settingsService: settings);
+    final mb = MusicBrainzLookup(
+      client: MockClient((_) async => http.Response('{}', 404)),
+      minInterval: Duration.zero,
+    );
+    final resolver = TrackResolver(addons, mbLookup: mb);
+    await resolver.init();
+
+    final track = await resolver.resolve(const RecTrack(
+      title: 'Rare Track',
+      artist: 'Indie Artist',
+    ));
+
+    expect(track, isNotNull);
+    expect(track!.addonId, 'backup');
+    expect(track.id, 'backup-1');
+  });
+}
+
+class _FallbackAddonService extends AddonService {
+  _FallbackAddonService({required super.settingsService});
+
+  @override
+  String? get activeAddonId => 'primary';
+
+  @override
+  List<AddonManifest> get installedAddons => [
+        AddonManifest(
+          id: 'primary',
+          name: 'Primary',
+          version: '1.0',
+          addonType: AddonType.server,
+          resources: const [AddonResource.search, AddonResource.stream],
+          installedAt: DateTime(2026),
+        ),
+        AddonManifest(
+          id: 'backup',
+          name: 'Backup',
+          version: '1.0',
+          addonType: AddonType.server,
+          resources: const [AddonResource.search, AddonResource.stream],
+          installedAt: DateTime(2026),
+        ),
+      ];
+
+  @override
+  bool isAddonEnabled(String id) => true;
+
+  @override
+  bool supportsIsrcFor([String? addonId]) => false;
+
+  @override
+  bool supportsResolveFor([String? addonId]) => false;
+
+  @override
+  Future<({bool handled, AddonTrack? track})> resolveTrack(RecTrack rec,
+          {String? addonId}) async =>
+      (handled: false, track: null);
+
+  @override
+  Future<AddonSearchResult?> search(String query,
+      {String? addonId, int? limit}) async {
+    if (addonId == 'primary') {
+      return AddonSearchResult(); // not available on primary
+    }
+    return AddonSearchResult(tracks: [
+      AddonTrack(
+        id: 'backup-1',
+        title: 'Rare Track',
+        artist: 'Indie Artist',
+        addonId: 'backup',
+      ),
+    ]);
+  }
 }
 

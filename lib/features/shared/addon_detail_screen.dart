@@ -49,6 +49,8 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
   String? _subtitle;
   String? _artwork;
   List<Track> _tracks = [];
+  List<AddonAlbum> _albums = [];
+  List<AddonPlaylist> _playlists = [];
   String? _error;
 
   /// "Fans also like <artist>" (artist pages only).
@@ -86,6 +88,8 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             _artwork = artist.artworkURL;
 
             _tracks = artist.topTracks?.map((at) => _mapToTrack(at)).toList() ?? [];
+            _albums = artist.albums ?? [];
+            _playlists = artist.playlists ?? [];
             _isLoading = false;
           });
           _loadFans(artist.name);
@@ -148,6 +152,64 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     await startRadioWithFeedback(context, player, track);
   }
 
+  Widget _buildAlbums() {
+    if (!_isArtist || _albums.isEmpty) return const SizedBox.shrink();
+    return ShelfSection(
+      title: 'Albums',
+      height: 215,
+      children: [
+        for (final album in _albums)
+          MediaCard(
+            key: ValueKey('album:${album.id}'),
+            imageUrl: album.artworkURL,
+            title: album.title,
+            subtitle: album.year ?? album.artist,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AddonDetailScreen(
+                  id: album.id,
+                  type: AddonDetailType.album,
+                  addonId: album.addonId,
+                  initialTitle: album.title,
+                  initialArtwork: album.artworkURL,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPlaylists() {
+    if (!_isArtist || _playlists.isEmpty) return const SizedBox.shrink();
+    return ShelfSection(
+      title: 'Playlists',
+      height: 215,
+      children: [
+        for (final playlist in _playlists)
+          MediaCard(
+            key: ValueKey('playlist:${playlist.id}'),
+            imageUrl: playlist.artworkURL,
+            title: playlist.title,
+            subtitle: playlist.creator ?? 'Playlist',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AddonDetailScreen(
+                  id: playlist.id,
+                  type: AddonDetailType.playlist,
+                  addonId: playlist.addonId,
+                  initialTitle: playlist.title,
+                  initialArtwork: playlist.artworkURL,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildFans() {
     final fans = _fans;
     if (!_isArtist || fans == null || fans.artists.isEmpty) {
@@ -191,12 +253,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
-      appBar: isDesktop ? null : AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-      ),
-      extendBodyBehindAppBar: true,
-      body: isDesktop 
+      body: isDesktop
         ? _buildDesktopSplitPane(context, isDark, player)
         : _buildMobileView(context, isDark, player),
       bottomNavigationBar: const PlayerBar(avoidBottomInset: true),
@@ -459,22 +516,23 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
               ),
           ],
         ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: ElevatedButton.icon(
-              onPressed: () => player.playAll(_tracks),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryGreen,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+        if (_tracks.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: ElevatedButton.icon(
+                onPressed: () => player.playAll(_tracks),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                ),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('PLAY ALL', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('PLAY ALL', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
-        ),
         if (_isArtist && _tracks.isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
@@ -500,6 +558,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                   tracks: _tracks,
                   index: index,
                   showInfoText: true,
+                  onPlay: () => player.playAll(_tracks.sublist(index)),
                 );
               },
               childCount: _tracks.length,
@@ -509,7 +568,14 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.only(bottom: 24),
-            child: _buildFans(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAlbums(),
+                _buildPlaylists(),
+                _buildFans(),
+              ],
+            ),
           ),
         ),
       ],
@@ -522,21 +588,25 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     } else if (_error != null) {
       return Center(child: Text(_error!, style: const TextStyle(color: Colors.red)));
     } else if (_tracks.isEmpty) {
+      final hasCollections = _albums.isNotEmpty || _playlists.isNotEmpty;
       return ListView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(
-              child: Text('No tracks found',
-                  style: TextStyle(color: Colors.white54)),
+          if (!hasCollections)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(
+                child: Text('No tracks found',
+                    style: TextStyle(color: Colors.white54)),
+              ),
             ),
-          ),
+          _buildAlbums(),
+          _buildPlaylists(),
           _buildFans(),
         ],
       );
     }
-    
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: ListView.builder(
@@ -545,7 +615,14 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
           if (index == _tracks.length) {
             return Padding(
               padding: const EdgeInsets.only(top: 16),
-              child: _buildFans(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildAlbums(),
+                  _buildPlaylists(),
+                  _buildFans(),
+                ],
+              ),
             );
           }
           return TrackListTile(
@@ -553,6 +630,8 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             tracks: _tracks,
             index: index,
             showInfoText: true,
+            onPlay: () =>
+                context.read<AudioPlayerService>().playAll(_tracks.sublist(index)),
           );
         },
       ),

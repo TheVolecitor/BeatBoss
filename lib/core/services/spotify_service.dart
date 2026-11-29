@@ -13,31 +13,40 @@ class SpotifyService {
   }
 
   bool isValidPlaylistUrl(String url) {
-    return url.contains('open.spotify.com/playlist/');
+    final trimmed = url.trim().toLowerCase();
+    return trimmed.contains('open.spotify.com/playlist/') ||
+        (trimmed.contains('tidal.com/') && trimmed.contains('/playlist/')) ||
+        (trimmed.contains('music.apple.com/') &&
+            trimmed.contains('/playlist/'));
   }
 
   Future<List<SpotifyPlaylistItem>> getPlaylistTracks(String url) async {
     final List<SpotifyPlaylistItem> results = [];
     try {
-      String? playlistId;
+      final trimmed = url.trim();
+      final lower = trimmed.toLowerCase();
+      String? param;
 
-      // Extract ID from URL
-      if (url.contains('playlist/')) {
+      if (lower.contains('open.spotify.com/playlist/')) {
         // Handle https://open.spotify.com/playlist/ID?si=...
         final RegExp regex = RegExp(r'playlist/([a-zA-Z0-9]+)');
-        final match = regex.firstMatch(url);
+        final match = regex.firstMatch(trimmed);
         if (match != null) {
-          playlistId = match.group(1);
+          param = match.group(1);
         }
+      } else if ((lower.contains('tidal.com/') ||
+              lower.contains('music.apple.com/')) &&
+          lower.contains('/playlist/')) {
+        param = Uri.encodeQueryComponent(trimmed);
       }
 
-      if (playlistId == null) {
-        print('[Spotify] Could not extract playlist ID');
+      if (param == null || param.isEmpty) {
+        print('[Spotify] Could not extract playlist ID/URL');
         return [];
       }
 
       final workerUrl =
-          'https://beatboss-spotify.thevolecitor.workers.dev/?playlist=$playlistId';
+          'https://beatboss-spotify.thevolecitor.workers.dev/?playlist=$param';
       print('[Spotify] Fetching from: $workerUrl');
 
       final response = await _dio.get(workerUrl);

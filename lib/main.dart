@@ -106,9 +106,10 @@ void main() async {
         : await AudioService.init(
             builder: () => handlerInstance,
             config: const AudioServiceConfig(
-              androidNotificationChannelId: 'com.example.beatboss.channel.audio',
+              androidNotificationChannelId: 'com.beatboss.app',
               androidNotificationChannelName: 'Audio playback',
-              androidNotificationOngoing: true,
+              androidNotificationOngoing: false,
+              androidStopForegroundOnPause: false,
               androidNotificationIcon: 'mipmap/launcher_icon',
             ),
           );
@@ -226,16 +227,24 @@ class BeatBossApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = context.watch<SettingsService>().isDarkMode
-        ? ThemeMode.dark
-        : ThemeMode.light;
+    final settings = context.watch<SettingsService>();
+    final themeMode = settings.isDarkMode ? ThemeMode.dark : ThemeMode.light;
 
     return MaterialApp(
       title: 'BeatBoss',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
+      theme: AppTheme.buildLightTheme(fontFamily: settings.fontFamily),
+      darkTheme: AppTheme.buildDarkTheme(fontFamily: settings.fontFamily),
       themeMode: themeMode,
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        final combinedScale =
+            (media.textScaler.scale(1.0) * settings.fontScale).clamp(0.7, 2.0);
+        return MediaQuery(
+          data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       scrollBehavior: const MaterialScrollBehavior().copyWith(
         dragDevices: {
           PointerDeviceKind.mouse,

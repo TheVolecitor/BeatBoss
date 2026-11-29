@@ -7,6 +7,7 @@ import '../../core/services/audio_player_service.dart';
 import '../../core/services/download_manager_service.dart';
 import '../../core/services/local_library_service.dart';
 import '../../core/utils/app_toast.dart';
+import '../player/now_playing_actions.dart';
 import '../queue/queue_widgets.dart';
 
 /// Menu action ids shared by every track menu.
@@ -16,6 +17,7 @@ class TrackMenuAction {
   static const startRadio = 'start_radio';
   static const addLibrary = 'add_library';
   static const download = 'download';
+  static const cast = 'cast';
 }
 
 PopupMenuItem<String> _item(String value, IconData icon, String label) {
@@ -40,6 +42,7 @@ List<PopupMenuEntry<String>> trackMenuItems({bool includeDownload = true}) => [
       _item(TrackMenuAction.addLibrary, Icons.library_add, 'Add to Library'),
       if (includeDownload)
         _item(TrackMenuAction.download, Icons.download, 'Download'),
+      _item(TrackMenuAction.cast, Icons.cast_rounded, 'Cast'),
     ];
 
 /// Runs one of the [TrackMenuAction]s. Returns false for any other action so
@@ -63,6 +66,12 @@ bool handleTrackMenuAction(BuildContext context, Track track, String action) {
       return true;
     case TrackMenuAction.download:
       downloadTrackWithFeedback(context, track);
+      return true;
+    case TrackMenuAction.cast:
+      if (player.currentTrack?.id != track.id) {
+        player.playSingleTrack(track);
+      }
+      openCastOutputSwitcher(context);
       return true;
   }
   return false;

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../utils/hive/hive_provider.dart';
 import 'dart:convert';
 import '../utils/platform_helper.dart'; // compile-time conditional
+import '../utils/custom_font_loader.dart';
 
 import '../models/models.dart';
 import '../models/addon_models.dart';
@@ -65,11 +66,15 @@ class SettingsService extends ChangeNotifier {
   static const String _keyPrefetchDuration = 'prefetch_duration';
   static const String _keyCrossfadeDuration = 'crossfade_duration';
   static const String _keyFullscreenLeftPaneProportion = 'fullscreen_left_pane_proportion';
+  static const String _keyFontFamily = 'app_font_family';
+  static const String _keyFontScale = 'app_font_scale';
+  static const String _keyCustomFonts = 'custom_fonts';
 
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
     _initialized = true;
     AppTheme.accentColor = Color(accentColorValue);
+    await _loadSavedCustomFonts();
     notifyListeners();
   }
 
@@ -322,8 +327,18 @@ class SettingsService extends ChangeNotifier {
   String _getUnixMusicPath() =>
       PlatformHelper.getEnv('HOME', fallback: '') + '/Music/BeatBoss';
 
+  bool get hasCustomDownloadLocation {
+    final saved = _box.get(_keyDownloadLocation) as String?;
+    return saved != null && saved.trim().isNotEmpty;
+  }
+
   Future<void> setDownloadLocation(String path) async {
     await _box.put(_keyDownloadLocation, path);
+    notifyListeners();
+  }
+
+  Future<void> resetDownloadLocation() async {
+    await _box.delete(_keyDownloadLocation);
     notifyListeners();
   }
 
@@ -680,4 +695,144 @@ class SettingsService extends ChangeNotifier {
     await _box.put(_keyCrossfadeDuration, seconds);
     notifyListeners();
   }
+
+  // --- Font Family, Custom Fonts & Relative Size ---
+
+  static List<({String label, String? family})> get builtInFonts => [
+        (label: 'System Default', family: null),
+        (
+          label: 'Sans Serif',
+          family: PlatformHelper.isWindows ? 'Segoe UI' : 'sans-serif'
+        ),
+        (
+          label: 'Serif',
+          family: PlatformHelper.isWindows ? 'Georgia' : 'serif'
+        ),
+        (
+          label: 'Monospace',
+          family: PlatformHelper.isWindows ? 'Consolas' : 'monospace'
+        ),
+      ];
+
+  String? get fontFamily {
+    final raw = _box.get(_keyFontFamily) as String?;
+    if (raw == null || raw.trim().isEmpty) return null;
+    return raw;
+  }
+
+  Future<void> setFontFamily(String? family) async {
+    if (family == null || family.trim().isEmpty) {
+      await _box.delete(_keyFontFamily);
+    } else {
+      await _box.put(_keyFontFamily, family.trim());
+    }
+    notifyListeners();
+  }
+
+  double get fontScale =>
+      ((_box.get(_keyFontScale, defaultValue: 1.0) as num?)?.toDouble() ?? 1.0)
+          .clamp(0.80, 1.40);
+
+  Future<void> setFontScale(double scale) async {
+    await _box.put(_keyFontScale, scale.clamp(0.80, 1.40));
+    notifyListeners();
+  }
+
+  List<CustomFontEntry> get customFonts {
+    final raw = _box.get(_keyCustomFonts);
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => CustomFontEntry.fromJson(Map<String, dynamic>.from(m)))
+        .where((e) => e.family.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  Future<void> _loadSavedCustomFonts() async {
+    for (final font in customFonts) {
+      if (font.path.isNotEmpty) {
+        await loadCustomFontFromPath(font.family, font.path);
+      }
+    }
+  }
+
+  /// Persists and registers a custom `.ttf`/`.otf` font and activates it.
+  /// Returns the created entry, or null if loading/persisting failed.
+  Future<CustomFontEntry?> importCustomFont({
+    required String fileName,
+    String? sourcePath,
+    Uint8List? bytes,
+  }) async {
+    final displayName = _prettyFontName(fileName);
+    final family = 'CustomFont_${DateTime.now().millisecondsSinceEpoch}';
+    final persistedPath = await persistAndLoadCustomFont(
+      family: family,
+      fileName: fileName,
+      sourcePath: sourcePath,
+      bytes: bytes,
+    );
+    if (persistedPath == null) return null;
+
+    final entry = CustomFontEntry(
+      name: displayName,
+      family: family,
+      path: persistedPath,
+    );
+    final updated = [...customFonts, entry];
+    await _box.put(
+      _keyCustomFonts,
+      updated.map((e) => e.toJson()).toList(growable: false),
+    );
+    await _box.put(_keyFontFamily, family);
+    notifyListeners();
+    return entry;
+  }
+
+  Future<void> removeCustomFont(String family) async {
+    final existing = customFonts;
+    final target = existing.where((e) => e.family == family).toList();
+    for (final entry in target) {
+      await deleteCustomFontFile(entry.path);
+    }
+    final remaining = existing.where((e) => e.family != family).toList();
+    await _box.put(
+      _keyCustomFonts,
+      remaining.map((e) => e.toJson()).toList(growable: false),
+    );
+    if (fontFamily == family) {
+      await _box.delete(_keyFontFamily);
+    }
+    notifyListeners();
+  }
+
+  static String _prettyFontName(String fileName) {
+    final stripped = fileName.replaceAll(RegExp(r'\.(ttf|otf)$', caseSensitive: false), '');
+    final spaced = stripped.replaceAll(RegExp(r'[_-]+'), ' ').trim();
+    return spaced.isEmpty ? 'Custom Font' : spaced;
+  }
+}
+
+class CustomFontEntry {
+  final String name;
+  final String family;
+  final String path;
+
+  const CustomFontEntry({
+    required this.name,
+    required this.family,
+    required this.path,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'family': family,
+        'path': path,
+      };
+
+  factory CustomFontEntry.fromJson(Map<String, dynamic> json) =>
+      CustomFontEntry(
+        name: (json['name'] as String?) ?? 'Custom Font',
+        family: (json['family'] as String?) ?? '',
+        path: (json['path'] as String?) ?? '',
+      );
 }

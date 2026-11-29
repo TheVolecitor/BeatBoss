@@ -32,7 +32,8 @@ Future<void> playShelfIndex(
   final track = await shelf.resolveAt(index);
   if (!context.mounted) return;
   if (track == null) {
-    AppToast.show(context, 'Track not available in active addon', isError: true);
+    AppToast.show(context, 'Track not available on any enabled addon',
+        isError: true);
     return;
   }
   final tracks = shelf.playable;

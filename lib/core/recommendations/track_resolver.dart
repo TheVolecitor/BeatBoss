@@ -81,7 +81,8 @@ class TrackResolver {
   /// The addon searches go to (for log messages).
   String? get activeAddonId => _addons.activeAddonId;
 
-  String _cacheKey(RecTrack rec, String? addonId) => '${addonId ?? 'none'}|${rec.key}';
+  String _cacheKey(RecTrack rec, String? addonId) =>
+      'v3|${addonId ?? 'none'}|${rec.key}';
 
   /// Resolves one track. Returns null when no good match exists or the search
   /// failed. Failures are not cached; "no match" results are.
@@ -162,13 +163,19 @@ class TrackResolver {
     await _acquire();
     try {
       var enriched = rec;
-      // 0. If we have a MusicBrainz recording MBID and the addon supports ISRC
-      //    resolution, look up the ISRC from MusicBrainz first.
+      final anySupportsIsrcOrResolve = _addons.supportsIsrcFor(addonId) ||
+          _addons.supportsResolveFor(addonId) ||
+          _addons.installedAddons.any((m) =>
+              _addons.isAddonEnabled(m.id) &&
+              (m.supportsIsrc || m.supportsResolve));
+
+      // 0. If ISRC is missing but an MBID is present and an enabled addon
+      //    supports ISRC/resolve, look up the recording by MBID. Otherwise fall
+      //    back to addon name search (which sorts hi-res releases first).
       if ((enriched.isrc == null || enriched.isrc!.trim().isEmpty) &&
+          anySupportsIsrcOrResolve &&
           enriched.mbid != null &&
-          enriched.mbid!.isNotEmpty &&
-          (_addons.supportsIsrcFor(addonId) ||
-              _addons.supportsResolveFor(addonId))) {
+          enriched.mbid!.isNotEmpty) {
         final mbInfo = await _mbLookup.lookupRecording(enriched.mbid!);
         if (mbInfo != null) {
           enriched = enriched.copyWith(
@@ -178,28 +185,72 @@ class TrackResolver {
         }
       }
 
-      // 1. Eclipse /resolve endpoint (uses ISRC when known, or title+artist+durationMs)
-      final exact = await _addons.resolveTrack(enriched, addonId: addonId);
-      if (exact.handled) {
-        final track = exact.track != null ? trackFromAddon(exact.track!) : null;
-        await _writeCache(key, track);
-        return track;
+      // Try active addon first, then fall back through other enabled addons.
+      Track? resolved;
+      var hadNetworkResult = false;
+      if (addonId != null) {
+        final primary = await _resolveOnAddon(enriched, addonId);
+        hadNetworkResult = primary.handled;
+        resolved = primary.track;
+      }
+      if (resolved == null) {
+        for (final manifest in _addons.installedAddons) {
+          if (manifest.id == addonId) continue;
+          if (!_addons.isAddonEnabled(manifest.id) ||
+              !manifest.supportsStream) {
+            continue;
+          }
+          final fb = await _resolveOnAddon(enriched, manifest.id);
+          if (fb.handled) hadNetworkResult = true;
+          if (fb.track != null) {
+            resolved = fb.track;
+            break;
+          }
+        }
       }
 
-      // 2. Eclipse /resolve-isrc?isrc=... lookup when ISRC is known
-      final recIsrc = enriched.isrc?.trim();
-      if (recIsrc != null && recIsrc.isNotEmpty) {
-        final isrcTrackId = await _addons.resolveIsrc(recIsrc, addonId: addonId);
-        if (isrcTrackId != null) {
-          var cover = enriched.imageUrl;
-          if (cover == null || cover.isEmpty) {
-            cover = await _mbLookup.resolveDeezerCover(
-              isrc: recIsrc,
-              title: enriched.title,
-              artist: enriched.artist,
-            );
-          }
-          final track = Track(
+      if (resolved != null || hadNetworkResult) {
+        await _writeCache(key, resolved);
+      }
+      return resolved;
+    } catch (e) {
+      print('Track resolve error for "${rec.title}" by ${rec.artist}: $e');
+      return null;
+    } finally {
+      _release();
+    }
+  }
+
+  Future<({bool handled, Track? track})> _resolveOnAddon(
+    RecTrack enriched,
+    String targetAddonId,
+  ) async {
+    // 1. Eclipse /resolve endpoint (uses ISRC when known, or title+artist+durationMs)
+    final exact = await _addons.resolveTrack(enriched, addonId: targetAddonId);
+    if (exact.handled && exact.track != null) {
+      return (
+        handled: true,
+        track: trackFromAddon(exact.track!),
+      );
+    }
+
+    // 2. Eclipse /resolve-isrc?isrc=... lookup when ISRC is known
+    final recIsrc = enriched.isrc?.trim();
+    if (recIsrc != null && recIsrc.isNotEmpty) {
+      final isrcTrackId =
+          await _addons.resolveIsrc(recIsrc, addonId: targetAddonId);
+      if (isrcTrackId != null) {
+        var cover = enriched.imageUrl;
+        if (cover == null || cover.isEmpty) {
+          cover = await _mbLookup.resolveDeezerCover(
+            isrc: recIsrc,
+            title: enriched.title,
+            artist: enriched.artist,
+          );
+        }
+        return (
+          handled: true,
+          track: Track(
             id: isrcTrackId,
             title: enriched.title,
             artist: enriched.artist,
@@ -208,68 +259,59 @@ class TrackResolver {
             duration: enriched.durationMs != null
                 ? (enriched.durationMs! / 1000).round()
                 : null,
-            addonId: addonId,
+            addonId: targetAddonId,
             addonTrackId: isrcTrackId,
             isrc: recIsrc,
-          );
-          await _writeCache(key, track);
-          return track;
-        }
-      }
-
-      // 3. Fallback to /search, prioritizing ISRC match among results
-      final result = await _addons.search(
-        '${enriched.title} ${enriched.artist}',
-        limit: 5,
-        addonId: addonId,
-      );
-      // null means no active addon or a failed request: don't cache that.
-      if (result == null) return null;
-
-      AddonTrack? best;
-      var bestScore = 0.0;
-      for (final candidate in result.tracks) {
-        final score = scoreMatch(
-          enriched,
-          candidate.title,
-          candidate.artist,
-          candidateIsrc: candidate.isrc,
+          ),
         );
-        if (score > bestScore) {
-          bestScore = score;
-          best = candidate;
-        }
       }
-
-      Track? track;
-      if (best != null && bestScore >= kMatchThreshold) {
-        final base = trackFromAddon(best);
-        final fallbackCover = enriched.imageUrl;
-        track = (base.albumCover == null || base.albumCover!.isEmpty) &&
-                fallbackCover != null &&
-                fallbackCover.isNotEmpty
-            ? Track(
-                id: base.id,
-                title: base.title,
-                artist: base.artist,
-                albumTitle: base.albumTitle,
-                albumCover: fallbackCover,
-                duration: base.duration,
-                addonId: base.addonId,
-                addonTrackId: base.addonTrackId,
-                streamURL: base.streamURL,
-                isrc: base.isrc,
-              )
-            : base;
-      }
-      await _writeCache(key, track);
-      return track;
-    } catch (e) {
-      print('Track resolve error for "${rec.title}" by ${rec.artist}: $e');
-      return null;
-    } finally {
-      _release();
     }
+
+    // 3. Fallback to /search, prioritizing ISRC match among results
+    final result = await _addons.search(
+      '${enriched.title} ${enriched.artist}',
+      limit: 5,
+      addonId: targetAddonId,
+    );
+    if (result == null) return (handled: false, track: null);
+
+    AddonTrack? best;
+    var bestScore = 0.0;
+    for (final candidate in result.tracks) {
+      final score = scoreMatch(
+        enriched,
+        candidate.title,
+        candidate.artist,
+        candidateIsrc: candidate.isrc,
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        best = candidate;
+      }
+    }
+
+    Track? track;
+    if (best != null && bestScore >= kMatchThreshold) {
+      final base = trackFromAddon(best);
+      final fallbackCover = enriched.imageUrl;
+      track = (base.albumCover == null || base.albumCover!.isEmpty) &&
+              fallbackCover != null &&
+              fallbackCover.isNotEmpty
+          ? Track(
+              id: base.id,
+              title: base.title,
+              artist: base.artist,
+              albumTitle: base.albumTitle,
+              albumCover: fallbackCover,
+              duration: base.duration,
+              addonId: base.addonId,
+              addonTrackId: base.addonTrackId,
+              streamURL: base.streamURL,
+              isrc: base.isrc,
+            )
+          : base;
+    }
+    return (handled: true, track: track);
   }
 
   /// Returns cached cover art / ISRC for [recKey] if younger than 6 hours.
@@ -319,11 +361,12 @@ class TrackResolver {
   }
 
   Future<void> _writeCache(String key, Track? track) async {
+    if (track == null) return;
     try {
       await _box?.put(
         key,
         jsonEncode({
-          't': track?.toJson(),
+          't': track.toJson(),
           'at': DateTime.now().millisecondsSinceEpoch,
         }),
       );

@@ -544,6 +544,7 @@ class AddonArtist {
   final String? bio;
   final List<AddonTrack>? topTracks;
   final List<AddonAlbum>? albums;
+  final List<AddonPlaylist>? playlists;
   final String addonId;
   final String? infoText;
 
@@ -555,6 +556,7 @@ class AddonArtist {
     this.bio,
     this.topTracks,
     this.albums,
+    this.playlists,
     required this.addonId,
     this.infoText,
   });
@@ -576,6 +578,11 @@ class AddonArtist {
       albums: json['albums'] != null
           ? (json['albums'] as List<dynamic>)
               .map((a) => AddonAlbum.fromJson(a, addonId: addonId))
+              .toList()
+          : null,
+      playlists: json['playlists'] != null
+          ? (json['playlists'] as List<dynamic>)
+              .map((p) => AddonPlaylist.fromJson(p, addonId: addonId))
               .toList()
           : null,
       addonId: addonId,

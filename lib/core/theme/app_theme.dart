@@ -28,10 +28,16 @@ class AppTheme {
   static const Color lightCard =
       Color(0xFFFFFFFF); // Keep cards white for contrast, background is darker
 
-  static ThemeData get darkTheme {
+  static ThemeData get darkTheme => buildDarkTheme();
+
+  static ThemeData buildDarkTheme({String? fontFamily}) {
+    final family = (fontFamily != null && fontFamily.trim().isNotEmpty)
+        ? fontFamily.trim()
+        : null;
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: family,
       primaryColor: primaryGreen,
       scaffoldBackgroundColor: darkBackground,
       colorScheme: ColorScheme.dark(
@@ -39,7 +45,7 @@ class AppTheme {
         secondary: primaryGreen,
         surface: darkCard,
       ),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: darkBackground,
         elevation: 0,
         centerTitle: false,
@@ -47,6 +53,7 @@ class AppTheme {
           color: Colors.white,
           fontSize: 24,
           fontWeight: FontWeight.bold,
+          fontFamily: family,
         ),
       ),
       cardTheme: CardThemeData(
@@ -68,11 +75,17 @@ class AppTheme {
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: primaryGreen,
-        inactiveTrackColor: Colors.white10,
+        inactiveTrackColor: Colors.white12,
         thumbColor: primaryGreen,
-        overlayColor: primaryGreen.withValues(alpha: 0.2),
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-        trackHeight: 4,
+        overlayColor: primaryGreen.withValues(alpha: 0.16),
+        trackShape: const RoundedRectSliderTrackShape(),
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: 5.5,
+          pressedElevation: 2,
+        ),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        tickMarkShape: SliderTickMarkShape.noTickMark,
+        trackHeight: 2.5,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -101,17 +114,23 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: primaryGreen,
-        contentTextStyle: const TextStyle(color: Colors.black),
+        contentTextStyle: TextStyle(color: Colors.black, fontFamily: family),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  static ThemeData get lightTheme {
+  static ThemeData get lightTheme => buildLightTheme();
+
+  static ThemeData buildLightTheme({String? fontFamily}) {
+    final family = (fontFamily != null && fontFamily.trim().isNotEmpty)
+        ? fontFamily.trim()
+        : null;
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
+      fontFamily: family,
       primaryColor: primaryGreen,
       scaffoldBackgroundColor: lightBackground,
       colorScheme: ColorScheme.light(
@@ -119,7 +138,7 @@ class AppTheme {
         secondary: primaryGreen,
         surface: lightCard,
       ),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: lightBackground,
         elevation: 0,
         centerTitle: false,
@@ -127,8 +146,9 @@ class AppTheme {
           color: Colors.black,
           fontSize: 24,
           fontWeight: FontWeight.bold,
+          fontFamily: family,
         ),
-        iconTheme: IconThemeData(color: Colors.black87),
+        iconTheme: const IconThemeData(color: Colors.black87),
       ),
       cardTheme: CardThemeData(
         color: lightCard,
@@ -152,9 +172,15 @@ class AppTheme {
         activeTrackColor: primaryGreen,
         inactiveTrackColor: Colors.black12,
         thumbColor: primaryGreen,
-        overlayColor: primaryGreen.withValues(alpha: 0.2),
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-        trackHeight: 4,
+        overlayColor: primaryGreen.withValues(alpha: 0.16),
+        trackShape: const RoundedRectSliderTrackShape(),
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: 5.5,
+          pressedElevation: 2,
+        ),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        tickMarkShape: SliderTickMarkShape.noTickMark,
+        trackHeight: 2.5,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -183,7 +209,7 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: primaryGreen,
-        contentTextStyle: const TextStyle(color: Colors.black),
+        contentTextStyle: TextStyle(color: Colors.black, fontFamily: family),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         behavior: SnackBarBehavior.floating,
       ),

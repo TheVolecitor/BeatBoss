@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
+import '../utils/safe_secret_store.dart';
 
 class LastFmService extends ChangeNotifier {
   // Worker URL. The Worker holds the API key and shared secret; override with
@@ -17,7 +17,6 @@ class LastFmService extends ChangeNotifier {
   LastFmService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
   String? _sessionKey;
   String? _username;
 
@@ -28,8 +27,8 @@ class LastFmService extends ChangeNotifier {
   String? get username => _username;
 
   Future<void> init() async {
-    _sessionKey = await _storage.read(key: 'lastfm_session_key');
-    _username = await _storage.read(key: 'lastfm_username');
+    _sessionKey = await SafeSecretStore.read(key: 'lastfm_session_key');
+    _username = await SafeSecretStore.read(key: 'lastfm_username');
     notifyListeners();
   }
 
@@ -96,9 +95,13 @@ class LastFmService extends ChangeNotifier {
           _sessionKey = data['session']['key'];
           _username = data['session']['name'];
 
-          await _storage.write(key: 'lastfm_session_key', value: _sessionKey);
+          if (_sessionKey != null) {
+            await SafeSecretStore.write(
+                key: 'lastfm_session_key', value: _sessionKey!);
+          }
           if (_username != null) {
-            await _storage.write(key: 'lastfm_username', value: _username!);
+            await SafeSecretStore.write(
+                key: 'lastfm_username', value: _username!);
           }
 
           notifyListeners(); // Notify UI
@@ -115,8 +118,8 @@ class LastFmService extends ChangeNotifier {
   Future<void> logout() async {
     _sessionKey = null;
     _username = null;
-    await _storage.delete(key: 'lastfm_session_key');
-    await _storage.delete(key: 'lastfm_username');
+    await SafeSecretStore.delete(key: 'lastfm_session_key');
+    await SafeSecretStore.delete(key: 'lastfm_username');
     notifyListeners();
   }
 

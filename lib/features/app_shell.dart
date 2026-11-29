@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
@@ -72,18 +73,12 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _requestAndroidPermissions() async {
-    // This method is only called on Android (guarded above), but dart2js
-    // still compiles it. Use a dynamic import pattern or just catch errors.
     try {
-      // ignore: avoid_dynamic_calls
-      final dynamic permHandler = await _loadPermissionHandler();
-      await permHandler.requestNotification();
-      await permHandler.requestStorage();
-      await permHandler.requestAudio();
+      if (await Permission.notification.isDenied) {
+        await Permission.notification.request();
+      }
     } catch (_) {}
   }
-
-  Future<dynamic> _loadPermissionHandler() async => null;
 
 
   void _onNavTap(int index) {

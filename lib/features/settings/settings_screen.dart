@@ -1,15 +1,19 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/recommendations/recommendation_provider.dart';
 import '../../core/recommendations/recommendation_service.dart';
 import '../../core/services/addon_service.dart';
+import '../../core/services/android_home_widget_service.dart';
 import '../../core/services/download_manager_service.dart';
 import '../../core/services/last_fm_service.dart';
 import '../../core/services/listenbrainz_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/services/stream_cache_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/platform_helper.dart';
 import '../addons/addons_screen.dart';
 import '../player/player_seekbar.dart';
 
@@ -79,6 +83,14 @@ class SettingsScreen extends StatelessWidget {
                   isDark: isDark,
                   onTap: () => _open(context, const _GeneralSettingsPage()),
                 ),
+                if (!kIsWeb && PlatformHelper.isAndroid)
+                  _SettingsNavRow(
+                    icon: Icons.widgets_outlined,
+                    title: 'Home Screen Widget',
+                    subtitle: 'Add BeatBoss player widget to your home screen',
+                    isDark: isDark,
+                    onTap: () => _showAddWidgetSheet(context, isDark),
+                  ),
               ],
             ),
             const SizedBox(height: 20),
@@ -112,6 +124,94 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddWidgetSheet(BuildContext context, bool isDark) {
+    final options = [
+      (
+        size: 'small',
+        title: 'Compact (4×1)',
+        subtitle: 'Cover art, track & artist, prev/play/next',
+        icon: Icons.view_agenda_outlined,
+      ),
+      (
+        size: 'square',
+        title: 'Square (2×2)',
+        subtitle: 'Compact square card with art, title, and controls',
+        icon: Icons.crop_square_rounded,
+      ),
+      (
+        size: 'medium',
+        title: 'Player (4×2)',
+        subtitle: 'Larger cover art, album info, and controls',
+        icon: Icons.crop_16_9_outlined,
+      ),
+      (
+        size: 'large',
+        title: 'Large (4×3)',
+        subtitle: 'Full card with large artwork and controls',
+        icon: Icons.dashboard_outlined,
+      ),
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Add BeatBoss Widget',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Choose a widget size to pin to your home screen',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: isDark ? Colors.white60 : Colors.black54,
+                ),
+              ),
+              const SizedBox(height: 12),
+              for (final opt in options)
+                ListTile(
+                  leading: Icon(opt.icon, color: AppTheme.primaryGreen),
+                  title: Text(opt.title),
+                  subtitle: Text(opt.subtitle),
+                  trailing: const Icon(Icons.add_circle_outline_rounded),
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    final pinned =
+                        await AndroidHomeWidgetService.requestPinWidget(
+                            opt.size);
+                    if (!context.mounted) return;
+                    if (!pinned) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Long-press your home screen → Widgets → BeatBoss to add it.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -211,6 +311,38 @@ class _AppearanceSettingsPage extends StatefulWidget {
 
 class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
   int _previewValue = 420;
+  bool _importingFont = false;
+
+  Future<void> _pickAndImportFont(SettingsService settings) async {
+    if (_importingFont) return;
+    setState(() => _importingFont = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['ttf', 'otf'],
+        withData: kIsWeb,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      final entry = await settings.importCustomFont(
+        fileName: file.name,
+        sourcePath: file.path,
+        bytes: file.bytes,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            entry != null
+                ? 'Imported & applied "${entry.name}"'
+                : 'Could not load font file "${file.name}"',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _importingFont = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -285,6 +417,213 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                       ),
                   ],
                 ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        _SettingsSection(
+          title: 'Typography & Fonts',
+          isDark: isDark,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: (isDark ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.035),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: (isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: 0.07),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Now Playing - BeatBoss',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? Colors.white : Colors.black,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryGreen.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${(settings.fontScale * 100).round()}%',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryGreen,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'The quick brown fox jumps over the lazy dog • 123456',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.format_size_rounded,
+                        size: 18,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Text Size',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      const Spacer(),
+                      if ((settings.fontScale - 1.0).abs() > 0.01)
+                        TextButton.icon(
+                          onPressed: () => settings.setFontScale(1.0),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          icon: const Icon(Icons.restart_alt_rounded, size: 15),
+                          label: const Text('Reset'),
+                        ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Text(
+                        'A',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white54 : Colors.black54,
+                        ),
+                      ),
+                      Expanded(
+                        child: Slider(
+                          value: settings.fontScale,
+                          min: 0.80,
+                          max: 1.40,
+                          divisions: 12,
+                          activeColor: AppTheme.primaryGreen,
+                          onChanged: (v) => settings.setFontScale(v),
+                        ),
+                      ),
+                      Text(
+                        'A',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Divider(
+              height: 1,
+              indent: 16,
+              endIndent: 16,
+              color: (isDark ? Colors.white : Colors.black)
+                  .withValues(alpha: 0.06),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'App Font',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: _importingFont
+                            ? null
+                            : () => _pickAndImportFont(settings),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                        ),
+                        icon: _importingFont
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.add_rounded, size: 17),
+                        label: Text(
+                          _importingFont ? 'Importing...' : 'Import .ttf / .otf',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final preset in SettingsService.builtInFonts)
+                        _FontOptionCard(
+                          label: preset.label,
+                          fontFamily: preset.family,
+                          selected: settings.fontFamily == preset.family,
+                          isDark: isDark,
+                          onTap: () => settings.setFontFamily(preset.family),
+                        ),
+                      for (final custom in settings.customFonts)
+                        _FontOptionCard(
+                          label: custom.name,
+                          fontFamily: custom.family,
+                          selected: settings.fontFamily == custom.family,
+                          isDark: isDark,
+                          onTap: () => settings.setFontFamily(custom.family),
+                          onDelete: () =>
+                              settings.removeCustomFont(custom.family),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -944,9 +1283,51 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
               title: const Text('Download Location'),
               subtitle: FutureBuilder<String>(
                 future: settings.getDownloadLocation(),
-                builder: (context, snapshot) =>
-                    Text(snapshot.data ?? 'Loading...'),
+                builder: (context, snapshot) => Text(
+                  snapshot.data ?? 'Loading...',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+              trailing: kIsWeb
+                  ? null
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (settings.hasCustomDownloadLocation)
+                          IconButton(
+                            tooltip: 'Reset to default',
+                            icon: const Icon(Icons.restart_alt_rounded,
+                                size: 20),
+                            onPressed: () async {
+                              await settings.resetDownloadLocation();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                      'Download location reset to default'),
+                                ),
+                              );
+                            },
+                          ),
+                        const Icon(Icons.edit_outlined, size: 19),
+                      ],
+                    ),
+              onTap: kIsWeb
+                  ? null
+                  : () async {
+                      final picked = await FilePicker.platform.getDirectoryPath(
+                        dialogTitle: 'Select Download Location',
+                      );
+                      if (picked == null || picked.trim().isEmpty) return;
+                      await settings.setDownloadLocation(picked.trim());
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Download location set to $picked'),
+                        ),
+                      );
+                    },
             ),
             ListTile(
               leading: const Icon(Icons.download_done),
@@ -1328,6 +1709,94 @@ class _ListenBrainzTileState extends State<_ListenBrainzTile> {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _FontOptionCard extends StatelessWidget {
+  final String label;
+  final String? fontFamily;
+  final bool selected;
+  final bool isDark;
+  final VoidCallback onTap;
+  final VoidCallback? onDelete;
+
+  const _FontOptionCard({
+    required this.label,
+    required this.fontFamily,
+    required this.selected,
+    required this.isDark,
+    required this.onTap,
+    this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppTheme.primaryGreen;
+    final bg = selected
+        ? accent.withValues(alpha: isDark ? 0.16 : 0.12)
+        : (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04);
+    final border = selected
+        ? accent.withValues(alpha: 0.7)
+        : (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08);
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: EdgeInsets.fromLTRB(12, 8, onDelete != null ? 6 : 12, 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: border, width: selected ? 1.5 : 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Aa',
+                style: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: selected
+                      ? accent
+                      : (isDark ? Colors.white70 : Colors.black87),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? accent
+                      : (isDark ? Colors.white : Colors.black87),
+                ),
+              ),
+              if (onDelete != null) ...[
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: onDelete,
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 14,
+                      color: isDark ? Colors.white54 : Colors.black54,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

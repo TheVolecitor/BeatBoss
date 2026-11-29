@@ -88,13 +88,9 @@ class DiscordRpcServiceWindows implements DiscordRpcService {
       },
       'buttons': [
         {
-          'label': 'View on GitHub',
-          'url': 'https://github.com/TheVolecitor/BeatBoss',
+          'label': 'Visit BeatBoss',
+          'url': 'https://beatboss.thevolecitor.qzz.io/',
         },
-        {
-          'label': 'Download App',
-          'url': 'https://github.com/TheVolecitor/BeatBoss/releases/latest',
-        }
       ],
     };
 

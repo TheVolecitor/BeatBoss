@@ -4,6 +4,7 @@ import '../utils/hive/hive_provider.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../models/models.dart';
+import '../utils/csv_playlist_codec.dart';
 import '../utils/platform_helper.dart';
 import 'addon_service.dart';
 
@@ -202,6 +203,60 @@ class LocalLibraryService extends ChangeNotifier {
       return outputFile;
     } catch (e) {
       print('Export error: $e');
+      return null;
+    }
+  }
+
+  Future<String?> exportPlaylistCsv(
+    String playlistName,
+    List<Track> tracks,
+  ) async {
+    try {
+      final csv = CsvPlaylistCodec.encodeTracks(tracks);
+      final safeName = playlistName
+          .replaceAll(RegExp(r'[^a-zA-Z0-9._-]+'), '_')
+          .replaceAll(RegExp(r'^_+|_+$'), '');
+      final fileName = '${safeName.isEmpty ? 'playlist' : safeName}.csv';
+      final outputFile = await FilePicker.platform.saveFile(
+        dialogTitle: 'Export playlist as CSV:',
+        fileName: fileName,
+        type: FileType.custom,
+        allowedExtensions: const ['csv'],
+      );
+      if (outputFile == null) return null;
+      await PlatformHelper.writeFile(outputFile, csv);
+      return outputFile;
+    } catch (e) {
+      print('CSV export error: $e');
+      return null;
+    }
+  }
+
+  Future<String?> exportLibrariesCsv() async {
+    if (!_initialized) return null;
+    try {
+      final buf = StringBuffer();
+      buf.writeln('Playlist,Title,Artist,Album,Duration,ISRC');
+      for (final lib in getLibraries()) {
+        final tracks = getLibraryTracks(lib.id);
+        final encoded =
+            CsvPlaylistCodec.encodeTracks(tracks, playlistName: lib.name);
+        final lines = const LineSplitter().convert(encoded);
+        for (var i = 1; i < lines.length; i++) {
+          buf.writeln(lines[i]);
+        }
+      }
+      final outputFile = await FilePicker.platform.saveFile(
+        dialogTitle: 'Export all playlists as CSV:',
+        fileName: 'beatboss_playlists.csv',
+        type: FileType.custom,
+        allowedExtensions: const ['csv'],
+      );
+      if (outputFile == null) return null;
+      await PlatformHelper.writeFile(outputFile, buf.toString());
+      return outputFile;
+    } catch (e) {
+      print('CSV export error: $e');
       return null;
     }
   }

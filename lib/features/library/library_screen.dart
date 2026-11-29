@@ -13,6 +13,7 @@ import '../shared/batch_download_dialog.dart';
 import '../../core/utils/app_toast.dart';
 import '../favourites/favourites_screen.dart';
 import '../downloads/downloads_screen.dart';
+import '../import/playlist_import_dialog.dart';
 import '../../core/services/stream_cache_service.dart';
 import 'cache_screen.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
@@ -257,46 +258,102 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       fontWeight: FontWeight.w700, fontSize: 13),
                 ),
               ),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final imported = await localService.importLibraries();
-                  if (mounted && imported > 0) {
-                    AppToast.show(context, 'Imported $imported playlists');
+              PopupMenuButton<String>(
+                onSelected: (choice) async {
+                  if (choice == 'json') {
+                    final imported = await localService.importLibraries();
+                    if (mounted && imported > 0) {
+                      AppToast.show(context, 'Imported $imported playlists');
+                    }
+                  } else if (choice == 'url_csv') {
+                    if (mounted) PlaylistImportDialog.show(context);
                   }
                 },
-                icon: const Icon(Icons.file_download_outlined, size: 18),
-                label: const Text('Import'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: isDark ? Colors.white70 : Colors.black87,
-                  side: BorderSide(
-                    color: (isDark ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.14),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'url_csv',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.table_chart_outlined, size: 18),
+                      title: Text('Import CSV / URL'),
+                    ),
                   ),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20)),
+                  PopupMenuItem(
+                    value: 'json',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.data_object_rounded, size: 18),
+                      title: Text('Import JSON Backup'),
+                    ),
+                  ),
+                ],
+                child: IgnorePointer(
+                  child: OutlinedButton.icon(
+                    onPressed: () {},
+                    icon: const Icon(Icons.file_download_outlined, size: 18),
+                    label: const Text('Import'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: isDark ? Colors.white70 : Colors.black87,
+                      side: BorderSide(
+                        color: (isDark ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.14),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20)),
+                    ),
+                  ),
                 ),
               ),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final path = await localService.exportLibraries();
+              PopupMenuButton<String>(
+                onSelected: (choice) async {
+                  final path = choice == 'csv'
+                      ? await localService.exportLibrariesCsv()
+                      : await localService.exportLibraries();
                   if (mounted && path != null) {
                     AppToast.show(context, 'Exported to $path');
                   }
                 },
-                icon: const Icon(Icons.file_upload_outlined, size: 18),
-                label: const Text('Export'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: isDark ? Colors.white70 : Colors.black87,
-                  side: BorderSide(
-                    color: (isDark ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.14),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'csv',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.table_chart_outlined, size: 18),
+                      title: Text('Export All as CSV'),
+                    ),
                   ),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20)),
+                  PopupMenuItem(
+                    value: 'json',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.data_object_rounded, size: 18),
+                      title: Text('Export JSON Backup'),
+                    ),
+                  ),
+                ],
+                child: IgnorePointer(
+                  child: OutlinedButton.icon(
+                    onPressed: () {},
+                    icon: const Icon(Icons.file_upload_outlined, size: 18),
+                    label: const Text('Export'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: isDark ? Colors.white70 : Colors.black87,
+                      side: BorderSide(
+                        color: (isDark ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.14),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20)),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -575,14 +632,39 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       size: 20,
                       color: isDark ? Colors.white38 : Colors.black38,
                     ),
-                    onSelected: (value) {
+                    onSelected: (value) async {
                       if (value == 'rename') {
                         _showEditLibraryDialog(lib, isLocal);
+                      } else if (value == 'export_csv') {
+                        final tracks = isLocal
+                            ? context
+                                .read<LocalLibraryService>()
+                                .getLibraryTracks(lib.id)
+                            : await context
+                                .read<AddonService>()
+                                .getLibraryTracks(lib.id);
+                        if (!mounted) return;
+                        final path = await context
+                            .read<LocalLibraryService>()
+                            .exportPlaylistCsv(lib.name, tracks);
+                        if (mounted && path != null) {
+                          AppToast.show(context, 'Exported CSV to $path');
+                        }
                       } else if (value == 'delete') {
                         _confirmDeleteLibrary(lib, isLocal);
                       }
                     },
                     itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'export_csv',
+                        child: Row(
+                          children: [
+                            Icon(Icons.table_chart_outlined, size: 18),
+                            SizedBox(width: 10),
+                            Text('Export CSV'),
+                          ],
+                        ),
+                      ),
                       PopupMenuItem(
                         value: 'rename',
                         child: Row(
@@ -769,6 +851,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             tracks: tracks,
                             index: index,
                             libraryId: _selectedLibrary!.id,
+                            onPlay: () =>
+                                player.playAll(tracks.sublist(index)),
                             onRemove: () => _removeTrackFromLibrary(index),
                           );
                         },

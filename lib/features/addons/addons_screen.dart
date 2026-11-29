@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +6,7 @@ import '../../core/models/addon_models.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/platform_helper.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'addon_install_dialog.dart';
@@ -793,17 +795,63 @@ Widget _buildSettingField({
   required bool isDark,
   required Future<void> Function(String key, dynamic val) onChanged,
 }) {
-  final current = stored[field.key] ?? field.defaultValue;
+  if (field.perNetwork && !kIsWeb && PlatformHelper.isAndroid) {
+    final wifiKey = '${field.key}_wifi';
+    final cellularKey = '${field.key}_cellular';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildSingleSettingControl(
+          field: field,
+          storageKey: wifiKey,
+          label: '${field.label} (Wi-Fi)',
+          current: stored[wifiKey] ?? stored[field.key] ?? field.defaultValue,
+          isDark: isDark,
+          onChanged: onChanged,
+        ),
+        Divider(
+          height: 1,
+          color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
+        ),
+        _buildSingleSettingControl(
+          field: field,
+          storageKey: cellularKey,
+          label: '${field.label} (Cellular)',
+          current:
+              stored[cellularKey] ?? stored[field.key] ?? field.defaultValue,
+          isDark: isDark,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+  return _buildSingleSettingControl(
+    field: field,
+    storageKey: field.key,
+    label: field.label,
+    current: stored[field.key] ?? field.defaultValue,
+    isDark: isDark,
+    onChanged: onChanged,
+  );
+}
+
+Widget _buildSingleSettingControl({
+  required AddonSettingField field,
+  required String storageKey,
+  required String label,
+  required dynamic current,
+  required bool isDark,
+  required Future<void> Function(String key, dynamic val) onChanged,
+}) {
   switch (field.type) {
     case 'toggle':
       return SwitchListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        title: Text(field.label,
-            style: const TextStyle(fontWeight: FontWeight.w500)),
+        title: Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
         subtitle: field.help != null ? Text(field.help!) : null,
         value: current == true || current?.toString() == 'true',
         activeThumbColor: AppTheme.primaryGreen,
-        onChanged: (v) => onChanged(field.key, v),
+        onChanged: (v) => onChanged(storageKey, v),
       );
     case 'select':
       final value = current?.toString();
@@ -816,7 +864,7 @@ Widget _buildSettingField({
           initialValue: valid,
           isExpanded: true,
           decoration: InputDecoration(
-            labelText: field.label,
+            labelText: label,
             helperText: field.help,
             helperMaxLines: 3,
             filled: true,
@@ -839,7 +887,7 @@ Widget _buildSettingField({
               ),
           ],
           onChanged: (v) {
-            if (v != null) onChanged(field.key, v);
+            if (v != null) onChanged(storageKey, v);
           },
         ),
       );
@@ -852,7 +900,7 @@ Widget _buildSettingField({
           keyboardType:
               field.type == 'number' ? TextInputType.number : TextInputType.text,
           decoration: InputDecoration(
-            labelText: field.label,
+            labelText: label,
             hintText: field.placeholder,
             helperText: field.help,
             filled: true,
@@ -863,7 +911,7 @@ Widget _buildSettingField({
               borderSide: BorderSide.none,
             ),
           ),
-          onChanged: (v) => onChanged(field.key, v),
+          onChanged: (v) => onChanged(storageKey, v),
         ),
       );
   }

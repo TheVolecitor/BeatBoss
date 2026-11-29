@@ -168,6 +168,10 @@ class TrackListTile extends StatelessWidget {
                 isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
                 color: AppTheme.primaryGreen,
               ),
+              iconSize: 24,
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
               onPressed: () {
                 if (isCurrentTrack) {
                   player.togglePlayPause();
@@ -179,10 +183,15 @@ class TrackListTile extends StatelessWidget {
             ),
             _buildDownloadButton(context, track),
             // More menu
-            PopupMenuButton<String>(
-              icon: Icon(Icons.more_vert,
-                  color: isDark ? Colors.white54 : Colors.black45),
-              onSelected: (value) => _handleMenuAction(context, value),
+            SizedBox(
+              width: 28,
+              height: 32,
+              child: PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                iconSize: 20,
+                icon: Icon(Icons.more_vert,
+                    color: isDark ? Colors.white54 : Colors.black45),
+                onSelected: (value) => _handleMenuAction(context, value),
               itemBuilder: (context) => [
                 ...trackMenuItems(includeDownload: false),
                 PopupMenuItem(
@@ -195,6 +204,7 @@ class TrackListTile extends StatelessWidget {
                         style: const TextStyle(color: Colors.red)),
                   ),
               ],
+              ),
             ),
           ],
         ),
@@ -243,15 +253,19 @@ class TrackListTile extends StatelessWidget {
     if (isDownloaded) {
       return IconButton(
         icon: Icon(Icons.check_circle, color: AppTheme.primaryGreen),
+        iconSize: 20,
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
         onPressed: () {}, // Already downloaded
         tooltip: 'Downloaded',
       );
     } else if (isDownloading) {
       final progress = downloadManager.getProgress(track.id.toString());
       return Container(
-        width: 24,
-        height: 24,
-        margin: const EdgeInsets.only(right: 12),
+        width: 22,
+        height: 22,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -278,6 +292,10 @@ class TrackListTile extends StatelessWidget {
       return IconButton(
         icon: Icon(Icons.download_rounded,
             color: isDark ? Colors.white54 : Colors.black45),
+        iconSize: 20,
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
         onPressed: () async {
           final addonService = context.read<AddonService>();
 

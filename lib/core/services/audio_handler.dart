@@ -18,6 +18,7 @@ import 'dash_local_proxy_server.dart';
 import 'native_player_config.dart';
 import 'stream_cache_service.dart';
 import 'queue_model.dart';
+import 'android_home_widget_service.dart';
 
 /// Finds tracks similar to [seeds] (songs the user chose) that are not in
 /// [queue] yet. Provided by the recommendations layer; null disables autoplay.
@@ -159,7 +160,14 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
 
     // Subscribe to media_kit streams and push PlaybackState to audio_service
     _subscriptions.addAll([
-      _playerInstance!.playingStream.listen((_) => _broadcastState()),
+      _playerInstance!.playingStream.listen((playing) {
+        _broadcastState();
+        final activeTrack =
+            (_q.currentIndex >= 0 && _q.currentIndex < _q.tracks.length)
+                ? _q.tracks[_q.currentIndex]
+                : null;
+        _homeWidget.update(track: activeTrack, isPlaying: playing);
+      }),
       _playerInstance!.positionStream.listen((pos) {
         if (DateTime.now().difference(lastPositionBroadcast).inMilliseconds > 500) {
           _broadcastState();
@@ -379,6 +387,7 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
       _q.clear();
       queue.add([]);
       mediaItem.add(null);
+      _homeWidget.update(track: null, isPlaying: false);
       _broadcastState();
     }
   }
@@ -712,6 +721,8 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
     // Instantly update UI metadata and set to buffering while we fetch the stream
     final item = _toMediaItem(track);
     mediaItem.add(item);
+    _cacheWindowsArtAndRefresh(track, item);
+    _homeWidget.update(track: track, isPlaying: _player.playing);
     playbackState.add(playbackState.value.copyWith(
       processingState: AudioProcessingState.buffering,
       updatePosition: Duration.zero,
@@ -1020,10 +1031,17 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
         'https://raw.githubusercontent.com/google/material-design-icons/master/png/av/music_note/materialiconsoutlined/48dp/2x/outline_music_note_black_48dp.png';
 
     if (!kIsWeb && !PlatformHelper.isAndroid) {
-      if (track.albumCover != null &&
-          track.albumCover!.isNotEmpty &&
-          track.albumCover!.startsWith('http')) {
-        artUri = Uri.parse(track.albumCover!);
+      final cover = track.albumCover;
+      if (cover != null && cover.isNotEmpty) {
+        final cachedPath = _winArtCache[cover];
+        if (cachedPath != null && File(cachedPath).existsSync()) {
+          artUri = Uri.file(cachedPath);
+        } else if (cover.startsWith('http')) {
+          artUri = Uri.parse(cover);
+        } else {
+          final file = File(cover);
+          artUri = file.existsSync() ? Uri.file(cover) : Uri.parse(winPlaceholderArt);
+        }
       } else {
         artUri = Uri.parse(winPlaceholderArt);
       }
@@ -1052,6 +1070,59 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
         if (queueEntryId != null) 'queueEntryId': queueEntryId,
       },
     );
+  }
+
+  final Map<String, String> _winArtCache = <String, String>{};
+  final AndroidHomeWidgetService _homeWidget = AndroidHomeWidgetService();
+
+  /// Downloads remote album art to a local temp file on Windows so SMTC can
+  /// read it reliably from an in-memory stream instead of ShellExperienceHost
+  /// fetching the HTTPS URL asynchronously.
+  Future<void> _cacheWindowsArtAndRefresh(Track track, MediaItem item) async {
+    if (kIsWeb || !PlatformHelper.isWindows) return;
+    final cover = track.albumCover;
+    if (cover == null || cover.isEmpty || !cover.startsWith('http')) return;
+    final existing = _winArtCache[cover];
+    if (existing != null && File(existing).existsSync()) return;
+
+    try {
+      final dir = Directory(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}beatboss_smtc_art');
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+      }
+      final key = cover.hashCode.toUnsigned(32).toRadixString(16);
+      final target = File('${dir.path}${Platform.pathSeparator}$key.img');
+
+      if (!target.existsSync() || target.lengthSync() == 0) {
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 6);
+        try {
+          final request = await client.getUrl(Uri.parse(cover));
+          request.headers.set('User-Agent', 'BeatBoss/1.0');
+          final response =
+              await request.close().timeout(const Duration(seconds: 6));
+          if (response.statusCode != HttpStatus.ok) return;
+          final bytes = await consolidateHttpClientResponseBytes(response);
+          if (bytes.isEmpty) return;
+          await target.writeAsBytes(bytes, flush: true);
+        } finally {
+          client.close(force: true);
+        }
+      }
+
+      if (_winArtCache.length >= 64) {
+        _winArtCache.clear();
+      }
+      _winArtCache[cover] = target.path;
+
+      final live = mediaItem.value;
+      if (live != null && live.id == item.id) {
+        mediaItem.add(live.copyWith(artUri: Uri.file(target.path)));
+      }
+    } catch (_) {
+      // Keep the HTTPS artUri fallback if caching fails.
+    }
   }
 
   /// Volume: callers pass 0.0–1.0

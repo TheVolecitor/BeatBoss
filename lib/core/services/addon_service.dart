@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:dio/dio.dart';
 
 import '../models/addon_models.dart';
 import '../models/models.dart';
 import '../recommendations/rec_models.dart';
+import '../utils/platform_helper.dart';
 import 'settings_service.dart';
 
 
@@ -49,8 +51,34 @@ class AddonService extends ChangeNotifier {
     },
   ));
 
+  static const MethodChannel _networkChannel =
+      MethodChannel('com.beatboss.app/network');
+  bool _isCellular = false;
+
   AddonService({required SettingsService settingsService})
-      : _settings = settingsService;
+      : _settings = settingsService {
+    _initNetworkMonitor();
+  }
+
+  void _initNetworkMonitor() {
+    if (kIsWeb || !PlatformHelper.isAndroid) return;
+    try {
+      _networkChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onNetworkChanged' && call.arguments is bool) {
+          _isCellular = call.arguments as bool;
+        }
+      });
+      _networkChannel.invokeMethod<bool>('isCellular').then((val) {
+        if (val != null) _isCellular = val;
+      }).catchError((_) {});
+    } catch (_) {}
+  }
+
+  /// Query parameters for declared addon settings (sent verbatim on every request).
+  @visibleForTesting
+  Map<String, dynamic> settingsQueryFor(AddonManifest manifest,
+          {bool? isCellularOverride}) =>
+      _settingsQuery(manifest, isCellularOverride: isCellularOverride);
 
   // ========== Getters ==========
 
@@ -101,13 +129,20 @@ class AddonService extends ChangeNotifier {
   }
 
   /// Query parameters for declared addon settings (sent verbatim on every request).
-  Map<String, dynamic> _settingsQuery(AddonManifest manifest) {
+  Map<String, dynamic> _settingsQuery(AddonManifest manifest,
+      {bool? isCellularOverride}) {
     if (manifest.settings.isEmpty) return const {};
     final stored = _settings.getAddonSettings(manifest.id);
+    final useCellular = isCellularOverride ?? _isCellular;
+    final onAndroid = isCellularOverride != null ||
+        (!kIsWeb && PlatformHelper.isAndroid);
     final params = <String, dynamic>{};
     for (final field in manifest.settings) {
+      final networkKey = onAndroid
+          ? (useCellular ? '${field.key}_cellular' : '${field.key}_wifi')
+          : '${field.key}_wifi';
       final val = field.perNetwork
-          ? (stored['${field.key}_wifi'] ?? stored[field.key] ?? field.defaultValue)
+          ? (stored[networkKey] ?? stored[field.key] ?? field.defaultValue)
           : (stored[field.key] ?? field.defaultValue);
       if (val != null) params[field.key] = val.toString();
     }

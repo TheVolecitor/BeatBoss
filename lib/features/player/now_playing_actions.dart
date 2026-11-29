@@ -1,11 +1,40 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/platform_helper.dart';
 import '../queue/queue_widgets.dart';
 import '../shared/artist_navigation.dart';
+
+const MethodChannel _castChannel = MethodChannel('com.beatboss.app/cast');
+
+/// Opens the system Cast / Media Output switcher (including Android Auto on
+/// Android) or shows a hint on desktop/web.
+Future<void> openCastOutputSwitcher(BuildContext context) async {
+  if (!kIsWeb && PlatformHelper.isAndroid) {
+    try {
+      final opened =
+          await _castChannel.invokeMethod<bool>('openOutputSwitcher') ?? false;
+      if (!opened && context.mounted) {
+        AppToast.show(
+          context,
+          'Use your device Cast / Media Output panel to select a speaker or Android Auto',
+        );
+      }
+      return;
+    } catch (_) {}
+  }
+  if (context.mounted) {
+    AppToast.show(
+      context,
+      'Use your system audio output / Cast menu to switch playback device',
+    );
+  }
+}
 
 /// Opens the artist page for [track], falling back to a name search.
 Future<void> openArtistForTrack(BuildContext context, Track track) async {

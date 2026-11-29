@@ -23,6 +23,8 @@ class MusicBrainzLookup {
   final Duration _minInterval;
   final Map<String, MusicBrainzRecordingInfo?> _cache = {};
   final Map<String, Future<MusicBrainzRecordingInfo?>> _inflight = {};
+  final Map<String, String?> _metaIsrcCache = {};
+  final Map<String, Future<String?>> _metaIsrcInflight = {};
   final Map<String, String?> _deezerCoverCache = {};
   final Map<String, Future<String?>> _deezerInflight = {};
 
@@ -126,6 +128,91 @@ class MusicBrainzLookup {
         _inflight.remove(clean);
       }
     });
+  }
+
+  /// Looks up an ISRC on MusicBrainz by [title], [artist], and optional
+  /// [durationMs] so ISRC-capable addons can resolve without `/search`.
+  Future<String?> lookupIsrcByMetadata({
+    required String title,
+    required String artist,
+    int? durationMs,
+  }) {
+    final cleanTitle = title.trim();
+    final cleanArtist = artist.trim();
+    if (cleanTitle.isEmpty || cleanArtist.isEmpty) return Future.value(null);
+    final key = '${cleanArtist.toLowerCase()}|${cleanTitle.toLowerCase()}';
+    if (_metaIsrcCache.containsKey(key)) {
+      return Future.value(_metaIsrcCache[key]);
+    }
+    return _metaIsrcInflight.putIfAbsent(key, () async {
+      try {
+        final isrc = await _enqueue(
+          () => _fetchMusicBrainzByMetadata(
+            cleanTitle,
+            cleanArtist,
+            durationMs: durationMs,
+          ),
+        );
+        _metaIsrcCache[key] = isrc;
+        return isrc;
+      } finally {
+        _metaIsrcInflight.remove(key);
+      }
+    });
+  }
+
+  Future<String?> _fetchMusicBrainzByMetadata(
+    String title,
+    String artist, {
+    int? durationMs,
+  }) async {
+    try {
+      final escTitle = title.replaceAll('"', '\\"');
+      final escArtist = artist.replaceAll('"', '\\"');
+      final query = 'recording:"$escTitle" AND artist:"$escArtist"';
+      final uri = Uri.parse(
+        'https://musicbrainz.org/ws/2/recording/?query=${Uri.encodeQueryComponent(query)}&limit=5&inc=isrcs&fmt=json',
+      );
+      final resp = await _client.get(uri, headers: {
+        'User-Agent': _userAgent,
+        'Accept': 'application/json',
+      });
+      if (resp.statusCode != 200) return null;
+      final decoded = jsonDecode(resp.body);
+      final recordings =
+          decoded is Map ? decoded['recordings'] as List<dynamic>? : null;
+      if (recordings == null || recordings.isEmpty) return null;
+
+      String? bestIsrc;
+      var bestDiff = 1 << 30;
+      for (final raw in recordings) {
+        if (raw is! Map) continue;
+        final isrcs = raw['isrcs'] as List<dynamic>? ?? const [];
+        String? firstIsrc;
+        for (final item in isrcs) {
+          final v = item?.toString().trim() ?? '';
+          if (v.isNotEmpty) {
+            firstIsrc = v;
+            break;
+          }
+        }
+        if (firstIsrc == null) continue;
+        if (durationMs == null || durationMs <= 0) return firstIsrc;
+        final len = (raw['length'] as num?)?.toInt();
+        if (len == null) {
+          bestIsrc ??= firstIsrc;
+          continue;
+        }
+        final diff = (len - durationMs).abs();
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestIsrc = firstIsrc;
+        }
+      }
+      return bestIsrc;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Resolves cover art URL from Deezer without authentication using [isrc]
