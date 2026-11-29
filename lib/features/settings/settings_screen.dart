@@ -698,22 +698,24 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                 ],
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.line_weight_rounded),
-              title: const Text('Seekbar Thickness'),
-              subtitle: Text('${settings.seekbarHeight.toStringAsFixed(1)} px'),
-              trailing: SizedBox(
-                width: 150,
-                child: Slider(
-                  value: settings.seekbarHeight,
-                  min: 2.0,
-                  max: 6.0,
-                  divisions: 8,
-                  activeColor: AppTheme.primaryGreen,
-                  onChanged: (v) => settings.setSeekbarHeight(v),
+            if (PlayerSeekBar.supportsThickness(settings.seekbarStyle))
+              ListTile(
+                leading: const Icon(Icons.line_weight_rounded),
+                title: const Text('Seekbar Thickness'),
+                subtitle:
+                    Text('${settings.seekbarHeight.toStringAsFixed(1)} px'),
+                trailing: SizedBox(
+                  width: 150,
+                  child: Slider(
+                    value: settings.seekbarHeight,
+                    min: 2.0,
+                    max: 6.0,
+                    divisions: 8,
+                    activeColor: AppTheme.primaryGreen,
+                    onChanged: (v) => settings.setSeekbarHeight(v),
+                  ),
                 ),
               ),
-            ),
             if (settings.seekbarStyle == 'wavy')
               ListTile(
                 leading: const Icon(Icons.waves_rounded),

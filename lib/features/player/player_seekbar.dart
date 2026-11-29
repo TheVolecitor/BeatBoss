@@ -40,6 +40,12 @@ class PlayerSeekBar extends StatelessWidget {
     (id: 'bars', label: 'Equalizer Bars'),
   ];
 
+  /// Styles that honor [trackHeight]. The other styles draw fixed-size shapes.
+  static const Set<String> thicknessStyles = {'normal', 'wavy', 'sleek'};
+
+  static bool supportsThickness(String style) =>
+      thicknessStyles.contains(style);
+
   @override
   Widget build(BuildContext context) {
     final progress = (value / 1000).clamp(0.0, 1.0);
