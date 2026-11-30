@@ -32,7 +32,9 @@ Future<void> requestNativePermissions({
       await Permission.manageExternalStorage.request();
     }
   } else if (isIOS) {
-    await Permission.storage.request();
+    // App sandbox Documents directory is always writable on iOS without
+    // requesting Permission.storage.
+    return;
   }
 }
 

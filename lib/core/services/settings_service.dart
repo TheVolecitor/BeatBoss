@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import '../utils/hive/hive_provider.dart';
 import 'dart:convert';
 import '../utils/platform_helper.dart'; // compile-time conditional
@@ -313,6 +314,9 @@ class SettingsService extends ChangeNotifier {
     // Default: platform-specific Music folder
     if (PlatformHelper.isAndroid) {
       return '/storage/emulated/0/Music/BeatBoss';
+    } else if (PlatformHelper.isIOS) {
+      final docs = await getApplicationDocumentsDirectory();
+      return '${docs.path}/BeatBoss';
     } else if (PlatformHelper.isWindows) {
       return _getWindowsMusicPath();
     } else if (PlatformHelper.isLinux || PlatformHelper.isMacOS) {

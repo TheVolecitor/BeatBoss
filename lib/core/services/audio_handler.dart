@@ -532,7 +532,11 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
       _isDashActive = false;
       _stopPositionPolling();
     }
-    if (!kIsWeb && (PlatformHelper.isWindows || PlatformHelper.isLinux)) {
+    if (!kIsWeb &&
+        (PlatformHelper.isWindows ||
+            PlatformHelper.isLinux ||
+            PlatformHelper.isIOS ||
+            PlatformHelper.isMacOS)) {
       DashLocalProxyServer.stop();
     }
     await _player.stop();
@@ -834,7 +838,11 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
 
               const String proxy = 'https://webdownloadproxy.thevolecitor.workers.dev/?url=';
 
-              if (kIsWeb || PlatformHelper.isWindows || PlatformHelper.isLinux) {
+              if (kIsWeb ||
+                  PlatformHelper.isWindows ||
+                  PlatformHelper.isLinux ||
+                  PlatformHelper.isIOS ||
+                  PlatformHelper.isMacOS) {
                 if (kIsWeb) {
                   final manifestUri = await DashService.getManifestUri(finalUrl, proxy: proxy, trackId: track.id);
                   DashService.init(manifestUri, proxy);
@@ -1030,7 +1038,7 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
     const winPlaceholderArt =
         'https://raw.githubusercontent.com/google/material-design-icons/master/png/av/music_note/materialiconsoutlined/48dp/2x/outline_music_note_black_48dp.png';
 
-    if (!kIsWeb && !PlatformHelper.isAndroid) {
+    if (!kIsWeb && (PlatformHelper.isWindows || PlatformHelper.isLinux)) {
       final cover = track.albumCover;
       if (cover != null && cover.isNotEmpty) {
         final cachedPath = _winArtCache[cover];
