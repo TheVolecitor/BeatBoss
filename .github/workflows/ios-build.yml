@@ -26,11 +26,12 @@ jobs:
 
       - name: Prepare audiotags iOS xcframework
         run: |
-          PODSPEC=$(find "${PUB_CACHE:-$HOME/.pub-cache}" /Users/runner/.pub-cache -name "audiotags.podspec" 2>/dev/null | head -n 1)
-          echo "Found podspec: $PODSPEC"
-          if [ -n "$PODSPEC" ]; then
+          PODSPECS=$(find "${PUB_CACHE:-$HOME/.pub-cache}" /Users/runner/.pub-cache -path "*/audiotags-*/ios/audiotags.podspec" 2>/dev/null | sort -u)
+          echo "Found iOS podspecs:"
+          echo "$PODSPECS"
+          for PODSPEC in $PODSPECS; do
             AUDIOTAGS_IOS_DIR=$(dirname "$PODSPEC")
-            # Fix broken shell syntax (`if [ ! -d ios.zip ]d`) in audiotags.podspec
+            # Fix broken shell syntax (`if [ ! -d ios.zip ]d`) in ios/audiotags.podspec
             sed -i '' 's/if \[ ! -d ios.zip \]d/if [ ! -d "audiotags.xcframework" ]/' "$PODSPEC"
 
             rm -rf "$AUDIOTAGS_IOS_DIR/Frameworks"
@@ -48,12 +49,12 @@ jobs:
             rm -rf "$TMP_DIR"
             echo "Contents of $AUDIOTAGS_IOS_DIR/Frameworks:"
             find "$AUDIOTAGS_IOS_DIR/Frameworks" -maxdepth 4
-          fi
+          done
 
       - name: Install CocoaPods dependencies
         run: |
           cd ios
-          rm -rf Pods Podfile.lock
+          rm -rf Pods Podfile.lock build
           pod install --repo-update
           echo "Pods-Runner.release.xcconfig:"
           cat "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig" || true
