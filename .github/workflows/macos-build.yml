@@ -6,7 +6,7 @@ on:
 jobs:
   macos:
     name: Build macOS App
-    runs-on: macos-14
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
@@ -18,11 +18,36 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Enable macOS Desktop
-        run: flutter config --enable-macos-desktop
+      - name: Enable macOS Desktop & use CocoaPods
+        run: |
+          flutter config --enable-macos-desktop
+          flutter config --no-enable-swift-package-manager
 
       - name: Get dependencies
         run: flutter pub get
+
+      - name: Prepare audiotags macOS library
+        run: |
+          PODSPECS=$(find "${PUB_CACHE:-$HOME/.pub-cache}" /Users/runner/.pub-cache -path "*/audiotags-*/macos/audiotags.podspec" 2>/dev/null | sort -u)
+          echo "Found macOS podspecs:"
+          echo "$PODSPECS"
+          for PODSPEC in $PODSPECS; do
+            AUDIOTAGS_MACOS_DIR=$(dirname "$PODSPEC")
+            rm -rf "$AUDIOTAGS_MACOS_DIR/Libs"
+            mkdir -p "$AUDIOTAGS_MACOS_DIR/Libs"
+            TMP_DIR=$(mktemp -d)
+            curl -fL "https://github.com/erikas-taroza/audiotags/releases/download/v1.4.5/macos.zip" -o "$TMP_DIR/macos.zip"
+            unzip -q -o "$TMP_DIR/macos.zip" -d "$AUDIOTAGS_MACOS_DIR/Libs"
+            cp "$TMP_DIR/macos.zip" "$AUDIOTAGS_MACOS_DIR/Libs/macos.zip"
+            rm -rf "$TMP_DIR"
+            bash "$GITHUB_WORKSPACE/scripts/patch_audiotags_ios.sh" "$AUDIOTAGS_MACOS_DIR"
+          done
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd macos
+          rm -rf Pods Podfile.lock build
+          pod install --repo-update
 
       - name: Build macOS App
         run: flutter build macos --release

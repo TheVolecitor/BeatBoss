@@ -63,6 +63,11 @@ dependencies:
   darttubefix: ^1.0.8
   # metadata_god: ^1.1.0
 
+dependency_overrides:
+  # video_player_avfoundation 2.12.5 requires a newer Swift/Xcode SDK (`isolation:` param)
+  # than GitHub Actions macos-15's default Xcode.
+  video_player_avfoundation: 2.12.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
