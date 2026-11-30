@@ -24,22 +24,39 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
-      - name: Download audiotags iOS xcframework
+      - name: Prepare audiotags iOS xcframework
         run: |
-          PODSPEC=$(find "${PUB_CACHE:-$HOME/.pub-cache}" -name "audiotags.podspec" | head -n 1)
+          PODSPEC=$(find "${PUB_CACHE:-$HOME/.pub-cache}" /Users/runner/.pub-cache -name "audiotags.podspec" 2>/dev/null | head -n 1)
+          echo "Found podspec: $PODSPEC"
           if [ -n "$PODSPEC" ]; then
             AUDIOTAGS_IOS_DIR=$(dirname "$PODSPEC")
+            # Fix broken shell syntax (`if [ ! -d ios.zip ]d`) in audiotags.podspec
+            sed -i '' 's/if \[ ! -d ios.zip \]d/if [ ! -d "audiotags.xcframework" ]/' "$PODSPEC"
+
+            rm -rf "$AUDIOTAGS_IOS_DIR/Frameworks"
             mkdir -p "$AUDIOTAGS_IOS_DIR/Frameworks"
-            if [ ! -d "$AUDIOTAGS_IOS_DIR/Frameworks/audiotags.xcframework" ]; then
-              curl -fL "https://github.com/erikas-taroza/audiotags/releases/download/v1.4.5/ios.zip" -o "$AUDIOTAGS_IOS_DIR/Frameworks/ios.zip"
-              unzip -o "$AUDIOTAGS_IOS_DIR/Frameworks/ios.zip" -d "$AUDIOTAGS_IOS_DIR/Frameworks/audiotags.xcframework"
+            TMP_DIR=$(mktemp -d)
+            curl -fL "https://github.com/erikas-taroza/audiotags/releases/download/v1.4.5/ios.zip" -o "$TMP_DIR/ios.zip"
+            unzip -q -o "$TMP_DIR/ios.zip" -d "$TMP_DIR/extracted"
+            if [ -d "$TMP_DIR/extracted/audiotags.xcframework" ]; then
+              cp -R "$TMP_DIR/extracted/audiotags.xcframework" "$AUDIOTAGS_IOS_DIR/Frameworks/"
+            else
+              mkdir -p "$AUDIOTAGS_IOS_DIR/Frameworks/audiotags.xcframework"
+              cp -R "$TMP_DIR/extracted/"* "$AUDIOTAGS_IOS_DIR/Frameworks/audiotags.xcframework/"
             fi
+            cp "$TMP_DIR/ios.zip" "$AUDIOTAGS_IOS_DIR/Frameworks/ios.zip"
+            rm -rf "$TMP_DIR"
+            echo "Contents of $AUDIOTAGS_IOS_DIR/Frameworks:"
+            find "$AUDIOTAGS_IOS_DIR/Frameworks" -maxdepth 4
           fi
 
       - name: Install CocoaPods dependencies
         run: |
           cd ios
+          rm -rf Pods Podfile.lock
           pod install --repo-update
+          echo "Pods-Runner.release.xcconfig:"
+          cat "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig" || true
 
       - name: Build unsigned iOS app
         run: flutter build ios --release --no-codesign
