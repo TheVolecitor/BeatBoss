@@ -81,15 +81,6 @@ class _HomeScreenState extends State<HomeScreen>
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     const HomeHeader(),
-                    if (loggedOut &&
-                        c.sourceEnabled &&
-                        !c.recs.active.isLoggedIn) ...[
-                      const SizedBox(height: 20),
-                      ConnectBanner(
-                        providerName: c.recs.active.displayName,
-                        onConnect: () => _goTo(2),
-                      ),
-                    ],
                     const SizedBox(height: 24),
                     QuickPicksSection(controller: c, recent: recent),
                     if (c.sourceEnabled) ...[
