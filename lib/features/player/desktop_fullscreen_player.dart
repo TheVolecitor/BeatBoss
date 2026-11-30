@@ -396,43 +396,54 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                           ),
                         ),
                         const SizedBox(height: 22),
-                        // Player Controls (isolated in Consumer so position ticks only rebuild seekbar & buttons)
-                        Consumer<AudioPlayerService>(
-                          builder: (context, player, _) => Column(
+                        // Player Controls (seekbar isolated from buttons so position ticks don't rebuild IconButtons)
+                        Column(
                           children: [
                             // Seek Bar
-                            Row(
-                              children: [
-                                Text(
-                                  _formatDuration(player.position),
-                                  style: TextStyle(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.5), fontSize: 14),
-                                ),
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                                    child: PlayerSeekBar(
-                                      style: settings.seekbarStyle,
-                                      value: player.sliderValue,
-                                      bufferedValue: player.bufferedSliderValue,
-                                      seed: track.id,
-                                      isDark: isDark,
-                                      isPlaying: player.isPlaying,
-                                      accentColor: scheme.primary,
-                                      trackHeight: settings.seekbarHeight,
-                                      wavyAmplitude: settings.wavyAmplitude,
-                                      onChanged: player.seekToSlider,
+                            Consumer<AudioPlayerService>(
+                              builder: (context, player, _) => Row(
+                                children: [
+                                  Text(
+                                    _formatDuration(player.position),
+                                    style: TextStyle(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.5), fontSize: 14),
+                                  ),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                                      child: PlayerSeekBar(
+                                        style: settings.seekbarStyle,
+                                        value: player.sliderValue,
+                                        bufferedValue: player.bufferedSliderValue,
+                                        seed: track.id,
+                                        isDark: isDark,
+                                        isPlaying: player.isPlaying,
+                                        accentColor: scheme.primary,
+                                        trackHeight: settings.seekbarHeight,
+                                        wavyAmplitude: settings.wavyAmplitude,
+                                        onChanged: player.seekToSlider,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                Text(
-                                  _formatDuration(player.duration),
-                                  style: TextStyle(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.5), fontSize: 14),
-                                ),
-                              ],
+                                  Text(
+                                    _formatDuration(player.duration),
+                                    style: TextStyle(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.5), fontSize: 14),
+                                  ),
+                                ],
+                              ),
                             ),
                             const SizedBox(height: 16),
                             // Buttons
-                            FittedBox(
+                            Selector<AudioPlayerService, ({bool shuffle, bool isPodcast, bool isPlaying, bool isBuffering, LoopMode loopMode})>(
+                              selector: (_, p) => (
+                                shuffle: p.shuffleEnabled,
+                                isPodcast: p.isPodcastPlaying,
+                                isPlaying: p.isPlaying,
+                                isBuffering: p.isBuffering,
+                                loopMode: p.loopMode,
+                              ),
+                              builder: (context, state, _) {
+                                final player = context.read<AudioPlayerService>();
+                                return FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -445,10 +456,25 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                 ),
                                 const SizedBox(width: 24),
                                 IconButton(
-                                  icon: const Icon(Icons.skip_previous),
+                                  icon: Icon(
+                                    player.isPodcastPlaying
+                                        ? (settings.podcastBackwardSeconds == 30
+                                            ? Icons.replay_30
+                                            : settings.podcastBackwardSeconds == 5
+                                                ? Icons.replay_5
+                                                : Icons.replay_10)
+                                        : Icons.skip_previous,
+                                  ),
+                                  tooltip: player.isPodcastPlaying
+                                      ? 'Back ${settings.podcastBackwardSeconds}s'
+                                      : 'Previous',
                                   iconSize: 48,
                                   color: isDark ? Colors.white : Colors.black,
-                                  onPressed: player.previousTrack,
+                                  onPressed: player.isPodcastPlaying
+                                      ? () => player.skipBackward(Duration(
+                                          seconds:
+                                              settings.podcastBackwardSeconds))
+                                      : player.previousTrack,
                                 ),
                                 const SizedBox(width: 24),
                                 InkWell(
@@ -481,10 +507,25 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                 ),
                                 const SizedBox(width: 24),
                                 IconButton(
-                                  icon: const Icon(Icons.skip_next),
+                                  icon: Icon(
+                                    player.isPodcastPlaying
+                                        ? (settings.podcastForwardSeconds == 10
+                                            ? Icons.forward_10
+                                            : settings.podcastForwardSeconds == 5
+                                                ? Icons.forward_5
+                                                : Icons.forward_30)
+                                        : Icons.skip_next,
+                                  ),
+                                  tooltip: player.isPodcastPlaying
+                                      ? 'Forward ${settings.podcastForwardSeconds}s'
+                                      : 'Next',
                                   iconSize: 48,
                                   color: isDark ? Colors.white : Colors.black,
-                                  onPressed: player.nextTrack,
+                                  onPressed: player.isPodcastPlaying
+                                      ? () => player.skipForward(Duration(
+                                          seconds:
+                                              settings.podcastForwardSeconds))
+                                      : player.nextTrack,
                                 ),
                                 const SizedBox(width: 24),
                                 IconButton(
@@ -495,9 +536,10 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                 ),
                               ],
                             ),
+                            );
+                              },
                             ),
                           ],
-                        ),
                         ),
                         const Spacer(flex: 2),
                       ],
@@ -545,6 +587,14 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                               _buildTabItem('Queue', 0, isDark),
                               const SizedBox(width: 32),
                               _buildTabItem('Lyrics', 1, isDark),
+                              const Spacer(),
+                              if (_selectedIndex == 0)
+                                TextButton(
+                                  onPressed: () => context
+                                      .read<AudioPlayerService>()
+                                      .clearQueueKeepCurrent(),
+                                  child: const Text('Clear Queue'),
+                                ),
                             ],
                           ),
                         ),

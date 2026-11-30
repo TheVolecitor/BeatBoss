@@ -63,6 +63,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyUseLastFmRecommendations = 'use_lastfm_recs';
   static const String _keyRecProvider = 'rec_provider';
   static const String _keyAutoplayProvider = 'autoplay_provider';
+  static const String _keyResolveMethod = 'primary_resolve_method';
   static const String _keyUseAddonCatalogRecs = 'use_addon_catalog_recs';
   static const String _keyAutoplaySimilar = 'autoplay_similar';
   static const String _keyEnablePrefetch = 'enable_prefetch';
@@ -79,6 +80,10 @@ class SettingsService extends ChangeNotifier {
   static const String _keyEqualizerEnabled = 'equalizer_enabled';
   static const String _keyEqualizerPreset = 'equalizer_preset';
   static const String _keyEqualizerBands = 'equalizer_bands';
+
+  // Podcast skip intervals
+  static const String _keyPodcastForwardSeconds = 'podcast_forward_seconds';
+  static const String _keyPodcastBackwardSeconds = 'podcast_backward_seconds';
 
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
@@ -426,10 +431,17 @@ class SettingsService extends ChangeNotifier {
   String? get authToken => getUser()?.token;
 
   // ========== Downloaded Tracks Registry ==========
+  Map<String, String>? _downloadedTracksCache;
+  final Map<String, bool> _downloadFileExistsCache = {};
+
   Map<String, String> getDownloadedTracks() {
+    final cached = _downloadedTracksCache;
+    if (cached != null) return Map<String, String>.from(cached);
     final data = _box.get(_keyDownloadedTracks, defaultValue: '{}');
     try {
-      return Map<String, String>.from(jsonDecode(data));
+      final parsed = Map<String, String>.from(jsonDecode(data));
+      _downloadedTracksCache = parsed;
+      return Map<String, String>.from(parsed);
     } catch (e) {
       return {};
     }
@@ -439,6 +451,8 @@ class SettingsService extends ChangeNotifier {
       {Track? track}) async {
     final downloads = getDownloadedTracks();
     downloads[trackId] = filePath;
+    _downloadedTracksCache = Map<String, String>.from(downloads);
+    _downloadFileExistsCache[trackId] = true;
     await _box.put(_keyDownloadedTracks, jsonEncode(downloads));
 
     if (track != null) {
@@ -485,6 +499,8 @@ class SettingsService extends ChangeNotifier {
   Future<void> unregisterDownload(String trackId) async {
     final downloads = getDownloadedTracks();
     downloads.remove(trackId);
+    _downloadedTracksCache = Map<String, String>.from(downloads);
+    _downloadFileExistsCache.remove(trackId);
     await _box.put(_keyDownloadedTracks, jsonEncode(downloads));
 
     // Remove meta
@@ -496,6 +512,8 @@ class SettingsService extends ChangeNotifier {
   }
 
   String? getLocalPath(String trackId) {
+    final cache = _downloadedTracksCache;
+    if (cache != null) return cache[trackId];
     return getDownloadedTracks()[trackId];
   }
 
@@ -503,7 +521,10 @@ class SettingsService extends ChangeNotifier {
     if (kIsWeb) return false; // No local files on web
     final path = getLocalPath(trackId);
     if (path == null) return false;
-    return PlatformHelper.fileExists(path);
+    return _downloadFileExistsCache.putIfAbsent(
+      trackId,
+      () => PlatformHelper.fileExists(path),
+    );
   }
 
   int get downloadedCount => getDownloadedTracks().length;
@@ -687,6 +708,23 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setAutoplayProviderId(String value) async {
     await _box.put(_keyAutoplayProvider, value);
+    notifyListeners();
+  }
+
+  /// Primary method used when resolving tracks on an addon:
+  /// `'isrc'` (prioritize `/resolve-isrc` when supported) or `'title_artist'`.
+  static const String resolveMethodIsrc = 'isrc';
+  static const String resolveMethodTitleArtist = 'title_artist';
+
+  String get primaryResolveMethod =>
+      (_box.get(_keyResolveMethod, defaultValue: resolveMethodIsrc)
+          as String?) ??
+      resolveMethodIsrc;
+
+  bool get preferIsrcResolving => primaryResolveMethod == resolveMethodIsrc;
+
+  Future<void> setPrimaryResolveMethod(String value) async {
+    await _box.put(_keyResolveMethod, value);
     notifyListeners();
   }
 
@@ -910,6 +948,30 @@ class SettingsService extends ChangeNotifier {
     final values = equalizerPresets[presetName];
     if (values == null) return;
     await setEqualizerBands(values, preset: presetName);
+  }
+
+  // ========== PODCAST SKIP INTERVALS ==========
+
+  int get podcastForwardSeconds =>
+      (_box.get(_keyPodcastForwardSeconds, defaultValue: 30) as num?)
+          ?.toInt()
+          .clamp(5, 120) ??
+      30;
+
+  Future<void> setPodcastForwardSeconds(int seconds) async {
+    await _box.put(_keyPodcastForwardSeconds, seconds.clamp(5, 120));
+    notifyListeners();
+  }
+
+  int get podcastBackwardSeconds =>
+      (_box.get(_keyPodcastBackwardSeconds, defaultValue: 10) as num?)
+          ?.toInt()
+          .clamp(5, 120) ??
+      10;
+
+  Future<void> setPodcastBackwardSeconds(int seconds) async {
+    await _box.put(_keyPodcastBackwardSeconds, seconds.clamp(5, 120));
+    notifyListeners();
   }
 }
 

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/addon_models.dart';
@@ -159,16 +160,25 @@ class YtMusicInnerTube {
   }) async {
     final json = await _post('search', {'query': query});
     if (json == null) return AddonSearchResult();
+    return parseSearchResponse(json, addonId: addonId);
+  }
 
+  @visibleForTesting
+  AddonSearchResult parseSearchResponse(
+    Map json, {
+    required String addonId,
+  }) {
     final songs = <AddonTrack>[];
     final videos = <AddonTrack>[];
     final albums = <AddonAlbum>[];
     final artists = <AddonArtist>[];
     final playlists = <AddonPlaylist>[];
+    final podcasts = <AddonPlaylist>[];
     final seenTracks = <String>{};
     final seenAlbums = <String>{};
     final seenArtists = <String>{};
     final seenPlaylists = <String>{};
+    final seenPodcasts = <String>{};
 
     void addTrack(AddonTrack t, {bool isVideo = false}) {
       if (t.id.isEmpty || !seenTracks.add(t.id)) return;
@@ -194,6 +204,11 @@ class YtMusicInnerTube {
       playlists.add(p);
     }
 
+    void addPodcast(AddonPlaylist p) {
+      if (p.id.isEmpty || !seenPodcasts.add(p.id)) return;
+      podcasts.add(p);
+    }
+
     final tabs = json['contents']?['tabbedSearchResultsRenderer']?['tabs'];
     final firstTab = (tabs is List && tabs.isNotEmpty) ? tabs.first : null;
     List? sections;
@@ -215,6 +230,7 @@ class YtMusicInnerTube {
             onAlbum: addAlbum,
             onArtist: addArtist,
             onPlaylist: addPlaylist,
+            onPodcast: addPodcast,
           );
           final cardContents = card['contents'] as List?;
           if (cardContents != null) {
@@ -228,6 +244,7 @@ class YtMusicInnerTube {
                   onAlbum: addAlbum,
                   onArtist: addArtist,
                   onPlaylist: addPlaylist,
+                  onPodcast: addPodcast,
                 );
               }
             }
@@ -249,6 +266,7 @@ class YtMusicInnerTube {
                   onAlbum: addAlbum,
                   onArtist: addArtist,
                   onPlaylist: addPlaylist,
+                  onPodcast: addPodcast,
                 );
               }
             }
@@ -261,7 +279,8 @@ class YtMusicInnerTube {
           final contents = shelf['contents'] as List?;
           if (contents != null) {
             for (final item in contents) {
-              if (item is Map && item['musicResponsiveListItemRenderer'] is Map) {
+              if (item is! Map) continue;
+              if (item['musicResponsiveListItemRenderer'] is Map) {
                 _parseListItem(
                   item['musicResponsiveListItemRenderer'] as Map,
                   shelfHint: shelfTitle,
@@ -270,6 +289,13 @@ class YtMusicInnerTube {
                   onAlbum: addAlbum,
                   onArtist: addArtist,
                   onPlaylist: addPlaylist,
+                  onPodcast: addPodcast,
+                );
+              } else if (item['musicMultiRowListItemRenderer'] is Map) {
+                _parseMultiRowEpisode(
+                  item['musicMultiRowListItemRenderer'] as Map,
+                  addonId: addonId,
+                  onTrack: (t) => addTrack(t, isVideo: false),
                 );
               }
             }
@@ -283,6 +309,7 @@ class YtMusicInnerTube {
       albums: albums,
       artists: artists,
       playlists: playlists,
+      podcasts: podcasts,
     );
   }
 
@@ -549,16 +576,27 @@ class YtMusicInnerTube {
     );
   }
 
-  /// Fetches full playlist metadata and tracks (`VL...` or `PL...`).
+  /// Fetches full playlist or podcast show metadata and tracks/episodes
+  /// (`VL...`, `PL...`, or `MPSP...`).
   Future<AddonPlaylist?> getPlaylistDetail(
     String playlistId, {
     required String addonId,
   }) async {
-    final browseId =
-        playlistId.startsWith('VL') ? playlistId : 'VL$playlistId';
+    final browseId = (playlistId.startsWith('VL') || playlistId.startsWith('MPSP'))
+        ? playlistId
+        : 'VL$playlistId';
     final json = await _post('browse', {'browseId': browseId});
     if (json == null) return null;
+    return parsePlaylistDetail(playlistId, json, addonId: addonId);
+  }
 
+  @visibleForTesting
+  AddonPlaylist? parsePlaylistDetail(
+    String playlistId,
+    Map json, {
+    required String addonId,
+  }) {
+    final isPodcastShow = playlistId.startsWith('MPSP');
     final header = _findHeader(json);
     final title = _runsText(header?['title']?['runs']);
     final artwork = _bestThumb(header);
@@ -570,9 +608,24 @@ class YtMusicInnerTube {
     for (final item in _collectListItems(json)) {
       _parseListItem(
         item,
-        shelfHint: 'songs',
+        shelfHint: isPodcastShow ? 'episodes' : 'songs',
         addonId: addonId,
+        defaultArtist: isPodcastShow ? (creator ?? (title.isNotEmpty ? title : 'Podcast')) : null,
+        defaultAlbum: isPodcastShow && title.isNotEmpty ? title : null,
+        defaultArtwork: artwork,
         onTrack: (t, _) {
+          if (seen.add(t.id)) tracks.add(t);
+        },
+      );
+    }
+    for (final item in _collectMultiRowItems(json)) {
+      _parseMultiRowEpisode(
+        item,
+        addonId: addonId,
+        defaultArtist: creator ?? (title.isNotEmpty ? title : 'Podcast'),
+        defaultAlbum: title.isNotEmpty ? title : null,
+        defaultArtwork: artwork,
+        onTrack: (t) {
           if (seen.add(t.id)) tracks.add(t);
         },
       );
@@ -581,7 +634,7 @@ class YtMusicInnerTube {
     if (title.isEmpty && tracks.isEmpty) return null;
     return AddonPlaylist(
       id: playlistId,
-      title: title.isNotEmpty ? title : 'Playlist',
+      title: title.isNotEmpty ? title : (isPodcastShow ? 'Podcast' : 'Playlist'),
       creator: creator,
       artworkURL: artwork,
       trackCount: tracks.length,
@@ -677,6 +730,7 @@ class YtMusicInnerTube {
     required void Function(AddonAlbum) onAlbum,
     required void Function(AddonArtist) onArtist,
     required void Function(AddonPlaylist) onPlaylist,
+    void Function(AddonPlaylist)? onPodcast,
   }) {
     final title = _runsText(card['title']?['runs']);
     if (title.isEmpty) return;
@@ -689,9 +743,23 @@ class YtMusicInnerTube {
     final pageType = browse?['browseEndpointContextSupportedConfigs']
             ?['browseEndpointContextMusicConfig']?['pageType']
         ?.toString();
-    final watchVid = nav?['watchEndpoint']?['videoId']?.toString() ?? '';
+    final watch = nav?['watchEndpoint'] as Map?;
+    final watchVid = watch?['videoId']?.toString() ?? '';
+    final videoType = watch?['watchEndpointMusicSupportedConfigs']
+            ?['watchEndpointMusicConfig']?['musicVideoType']
+        ?.toString();
 
-    if (pageType == 'MUSIC_PAGE_TYPE_ARTIST' || browseId.startsWith('UC')) {
+    if (pageType == 'MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE' ||
+        browseId.startsWith('MPSP')) {
+      onPodcast?.call(AddonPlaylist(
+        id: browseId,
+        title: title,
+        creator: _pickArtistFromRuns(subRuns),
+        artworkURL: thumb,
+        addonId: addonId,
+      ));
+    } else if (pageType == 'MUSIC_PAGE_TYPE_ARTIST' ||
+        browseId.startsWith('UC')) {
       onArtist(AddonArtist(
         id: browseId,
         name: title,
@@ -719,15 +787,22 @@ class YtMusicInnerTube {
         addonId: addonId,
       ));
     } else if (watchVid.isNotEmpty) {
-      final isVid = subRuns.any((s) => s.toLowerCase() == 'video');
+      final isPodcastEp = videoType == 'MUSIC_VIDEO_TYPE_PODCAST_EPISODE' ||
+          subRuns.any((s) {
+            final l = s.toLowerCase();
+            return l == 'episode' || l == 'podcast';
+          });
+      final isVid = !isPodcastEp && subRuns.any((s) => s.toLowerCase() == 'video');
       onTrack(
         AddonTrack(
           id: watchVid,
           title: title,
-          artist: _pickArtistFromRuns(subRuns) ?? 'YouTube Music',
+          artist: _pickArtistFromRuns(subRuns) ??
+              (isPodcastEp ? 'Podcast' : 'YouTube Music'),
           duration: _pickDurationFromRuns(subRuns),
           artworkURL: thumb ?? 'https://i.ytimg.com/vi/$watchVid/hqdefault.jpg',
           addonId: addonId,
+          isPodcast: isPodcastEp,
         ),
         isVid,
       );
@@ -745,6 +820,7 @@ class YtMusicInnerTube {
     void Function(AddonAlbum)? onAlbum,
     void Function(AddonArtist)? onArtist,
     void Function(AddonPlaylist)? onPlaylist,
+    void Function(AddonPlaylist)? onPodcast,
   }) {
     final flex = item['flexColumns'] as List?;
     if (flex == null || flex.isEmpty) return;
@@ -753,12 +829,12 @@ class YtMusicInnerTube {
     final title = _runsText(col0?['runs']);
     if (title.isEmpty) return;
 
-    final col1Runs = flex.length > 1
-        ? _textRuns(
-            flex[1]?['musicResponsiveListItemFlexColumnRenderer']?['text']
-                ?['runs'],
-          )
-        : const <String>[];
+    final col1RawRuns = flex.length > 1
+        ? (flex[1]?['musicResponsiveListItemFlexColumnRenderer']?['text']
+                ?['runs'] as List?)
+        : null;
+    final col1Runs =
+        col1RawRuns != null ? _textRuns(col1RawRuns) : const <String>[];
     final fixedCols = item['fixedColumns'] as List?;
     final fixedRuns = (fixedCols != null && fixedCols.isNotEmpty)
         ? _textRuns(
@@ -788,6 +864,21 @@ class YtMusicInnerTube {
     final videoType = watch?['watchEndpointMusicSupportedConfigs']
             ?['watchEndpointMusicConfig']?['musicVideoType']
         ?.toString();
+
+    if (pageType == 'MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE' ||
+        browseId.startsWith('MPSP') ||
+        (shelfHint.contains('podcast') &&
+            browseId.isNotEmpty &&
+            videoId.isEmpty)) {
+      onPodcast?.call(AddonPlaylist(
+        id: browseId,
+        title: title,
+        creator: _pickArtistFromRuns(col1Runs),
+        artworkURL: thumb,
+        addonId: addonId,
+      ));
+      return;
+    }
 
     if (pageType == 'MUSIC_PAGE_TYPE_ARTIST' ||
         (shelfHint == 'artists' && browseId.isNotEmpty)) {
@@ -827,14 +918,26 @@ class YtMusicInnerTube {
     }
 
     if (videoId.isNotEmpty) {
-      final isVideo = shelfHint == 'videos' ||
-          videoType == 'MUSIC_VIDEO_TYPE_OMV' ||
-          videoType == 'MUSIC_VIDEO_TYPE_UGC' ||
-          col1Runs.any((s) => s.toLowerCase() == 'video');
+      final isPodcastEp = videoType == 'MUSIC_VIDEO_TYPE_PODCAST_EPISODE' ||
+          shelfHint.contains('episode') ||
+          shelfHint.contains('podcast') ||
+          col1Runs.any((s) {
+            final l = s.toLowerCase();
+            return l == 'episode' || l == 'podcast';
+          });
+      final isVideo = !isPodcastEp &&
+          (shelfHint == 'videos' ||
+              videoType == 'MUSIC_VIDEO_TYPE_OMV' ||
+              videoType == 'MUSIC_VIDEO_TYPE_UGC' ||
+              col1Runs.any((s) => s.toLowerCase() == 'video'));
       final duration = _pickDurationFromRuns(fixedRuns) ??
           _pickDurationFromRuns(col1Runs);
-      final artist =
-          _pickArtistFromRuns(col1Runs) ?? defaultArtist ?? 'YouTube Music';
+      final linkedArtist = _pickLinkedArtist(col1RawRuns);
+      final artist = linkedArtist?.$1 ??
+          _pickArtistFromRuns(col1Runs) ??
+          defaultArtist ??
+          (isPodcastEp ? 'Podcast' : 'YouTube Music');
+      final artistId = linkedArtist?.$2;
       final album = _pickAlbumFromRuns(col1Runs) ?? defaultAlbum;
       onTrack?.call(
         AddonTrack(
@@ -844,11 +947,66 @@ class YtMusicInnerTube {
           album: album,
           duration: duration,
           artworkURL: thumb ?? 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
+          artistId: artistId,
           addonId: addonId,
+          isPodcast: isPodcastEp,
         ),
         isVideo,
       );
     }
+  }
+
+  void _parseMultiRowEpisode(
+    Map item, {
+    required String addonId,
+    String? defaultArtist,
+    String? defaultAlbum,
+    String? defaultArtwork,
+    void Function(AddonTrack)? onTrack,
+  }) {
+    final title = _runsText(item['title']?['runs']);
+    if (title.isEmpty) return;
+
+    final onTap = item['onTap'] as Map? ??
+        item['title']?['runs']?[0]?['navigationEndpoint'] as Map? ??
+        item['overlay']?['musicItemThumbnailOverlayRenderer']?['content']
+            ?['musicPlayButtonRenderer']?['playNavigationEndpoint'] as Map?;
+    final videoId = onTap?['watchEndpoint']?['videoId']?.toString() ?? '';
+    if (videoId.isEmpty) return;
+
+    final subRuns = _textRuns(item['subtitle']?['runs']);
+    final thumb = _bestThumb(item) ?? defaultArtwork;
+    final duration = _pickDurationFromRuns(subRuns);
+    final artist =
+        _pickArtistFromRuns(subRuns) ?? defaultArtist ?? 'Podcast';
+
+    onTrack?.call(
+      AddonTrack(
+        id: videoId,
+        title: title,
+        artist: artist,
+        album: defaultAlbum,
+        duration: duration,
+        artworkURL: thumb ?? 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
+        addonId: addonId,
+        isPodcast: true,
+      ),
+    );
+  }
+
+  static (String, String)? _pickLinkedArtist(List? rawRuns) {
+    if (rawRuns == null) return null;
+    for (final r in rawRuns) {
+      if (r is! Map) continue;
+      final text = r['text']?.toString().trim() ?? '';
+      if (text.isEmpty || _isNoiseRun(text)) continue;
+      final browseId =
+          r['navigationEndpoint']?['browseEndpoint']?['browseId']?.toString();
+      if (browseId != null && browseId.startsWith('UC')) {
+        return (text, browseId);
+      }
+    }
+    return null;
   }
 
   static String _runsText(dynamic runs) {
@@ -911,9 +1069,25 @@ class YtMusicInnerTube {
           'ep',
           'playlist',
           'artist',
+          'episode',
+          'episodes',
+          'podcast',
+          'podcasts',
+          'show',
+          'today',
+          'yesterday',
         }.contains(lower) ||
         RegExp(r'^\d{1,2}:\d{2}(:\d{2})?$').hasMatch(s) ||
         RegExp(r'^\d{4}$').hasMatch(s) ||
+        RegExp(
+          r'^\d+\s*(hr|hrs|hour|hours|min|mins|minute|minutes|sec|secs|second|seconds|episode|episodes)\b',
+          caseSensitive: false,
+        ).hasMatch(s) ||
+        RegExp(
+          r'^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\s+\d{1,2}(,\s*\d{4})?$',
+          caseSensitive: false,
+        ).hasMatch(s) ||
+        lower.endsWith(' ago') ||
         lower.endsWith('plays') ||
         lower.endsWith('views') ||
         lower.endsWith('subscribers') ||
@@ -942,12 +1116,24 @@ class YtMusicInnerTube {
 
   static int? _pickDurationFromRuns(List<String> runs) {
     for (final r in runs) {
-      if (!RegExp(r'^\d{1,2}:\d{2}(:\d{2})?$').hasMatch(r)) continue;
-      final parts = r.split(':').map(int.tryParse).toList();
-      if (parts.any((p) => p == null)) continue;
-      if (parts.length == 2) return parts[0]! * 60 + parts[1]!;
-      if (parts.length == 3) {
-        return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!;
+      if (RegExp(r'^\d{1,2}:\d{2}(:\d{2})?$').hasMatch(r)) {
+        final parts = r.split(':').map(int.tryParse).toList();
+        if (parts.any((p) => p == null)) continue;
+        if (parts.length == 2) return parts[0]! * 60 + parts[1]!;
+        if (parts.length == 3) {
+          return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!;
+        }
+      }
+      final wordMatch = RegExp(
+        r'(?:(\d+)\s*hr?s?)?\s*(?:(\d+)\s*mins?)?\s*(?:(\d+)\s*secs?)?',
+        caseSensitive: false,
+      ).firstMatch(r.trim());
+      if (wordMatch != null) {
+        final h = int.tryParse(wordMatch.group(1) ?? '') ?? 0;
+        final m = int.tryParse(wordMatch.group(2) ?? '') ?? 0;
+        final s = int.tryParse(wordMatch.group(3) ?? '') ?? 0;
+        final total = h * 3600 + m * 60 + s;
+        if (total > 0) return total;
       }
     }
     return null;
@@ -980,6 +1166,28 @@ class YtMusicInnerTube {
       if (n is Map) {
         if (n['musicResponsiveListItemRenderer'] is Map) {
           out.add(n['musicResponsiveListItemRenderer'] as Map);
+        } else {
+          for (final v in n.values) {
+            walk(v);
+          }
+        }
+      } else if (n is List) {
+        for (final item in n) {
+          walk(item);
+        }
+      }
+    }
+
+    walk(node);
+    return out;
+  }
+
+  static List<Map> _collectMultiRowItems(dynamic node) {
+    final out = <Map>[];
+    void walk(dynamic n) {
+      if (n is Map) {
+        if (n['musicMultiRowListItemRenderer'] is Map) {
+          out.add(n['musicMultiRowListItemRenderer'] as Map);
         } else {
           for (final v in n.values) {
             walk(v);

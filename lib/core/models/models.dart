@@ -16,6 +16,7 @@ class Track {
   final String? streamURL; // Pre-resolved stream URL (Eclipse spec optional field)
   final String? isrc; // ISRC code for cross-addon matching & metadata
   final String? infoText; // Extra info text to display next to artist
+  final bool isPodcast;
 
   Track({
     required this.id,
@@ -33,6 +34,7 @@ class Track {
     this.streamURL,
     this.isrc,
     this.infoText,
+    this.isPodcast = false,
   });
 
   factory Track.fromJson(Map<String, dynamic> json) {
@@ -62,6 +64,7 @@ class Track {
           ? (json['isrc'] as String).trim()
           : null,
       infoText: json['infoText'] ?? json['infotext'],
+      isPodcast: json['isPodcast'] == true || json['is_podcast'] == true,
     );
   }
 
@@ -80,6 +83,7 @@ class Track {
       'addonTrackId': addonTrackId,
       'streamURL': streamURL,
       if (isrc != null) 'isrc': isrc,
+      if (isPodcast) 'isPodcast': true,
     };
   }
 

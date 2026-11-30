@@ -39,6 +39,7 @@ class TrackResolver {
 
   final AddonService _addons;
   final MusicBrainzLookup _mbLookup;
+  final bool Function() _preferIsrc;
   Box? _box;
 
   /// Same key resolved twice at once shares one search.
@@ -47,8 +48,12 @@ class TrackResolver {
   int _activeSearches = 0;
   final Queue<Completer<void>> _waiters = Queue();
 
-  TrackResolver(this._addons, {MusicBrainzLookup? mbLookup})
-      : _mbLookup = mbLookup ?? MusicBrainzLookup();
+  TrackResolver(
+    this._addons, {
+    MusicBrainzLookup? mbLookup,
+    bool Function()? preferIsrc,
+  })  : _mbLookup = mbLookup ?? MusicBrainzLookup(),
+        _preferIsrc = preferIsrc ?? (() => true);
 
   /// Bulk-resolves ISRCs for [mbids] via MusicBrainz without touching any addon.
   Future<Map<String, MusicBrainzRecordingInfo>> lookupMbidsBulk(
@@ -82,7 +87,7 @@ class TrackResolver {
   String? get activeAddonId => _addons.activeAddonId;
 
   String _cacheKey(RecTrack rec, String? addonId) =>
-      'v3|${addonId ?? 'none'}|${rec.key}';
+      'v3|${_preferIsrc() ? 'isrc' : 'name'}|${addonId ?? 'none'}|${rec.key}';
 
   /// Resolves one track. Returns null when no good match exists or the search
   /// failed. Failures are not cached; "no match" results are.
@@ -162,12 +167,14 @@ class TrackResolver {
 
     await _acquire();
     try {
+      final preferIsrc = _preferIsrc();
       var enriched = rec;
-      final anySupportsIsrcOrResolve = _addons.supportsIsrcFor(addonId) ||
-          _addons.supportsResolveFor(addonId) ||
-          _addons.installedAddons.any((m) =>
-              _addons.isAddonEnabled(m.id) &&
-              (m.supportsIsrc || m.supportsResolve));
+      final anySupportsIsrcOrResolve = preferIsrc &&
+          (_addons.supportsIsrcFor(addonId) ||
+              _addons.supportsResolveFor(addonId) ||
+              _addons.installedAddons.any((m) =>
+                  _addons.isAddonEnabled(m.id) &&
+                  (m.supportsIsrc || m.supportsResolve)));
 
       // 0. If ISRC is missing but an MBID is present and an enabled addon
       //    supports ISRC/resolve, look up the recording by MBID. Otherwise fall
@@ -189,7 +196,8 @@ class TrackResolver {
       Track? resolved;
       var hadNetworkResult = false;
       if (addonId != null) {
-        final primary = await _resolveOnAddon(enriched, addonId);
+        final primary =
+            await _resolveOnAddon(enriched, addonId, preferIsrc: preferIsrc);
         hadNetworkResult = primary.handled;
         resolved = primary.track;
       }
@@ -200,7 +208,11 @@ class TrackResolver {
               !manifest.supportsStream) {
             continue;
           }
-          final fb = await _resolveOnAddon(enriched, manifest.id);
+          final fb = await _resolveOnAddon(
+            enriched,
+            manifest.id,
+            preferIsrc: preferIsrc,
+          );
           if (fb.handled) hadNetworkResult = true;
           if (fb.track != null) {
             resolved = fb.track;
@@ -223,23 +235,42 @@ class TrackResolver {
 
   Future<({bool handled, Track? track})> _resolveOnAddon(
     RecTrack enriched,
-    String targetAddonId,
-  ) async {
-    // 1. Eclipse /resolve endpoint (uses ISRC when known, or title+artist+durationMs)
-    final exact = await _addons.resolveTrack(enriched, addonId: targetAddonId);
-    if (exact.handled && exact.track != null) {
-      return (
-        handled: true,
-        track: trackFromAddon(exact.track!),
-      );
-    }
-
-    // 2. Eclipse /resolve-isrc?isrc=... lookup when ISRC is known
+    String targetAddonId, {
+    required bool preferIsrc,
+  }) async {
+    // 1. Prioritize /resolve-isrc?isrc=... when ISRC resolving is preferred,
+    //    the addon supports ISRC, and ISRC is known.
     final recIsrc = enriched.isrc?.trim();
-    if (recIsrc != null && recIsrc.isNotEmpty) {
-      final isrcTrackId =
-          await _addons.resolveIsrc(recIsrc, addonId: targetAddonId);
-      if (isrcTrackId != null) {
+    if (preferIsrc &&
+        recIsrc != null &&
+        recIsrc.isNotEmpty &&
+        _addons.supportsIsrcFor(targetAddonId)) {
+      final isrcAddonTrack =
+          await _addons.resolveIsrcTrack(recIsrc, addonId: targetAddonId);
+      if (isrcAddonTrack != null) {
+        print('[TrackResolver] ISRC resolved "$recIsrc" -> ${isrcAddonTrack.id} on $targetAddonId');
+        if (isrcAddonTrack.title.isNotEmpty) {
+          var resolved = trackFromAddon(isrcAddonTrack);
+          if ((resolved.albumCover == null || resolved.albumCover!.isEmpty) &&
+              enriched.imageUrl != null &&
+              enriched.imageUrl!.isNotEmpty) {
+            resolved = Track(
+              id: resolved.id,
+              title: resolved.title,
+              artist: resolved.artist,
+              albumTitle: resolved.albumTitle,
+              albumCover: enriched.imageUrl,
+              duration: resolved.duration,
+              audioQuality: resolved.audioQuality,
+              addonId: resolved.addonId,
+              addonTrackId: resolved.addonTrackId,
+              streamURL: resolved.streamURL,
+              isrc: resolved.isrc ?? recIsrc,
+              infoText: resolved.infoText,
+            );
+          }
+          return (handled: true, track: resolved);
+        }
         var cover = enriched.imageUrl;
         if (cover == null || cover.isEmpty) {
           cover = await _mbLookup.resolveDeezerCover(
@@ -251,7 +282,7 @@ class TrackResolver {
         return (
           handled: true,
           track: Track(
-            id: isrcTrackId,
+            id: isrcAddonTrack.id,
             title: enriched.title,
             artist: enriched.artist,
             albumTitle: enriched.album,
@@ -260,14 +291,35 @@ class TrackResolver {
                 ? (enriched.durationMs! / 1000).round()
                 : null,
             addonId: targetAddonId,
-            addonTrackId: isrcTrackId,
+            addonTrackId: isrcAddonTrack.id,
             isrc: recIsrc,
           ),
         );
       }
     }
 
-    // 3. Fallback to /search, prioritizing ISRC match among results
+    // 2. Eclipse /resolve endpoint (uses ISRC when preferred & known, or title+artist+durationMs)
+    final resolveInput = preferIsrc
+        ? enriched
+        : RecTrack(
+            title: enriched.title,
+            artist: enriched.artist,
+            album: enriched.album,
+            imageUrl: enriched.imageUrl,
+            match: enriched.match,
+            mbid: enriched.mbid,
+            durationMs: enriched.durationMs,
+          );
+    final exact =
+        await _addons.resolveTrack(resolveInput, addonId: targetAddonId);
+    if (exact.handled && exact.track != null) {
+      return (
+        handled: true,
+        track: trackFromAddon(exact.track!),
+      );
+    }
+
+    // 3. Fallback to /search, prioritizing ISRC match among results when preferred
     final result = await _addons.search(
       '${enriched.title} ${enriched.artist}',
       limit: 5,
@@ -279,10 +331,10 @@ class TrackResolver {
     var bestScore = 0.0;
     for (final candidate in result.tracks) {
       final score = scoreMatch(
-        enriched,
+        resolveInput,
         candidate.title,
         candidate.artist,
-        candidateIsrc: candidate.isrc,
+        candidateIsrc: preferIsrc ? candidate.isrc : null,
       );
       if (score > bestScore) {
         bestScore = score;

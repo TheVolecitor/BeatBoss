@@ -403,6 +403,24 @@ class AudioPlayerService with ChangeNotifier {
     _updateDiscordPresence();
   }
 
+  bool get isPodcastPlaying => _currentTrack?.isPodcast ?? false;
+
+  Future<void> skipForward(Duration delta) async {
+    var target = _position + delta;
+    if (_duration > Duration.zero && target > _duration) {
+      target = _duration;
+    }
+    await seekTo(target);
+  }
+
+  Future<void> skipBackward(Duration delta) async {
+    var target = _position - delta;
+    if (target < Duration.zero) {
+      target = Duration.zero;
+    }
+    await seekTo(target);
+  }
+
   Future<void> nextTrack() => _handler.skipToNext();
   Future<void> previousTrack() => _handler.skipToPrevious();
 

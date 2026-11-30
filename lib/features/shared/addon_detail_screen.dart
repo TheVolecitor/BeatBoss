@@ -305,6 +305,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
       albumCover: at.artworkURL,
       addonId: widget.addonId,
       infoText: at.infoText,
+      isPodcast: at.isPodcast || widget.id.startsWith('MPSP'),
     );
   }
 

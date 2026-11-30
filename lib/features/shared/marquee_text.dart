@@ -30,6 +30,10 @@ class _MarqueeTextState extends State<MarqueeText> {
   final ScrollController _scroll = ScrollController();
   int _runToken = 0;
   double _lastMaxExtent = 0;
+  double? _cachedTextWidth;
+  TextStyle? _cachedEffectiveStyle;
+  TextScaler? _cachedTextScaler;
+  TextDirection? _cachedTextDirection;
 
   @override
   void dispose() {
@@ -44,6 +48,7 @@ class _MarqueeTextState extends State<MarqueeText> {
     if (oldWidget.text != widget.text || oldWidget.style != widget.style) {
       _runToken++;
       _lastMaxExtent = 0;
+      _cachedTextWidth = null;
       if (_scroll.hasClients) {
         _scroll.jumpTo(0);
       }
@@ -86,7 +91,7 @@ class _MarqueeTextState extends State<MarqueeText> {
   Widget build(BuildContext context) {
     bool enabled = true;
     try {
-      enabled = context.watch<SettingsService>().enableMarquee;
+      enabled = context.select<SettingsService, bool>((s) => s.enableMarquee);
     } catch (_) {
       // Allow usage in tests without SettingsService in the tree.
     }
@@ -116,15 +121,27 @@ class _MarqueeTextState extends State<MarqueeText> {
           );
         }
 
-        final effectiveStyle = DefaultTextStyle.of(context).style.merge(widget.style);
-        final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: effectiveStyle),
-          maxLines: 1,
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-        )..layout();
+        final effectiveStyle =
+            DefaultTextStyle.of(context).style.merge(widget.style);
+        final textDir = Directionality.of(context);
+        final textScaler = MediaQuery.textScalerOf(context);
+        if (_cachedTextWidth == null ||
+            _cachedEffectiveStyle != effectiveStyle ||
+            _cachedTextDirection != textDir ||
+            _cachedTextScaler != textScaler) {
+          final painter = TextPainter(
+            text: TextSpan(text: widget.text, style: effectiveStyle),
+            maxLines: 1,
+            textDirection: textDir,
+            textScaler: textScaler,
+          )..layout();
+          _cachedTextWidth = painter.width;
+          _cachedEffectiveStyle = effectiveStyle;
+          _cachedTextDirection = textDir;
+          _cachedTextScaler = textScaler;
+        }
 
-        final overflow = painter.width - maxW;
+        final overflow = _cachedTextWidth! - maxW;
         if (overflow <= 2.0) {
           _runToken++;
           _lastMaxExtent = 0;
@@ -138,17 +155,19 @@ class _MarqueeTextState extends State<MarqueeText> {
         }
 
         _scheduleLoop(overflow + 8.0);
-        return SingleChildScrollView(
-          controller: _scroll,
-          scrollDirection: Axis.horizontal,
-          physics: const NeverScrollableScrollPhysics(),
-          child: Padding(
-            padding: const EdgeInsets.only(right: 8.0),
-            child: Text(
-              widget.text,
-              style: widget.style,
-              maxLines: 1,
-              softWrap: false,
+        return RepaintBoundary(
+          child: SingleChildScrollView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            physics: const NeverScrollableScrollPhysics(),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: Text(
+                widget.text,
+                style: widget.style,
+                maxLines: 1,
+                softWrap: false,
+              ),
             ),
           ),
         );

@@ -129,10 +129,10 @@ class _PlayerBarState extends State<PlayerBar> {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
-    final settings = context.watch<SettingsService>();
-    final isDark = settings.isDarkMode;
-    final track = player.currentTrack;
+    final player = context.read<AudioPlayerService>();
+    final track =
+        context.select<AudioPlayerService, Track?>((p) => p.currentTrack);
+    final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 768;
 
@@ -196,6 +196,32 @@ class _DesktopPlayerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    context.select<
+        AudioPlayerService,
+        ({
+          bool isPlaying,
+          bool isBuffering,
+          bool shuffleEnabled,
+          LoopMode loopMode,
+          bool isPodcastPlaying,
+          String? qualityLabel,
+          String? qualityDetail,
+          StreamQualityTier? qualityTier,
+          String? providerAddonName,
+        })>(
+      (p) => (
+        isPlaying: p.isPlaying,
+        isBuffering: p.isBuffering,
+        shuffleEnabled: p.shuffleEnabled,
+        loopMode: p.loopMode,
+        isPodcastPlaying: p.isPodcastPlaying,
+        qualityLabel: p.qualityLabel,
+        qualityDetail: p.qualityDetail,
+        qualityTier: p.qualityTier,
+        providerAddonName: p.providerAddonName,
+      ),
+    );
     final textColor = isDark ? Colors.white : Colors.black;
     final secondaryColor = isDark ? Colors.white30 : Colors.black38;
 
@@ -358,10 +384,20 @@ class _DesktopPlayerBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 15),
                       IconButton(
-                        icon: const Icon(Icons.skip_previous),
+                        icon: Icon(
+                          player.isPodcastPlaying
+                              ? _podcastBackIcon(settings.podcastBackwardSeconds)
+                              : Icons.skip_previous,
+                        ),
+                        tooltip: player.isPodcastPlaying
+                            ? 'Back ${settings.podcastBackwardSeconds}s'
+                            : 'Previous',
                         iconSize: 28,
                         color: textColor,
-                        onPressed: player.previousTrack,
+                        onPressed: player.isPodcastPlaying
+                            ? () => player.skipBackward(
+                                Duration(seconds: settings.podcastBackwardSeconds))
+                            : player.previousTrack,
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
                       ),
@@ -396,10 +432,20 @@ class _DesktopPlayerBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 15),
                       IconButton(
-                        icon: const Icon(Icons.skip_next),
+                        icon: Icon(
+                          player.isPodcastPlaying
+                              ? _podcastForwardIcon(settings.podcastForwardSeconds)
+                              : Icons.skip_next,
+                        ),
+                        tooltip: player.isPodcastPlaying
+                            ? 'Forward ${settings.podcastForwardSeconds}s'
+                            : 'Next',
                         iconSize: 28,
                         color: textColor,
-                        onPressed: player.nextTrack,
+                        onPressed: player.isPodcastPlaying
+                            ? () => player.skipForward(
+                                Duration(seconds: settings.podcastForwardSeconds))
+                            : player.nextTrack,
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
                       ),
@@ -421,62 +467,66 @@ class _DesktopPlayerBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Seek slider
+                // Seek slider (isolated in Consumer so position ticks don't rebuild buttons/info)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    children: [
-                      Text(
-                        _formatDuration(player.position),
-                        style: TextStyle(color: secondaryColor, fontSize: 11),
-                      ),
-                      Expanded(
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14.0),
-                                  child: LinearProgressIndicator(
-                                    value: player.bufferedSliderValue / 1000,
-                                    backgroundColor: (isDark ? Colors.white : Colors.black).withOpacity(0.1),
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      (isDark ? Colors.white : Colors.black)
-                                          .withOpacity(0.3),
+                  child: Consumer<AudioPlayerService>(
+                    builder: (context, player, _) => Row(
+                      children: [
+                        Text(
+                          _formatDuration(player.position),
+                          style: TextStyle(color: secondaryColor, fontSize: 11),
+                        ),
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14.0),
+                                    child: LinearProgressIndicator(
+                                      value: player.bufferedSliderValue / 1000,
+                                      backgroundColor:
+                                          (isDark ? Colors.white : Colors.black)
+                                              .withOpacity(0.1),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        (isDark ? Colors.white : Colors.black)
+                                            .withOpacity(0.3),
+                                      ),
+                                      minHeight: 4,
                                     ),
-                                    minHeight: 4,
                                   ),
                                 ),
                               ),
-                            ),
-                            SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                activeTrackColor: AppTheme.primaryGreen,
-                                inactiveTrackColor: Colors.transparent,
-                                trackHeight: 2,
-                                thumbShape: const RoundSliderThumbShape(
-                                    enabledThumbRadius: 6),
-                                overlayShape: const RoundSliderOverlayShape(
-                                    overlayRadius: 14),
+                              SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  activeTrackColor: AppTheme.primaryGreen,
+                                  inactiveTrackColor: Colors.transparent,
+                                  trackHeight: 2,
+                                  thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 6),
+                                  overlayShape: const RoundSliderOverlayShape(
+                                      overlayRadius: 14),
+                                ),
+                                child: Slider(
+                                  value: player.sliderValue.toDouble(),
+                                  min: 0,
+                                  max: 1000,
+                                  onChanged: (value) =>
+                                      player.seekToSlider(value.toInt()),
+                                ),
                               ),
-                              child: Slider(
-                                value: player.sliderValue.toDouble(),
-                                min: 0,
-                                max: 1000,
-                                onChanged: (value) =>
-                                    player.seekToSlider(value.toInt()),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      Text(
-                        _formatDuration(player.duration),
-                        style: TextStyle(color: secondaryColor, fontSize: 11),
-                      ),
-                    ],
+                        Text(
+                          _formatDuration(player.duration),
+                          style: TextStyle(color: secondaryColor, fontSize: 11),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -666,20 +716,24 @@ class _MobilePlayerBar extends StatelessWidget {
   });
 
   @override
-  @override
   Widget build(BuildContext context) {
+    context.select<AudioPlayerService, ({bool isPlaying, bool isBuffering})>(
+      (p) => (isPlaying: p.isPlaying, isBuffering: p.isBuffering),
+    );
     final textColor = isDark ? Colors.white : Colors.black;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         // Progress bar at top of mini player
-        LinearProgressIndicator(
-          value: player.sliderValue / 1000,
-          backgroundColor: Colors.transparent,
-          valueColor:
-              AlwaysStoppedAnimation<Color>(AppTheme.primaryGreen),
-          minHeight: 2,
+        Selector<AudioPlayerService, double>(
+          selector: (_, p) => p.sliderValue / 1000,
+          builder: (_, progress, __) => LinearProgressIndicator(
+            value: progress,
+            backgroundColor: Colors.transparent,
+            valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryGreen),
+            minHeight: 2,
+          ),
         ),
         GestureDetector(
           onTap: () => _showExpandedPlayer(context),
@@ -764,9 +818,22 @@ class _MobilePlayerBar extends StatelessWidget {
                                 color: Colors.black,
                                 size: 22))),
                 IconButton(
-                  icon: const Icon(Icons.skip_next),
+                  icon: Icon(
+                    player.isPodcastPlaying
+                        ? _podcastForwardIcon(
+                            context.read<SettingsService>().podcastForwardSeconds)
+                        : Icons.skip_next,
+                  ),
+                  tooltip: player.isPodcastPlaying
+                      ? 'Forward ${context.read<SettingsService>().podcastForwardSeconds}s'
+                      : 'Next',
                   color: textColor,
-                  onPressed: player.nextTrack,
+                  onPressed: player.isPodcastPlaying
+                      ? () => player.skipForward(Duration(
+                          seconds: context
+                              .read<SettingsService>()
+                              .podcastForwardSeconds))
+                      : player.nextTrack,
                 ),
               ],
             ),
@@ -1164,10 +1231,21 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                             onPressed: player.toggleShuffle,
                           ),
                           IconButton(
-                            icon: const Icon(Icons.skip_previous,
-                                size: 42), // Increased
+                            icon: Icon(
+                              player.isPodcastPlaying
+                                  ? _podcastBackIcon(
+                                      settings.podcastBackwardSeconds)
+                                  : Icons.skip_previous,
+                              size: 42,
+                            ),
+                            tooltip: player.isPodcastPlaying
+                                ? 'Back ${settings.podcastBackwardSeconds}s'
+                                : 'Previous',
                             color: textColor,
-                            onPressed: player.previousTrack,
+                            onPressed: player.isPodcastPlaying
+                                ? () => player.skipBackward(Duration(
+                                    seconds: settings.podcastBackwardSeconds))
+                                : player.previousTrack,
                           ),
                           FloatingActionButton(
                             heroTag: 'play_pause_fab', // Unique tag
@@ -1192,10 +1270,21 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     size: 42), // Increased
                           ),
                           IconButton(
-                            icon: const Icon(Icons.skip_next,
-                                size: 42), // Increased
+                            icon: Icon(
+                              player.isPodcastPlaying
+                                  ? _podcastForwardIcon(
+                                      settings.podcastForwardSeconds)
+                                  : Icons.skip_next,
+                              size: 42,
+                            ),
+                            tooltip: player.isPodcastPlaying
+                                ? 'Forward ${settings.podcastForwardSeconds}s'
+                                : 'Next',
                             color: textColor,
-                            onPressed: player.nextTrack,
+                            onPressed: player.isPodcastPlaying
+                                ? () => player.skipForward(Duration(
+                                    seconds: settings.podcastForwardSeconds))
+                                : player.nextTrack,
                           ),
                           IconButton(
                             icon: Icon(player.loopMode == LoopMode.one
@@ -1475,4 +1564,16 @@ class _QualityBadge extends StatelessWidget {
         ? Tooltip(message: '$detail (tap for file stats)', child: badge)
         : Tooltip(message: 'Tap for file stats', child: badge);
   }
+}
+
+IconData _podcastBackIcon(int seconds) {
+  if (seconds == 30) return Icons.replay_30;
+  if (seconds == 5) return Icons.replay_5;
+  return Icons.replay_10;
+}
+
+IconData _podcastForwardIcon(int seconds) {
+  if (seconds == 10) return Icons.forward_10;
+  if (seconds == 5) return Icons.forward_5;
+  return Icons.forward_30;
 }

@@ -1007,6 +1007,30 @@ class _GeneralSettingsPage extends StatelessWidget {
                 onChanged: (val) => settings.setCrossfadeDuration(val),
               ),
             ),
+            ListTile(
+              leading: const Icon(Icons.replay_10),
+              title: const Text('Podcast Skip Backward'),
+              subtitle: Text('${settings.podcastBackwardSeconds} seconds'),
+              trailing: _buildStepper(
+                currentValue: settings.podcastBackwardSeconds,
+                step: 5,
+                minValue: 5,
+                isDark: isDark,
+                onChanged: (val) => settings.setPodcastBackwardSeconds(val),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.forward_30),
+              title: const Text('Podcast Skip Forward'),
+              subtitle: Text('${settings.podcastForwardSeconds} seconds'),
+              trailing: _buildStepper(
+                currentValue: settings.podcastForwardSeconds,
+                step: 5,
+                minValue: 5,
+                isDark: isDark,
+                onChanged: (val) => settings.setPodcastForwardSeconds(val),
+              ),
+            ),
           ],
         ),
         if (!kIsWeb) ...[
@@ -1256,6 +1280,34 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                         }
                       }
                     : null,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.manage_search_outlined),
+              title: const Text('Primary resolving method'),
+              subtitle: const Text(
+                  'ISRC uses resolve-isrc when supported; Title + Artist always searches by name'),
+              trailing: DropdownButton<String>(
+                value: settings.primaryResolveMethod ==
+                        SettingsService.resolveMethodTitleArtist
+                    ? SettingsService.resolveMethodTitleArtist
+                    : SettingsService.resolveMethodIsrc,
+                underline: const SizedBox.shrink(),
+                items: const [
+                  DropdownMenuItem(
+                    value: SettingsService.resolveMethodIsrc,
+                    child: Text('ISRC'),
+                  ),
+                  DropdownMenuItem(
+                    value: SettingsService.resolveMethodTitleArtist,
+                    child: Text('Title + Artist'),
+                  ),
+                ],
+                onChanged: (method) {
+                  if (method != null) {
+                    settings.setPrimaryResolveMethod(method);
+                  }
+                },
               ),
             ),
             ListTile(

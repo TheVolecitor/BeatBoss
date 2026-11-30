@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
 import 'queue_widgets.dart';
 
@@ -25,9 +26,24 @@ class QueueList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
+    final player = context.read<AudioPlayerService>();
+    final queueState = context.select<
+        AudioPlayerService,
+        ({
+          List<Track> queue,
+          List<int> queueIds,
+          int currentIndex,
+          int? autoplayStart,
+        })>(
+      (p) => (
+        queue: p.internalQueue,
+        queueIds: p.queueIds,
+        currentIndex: p.currentIndex,
+        autoplayStart: p.autoplayStartIndex,
+      ),
+    );
     final scheme = Theme.of(context).colorScheme;
-    final queue = player.internalQueue;
+    final queue = queueState.queue;
 
     if (queue.isEmpty) {
       return Center(
@@ -41,7 +57,7 @@ class QueueList extends StatelessWidget {
       );
     }
 
-    final autoplayStart = player.autoplayStartIndex;
+    final autoplayStart = queueState.autoplayStart;
     return ReorderableListView.builder(
       buildDefaultDragHandles: false,
       padding: padding,
@@ -50,9 +66,10 @@ class QueueList extends StatelessWidget {
       onReorder: player.reorderQueue,
       itemBuilder: (context, index) {
         final track = queue[index];
-        final entryId =
-            index < player.queueIds.length ? player.queueIds[index] : index;
-        final isPlaying = index == player.currentIndex;
+        final entryId = index < queueState.queueIds.length
+            ? queueState.queueIds[index]
+            : index;
+        final isPlaying = index == queueState.currentIndex;
         final gap = large ? 12.0 : 8.0;
 
         final tile = Container(

@@ -180,10 +180,18 @@ class AppAudioHandler {
           }
           break;
         case 'next':
-          skipToNext();
+          if (_q.current?.isPodcast ?? false) {
+            seekBy(Duration(seconds: _settingsService.podcastForwardSeconds));
+          } else {
+            skipToNext();
+          }
           break;
         case 'previous':
-          skipToPrevious();
+          if (_q.current?.isPodcast ?? false) {
+            seekBy(Duration(seconds: -_settingsService.podcastBackwardSeconds));
+          } else {
+            skipToPrevious();
+          }
           break;
       }
     });
@@ -343,12 +351,21 @@ class AppAudioHandler {
     }));
 
     _subscriptions.add(p.stream.mediaSessionCommands.listen((cmd) {
+      final isPodcast = _q.current?.isPodcast ?? false;
       switch (cmd) {
         case MediaSessionCommandNext():
-          skipToNext();
+          if (isPodcast) {
+            seekBy(Duration(seconds: _settingsService.podcastForwardSeconds));
+          } else {
+            skipToNext();
+          }
           break;
         case MediaSessionCommandPrevious():
-          skipToPrevious();
+          if (isPodcast) {
+            seekBy(Duration(seconds: -_settingsService.podcastBackwardSeconds));
+          } else {
+            skipToPrevious();
+          }
           break;
         case MediaSessionCommandStop():
           stop();
@@ -411,21 +428,38 @@ class AppAudioHandler {
             : null;
 
     try {
+      final isPodcast = track.isPodcast;
       await p.setMediaSession(
         MediaSession(
           // Leave title/artist/album null so mpv prefers the file's internal
           // metadata tags and falls back to Media.extras (addon track info).
           artwork: artwork,
           duration: resolvedDuration,
-          actions: const {
-            MediaAction.play,
-            MediaAction.pause,
-            MediaAction.playPause,
-            MediaAction.stop,
-            MediaAction.next,
-            MediaAction.previous,
-            MediaAction.seek,
-          },
+          actions: isPodcast
+              ? const {
+                  MediaAction.play,
+                  MediaAction.pause,
+                  MediaAction.playPause,
+                  MediaAction.stop,
+                  MediaAction.next,
+                  MediaAction.previous,
+                  MediaAction.fastForward,
+                  MediaAction.rewind,
+                  MediaAction.seek,
+                }
+              : const {
+                  MediaAction.play,
+                  MediaAction.pause,
+                  MediaAction.playPause,
+                  MediaAction.stop,
+                  MediaAction.next,
+                  MediaAction.previous,
+                  MediaAction.seek,
+                },
+          fastForwardInterval:
+              Duration(seconds: _settingsService.podcastForwardSeconds),
+          rewindInterval:
+              Duration(seconds: _settingsService.podcastBackwardSeconds),
           autoApplyPlaylistNavigation: false,
           appName: 'BeatBoss',
           desktopEntry: 'beatboss',
@@ -657,6 +691,15 @@ class AppAudioHandler {
       await _player.seek(position);
       _broadcastState();
     }
+  }
+
+  Future<void> seekBy(Duration delta) async {
+    final cur = _playerInstance?.state.position ?? Duration.zero;
+    final dur = _playerInstance?.state.duration ?? Duration.zero;
+    var target = cur + delta;
+    if (target < Duration.zero) target = Duration.zero;
+    if (dur > Duration.zero && target > dur) target = dur;
+    await seek(target);
   }
 
   Future<void> setVolume(double volume) async {

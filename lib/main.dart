@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'core/utils/hive/hive_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/animated_artwork_service.dart';
+import 'core/services/android_auto_service.dart';
 import 'core/services/artwork_palette_service.dart';
 import 'core/services/settings_service.dart';
 import 'core/services/audio_player_service.dart';
@@ -25,6 +26,7 @@ import 'core/recommendations/autoplay_controller.dart';
 import 'core/recommendations/deezer_recommendation_provider.dart';
 import 'core/recommendations/lastfm_recommendation_provider.dart';
 import 'core/recommendations/listenbrainz_recommendation_provider.dart';
+import 'core/recommendations/reccobeats_recommendation_provider.dart';
 import 'core/recommendations/recommendation_service.dart';
 import 'core/recommendations/ytmusic_recommendation_provider.dart';
 
@@ -129,6 +131,7 @@ void main() async {
         AppleMusicRecommendationProvider(),
         ListenBrainzRecommendationProvider(listenBrainzService),
         LastFmRecommendationProvider(lastFmService),
+        ReccoBeatsRecommendationProvider(history: historyService),
       ],
     );
     try {
@@ -173,6 +176,13 @@ void main() async {
       listenBrainzService: listenBrainzService,
       discordRpcService: discordRpcService, // Inject
     );
+
+    final androidAutoService = AndroidAutoService(
+      player: audioPlayerService,
+      library: localLibraryService,
+      settings: settingsService,
+    );
+    unawaited(androidAutoService.init());
 
     final navigationService = NavigationService();
 

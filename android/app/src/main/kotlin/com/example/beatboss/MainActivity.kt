@@ -20,10 +20,13 @@ class MainActivity : FlutterActivity() {
     private val networkChannelName = "com.beatboss.app/network"
     private val widgetChannelName = "com.beatboss.app/home_widget"
     private val castChannelName = "com.beatboss.app/cast"
+    private val autoChannelName = "com.beatboss.app/android_auto"
     private var networkChannel: MethodChannel? = null
     private var widgetChannel: MethodChannel? = null
+    private var autoChannel: MethodChannel? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var widgetActionReceiver: BroadcastReceiver? = null
+    private var autoActionReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -85,7 +88,45 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+
+        val autoChan = MethodChannel(messenger, autoChannelName)
+        autoChannel = autoChan
+        autoChan.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setReady" -> {
+                    BeatBossAutoBridge.isFlutterReady = true
+                    result.success(BeatBossAutoBridge.consumePendingCommand())
+                }
+                "syncQueue" -> {
+                    val json = call.argument<String>("json") ?: "[]"
+                    BeatBossAutoBridge.saveQueue(applicationContext, json)
+                    result.success(true)
+                }
+                "syncLibrary" -> {
+                    val favs = call.argument<String>("favourites") ?: "[]"
+                    val playlists = call.argument<String>("playlists") ?: "[]"
+                    val downloads = call.argument<String>("downloads") ?: "[]"
+                    BeatBossAutoBridge.saveLibrary(applicationContext, favs, playlists, downloads)
+                    result.success(true)
+                }
+                "syncPlaybackState" -> {
+                    BeatBossAutoBridge.savePlaybackState(
+                        applicationContext,
+                        title = call.argument<String>("title") ?: "",
+                        artist = call.argument<String>("artist") ?: "",
+                        album = call.argument<String>("album") ?: "",
+                        artUrl = call.argument<String>("artUrl") ?: "",
+                        isPlaying = call.argument<Boolean>("isPlaying") ?: false,
+                        positionMs = (call.argument<Number>("positionMs") ?: 0).toLong(),
+                        durationMs = (call.argument<Number>("durationMs") ?: 0).toLong(),
+                    )
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
         registerWidgetActionReceiver()
+        registerAutoActionReceiver()
     }
 
     private fun openMediaOutputSwitcher(): Boolean {
@@ -115,9 +156,43 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        BeatBossAutoBridge.isFlutterReady = false
         unregisterNetworkCallback()
         unregisterWidgetActionReceiver()
+        unregisterAutoActionReceiver()
         super.onDestroy()
+    }
+
+    private fun registerAutoActionReceiver() {
+        if (autoActionReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val cmd = intent?.getStringExtra("command") ?: return
+                val arg = intent.getStringExtra("arg")
+                Handler(Looper.getMainLooper()).post {
+                    autoChannel?.invokeMethod(
+                        "onAutoCommand",
+                        mapOf("command" to cmd, "arg" to arg),
+                    )
+                }
+            }
+        }
+        val filter = IntentFilter(BeatBossAutoBridge.ACTION_AUTO_COMMAND)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        autoActionReceiver = receiver
+    }
+
+    private fun unregisterAutoActionReceiver() {
+        val r = autoActionReceiver ?: return
+        autoActionReceiver = null
+        try {
+            unregisterReceiver(r)
+        } catch (_: Exception) {
+        }
     }
 
     private fun registerWidgetActionReceiver() {

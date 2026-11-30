@@ -8,6 +8,7 @@ import '../services/settings_service.dart';
 import '../utils/hive/hive_provider.dart';
 import 'listenbrainz_recommendation_provider.dart';
 import 'rec_models.dart';
+import 'reccobeats_recommendation_provider.dart';
 import 'recommendation_provider.dart';
 import 'track_resolver.dart';
 
@@ -37,7 +38,10 @@ class RecommendationService extends ChangeNotifier {
     required List<RecommendationProvider> providers,
   })  : _settings = settings,
         _providers = providers,
-        resolver = TrackResolver(addons);
+        resolver = TrackResolver(
+          addons,
+          preferIsrc: () => settings.preferIsrcResolving,
+        );
 
   Future<void> init() async {
     _box = await Hive.openBox(_shelvesBoxName);
@@ -365,14 +369,14 @@ class RecommendationService extends ChangeNotifier {
 
   /// Tracks similar to [seed], used for autoplay and song radio.
   Future<List<RecTrack>> similarTo(Track seed, {int limit = 50}) =>
-      similarTracksOf(seed.artist, seed.title, limit: limit);
+      similarTracksOf(seed.artist, seed.title, isrc: seed.isrc, limit: limit);
 
   /// Tracks similar to a song. Addon names are often decorated, so
   /// cleaned-up variants are tried when the original isn't recognised.
   /// Falls back to other configured providers if [active] returns empty
   /// (e.g. if Last.fm is unavailable or a charts-only source is active).
   Future<List<RecTrack>> similarTracksOf(String artist, String title,
-      {int limit = 50}) async {
+      {String? isrc, int limit = 50}) async {
     if (!sourceEnabled) return const [];
     final variants = lookupVariants(artist, title);
     final primary = autoplayProvider;
@@ -385,7 +389,14 @@ class RecommendationService extends ChangeNotifier {
     ];
     for (final provider in ordered) {
       for (final v in variants) {
-        final found = await provider.similarTracks(v.artist, v.title, limit: limit);
+        final found = provider is ReccoBeatsRecommendationProvider
+            ? await provider.similarTracksWithSeed(
+                artist: v.artist,
+                title: v.title,
+                isrc: isrc,
+                limit: limit,
+              )
+            : await provider.similarTracks(v.artist, v.title, limit: limit);
         if (found.isNotEmpty) return found;
       }
     }

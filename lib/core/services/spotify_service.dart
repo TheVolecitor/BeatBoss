@@ -53,13 +53,36 @@ class SpotifyService {
 
       if (response.statusCode == 200 && response.data is List) {
         for (var item in response.data) {
-          final name = item['name'] as String?;
-          final artist = item['artist'] as String?;
+          if (item is! Map) continue;
+          final name = (item['name'] ?? item['title'])?.toString();
+          final artist = item['artist']?.toString();
+          final album = (item['album'] ?? item['albumTitle'])?.toString();
+          final artworkUrl = (item['artworkURL'] ??
+                  item['artworkUrl'] ??
+                  item['image'] ??
+                  item['cover'])
+              ?.toString();
+          final rawDur = item['duration'] ?? item['durationSeconds'];
+          int? durationSec;
+          if (rawDur is num) {
+            durationSec = rawDur.round();
+          } else if (rawDur != null) {
+            durationSec = int.tryParse(rawDur.toString());
+          } else if (item['durationMs'] is num) {
+            durationSec = ((item['durationMs'] as num) / 1000).round();
+          }
+          final isrc = item['isrc']?.toString().trim();
 
           if (name != null && artist != null) {
             results.add(SpotifyPlaylistItem(
               title: name,
               artist: artist,
+              album: (album != null && album.isNotEmpty) ? album : null,
+              artworkUrl: (artworkUrl != null && artworkUrl.isNotEmpty)
+                  ? artworkUrl
+                  : null,
+              durationSeconds: durationSec,
+              isrc: (isrc != null && isrc.isNotEmpty) ? isrc : null,
             ));
           }
         }
@@ -74,5 +97,17 @@ class SpotifyService {
 class SpotifyPlaylistItem {
   final String title;
   final String artist;
-  SpotifyPlaylistItem({required this.title, required this.artist});
+  final String? album;
+  final String? artworkUrl;
+  final int? durationSeconds;
+  final String? isrc;
+
+  SpotifyPlaylistItem({
+    required this.title,
+    required this.artist,
+    this.album,
+    this.artworkUrl,
+    this.durationSeconds,
+    this.isrc,
+  });
 }

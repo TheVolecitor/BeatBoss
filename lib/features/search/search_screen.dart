@@ -79,6 +79,7 @@ class SearchScreenState extends State<SearchScreen> {
       addonTrackId: at.id,
       streamURL: at.streamURL,
       infoText: at.infoText,
+      isPodcast: at.isPodcast,
     );
   }
 
@@ -477,6 +478,31 @@ class SearchScreenState extends State<SearchScreen> {
                   return Padding(
                     padding: const EdgeInsets.only(right: 15),
                     child: AddonPlaylistCard(playlist: playlist, isDark: isDark),
+                  );
+                },
+              ),
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 25)),
+        ],
+
+        if (_results!.podcasts.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: HorizontalScrollWrapper(
+              title: 'Podcasts',
+              titleStyle: _sectionStyle(isDark),
+              listHeight: 210,
+              itemWidth: 140,
+              itemSpacing: 15,
+              builder: (context, controller) => ListView.builder(
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                itemCount: _results!.podcasts.length,
+                itemBuilder: (context, index) {
+                  final podcast = _results!.podcasts[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 15),
+                    child: AddonPlaylistCard(playlist: podcast, isDark: isDark),
                   );
                 },
               ),

@@ -19,8 +19,22 @@ class ImportItem {
   final String id;
   final String title;
   final String subtitle;
+  final String? album;
+  final String? artworkUrl;
+  final int? durationSeconds;
+  final String? isrc;
+  final String? addonId;
 
-  ImportItem({required this.id, required this.title, required this.subtitle});
+  ImportItem({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    this.album,
+    this.artworkUrl,
+    this.durationSeconds,
+    this.isrc,
+    this.addonId,
+  });
 }
 
 /// Playlist Import Dialog - import playlist tracks to library
@@ -65,19 +79,28 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
       if (ytService.isValidPlaylistUrl(url)) {
         final ytItems = await ytService.getPlaylistTracks(url);
         items = ytItems
-            .map((e) =>
-                ImportItem(id: e.videoId, title: e.title, subtitle: e.channel))
+            .map((e) => ImportItem(
+                  id: e.videoId,
+                  title: e.title,
+                  subtitle: e.channel,
+                  artworkUrl: 'https://i.ytimg.com/vi/${e.videoId}/hqdefault.jpg',
+                  addonId: 'com.beatboss.ytmusic',
+                ))
             .toList();
       } else if (spotifyService.isValidPlaylistUrl(url)) {
         final spItems = await spotifyService.getPlaylistTracks(url);
-        // Generate unique ID for Spotify items using index or title signature
         items = spItems
             .asMap()
             .entries
             .map((e) => ImportItem(
-                id: '${e.key}_${e.value.title}', // Temporary ID
-                title: e.value.title,
-                subtitle: e.value.artist))
+                  id: '${e.key}_${e.value.title}',
+                  title: e.value.title,
+                  subtitle: e.value.artist,
+                  album: e.value.album,
+                  artworkUrl: e.value.artworkUrl,
+                  durationSeconds: e.value.durationSeconds,
+                  isrc: e.value.isrc,
+                ))
             .toList();
       } else {
         throw Exception(

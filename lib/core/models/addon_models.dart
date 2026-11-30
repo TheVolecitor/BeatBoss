@@ -282,7 +282,9 @@ class AddonManifest {
   bool get supportsSearch => resources.contains(AddonResource.search);
   bool get supportsStream => resources.contains(AddonResource.stream);
   bool get supportsCatalog => resources.contains(AddonResource.catalog);
-  bool get supportsIsrc => resources.contains(AddonResource.isrc);
+  bool get supportsIsrc =>
+      resources.contains(AddonResource.isrc) ||
+      resources.contains('resolve-isrc');
   bool get supportsResolve => resources.contains(AddonResource.resolve);
   bool get supportsSettings =>
       resources.contains(AddonResource.settings) || settings.isNotEmpty;
@@ -423,6 +425,7 @@ class AddonTrack {
   final String? infoText;
   final bool? explicit;
   final bool? hiRes;
+  final bool isPodcast;
 
   AddonTrack({
     required this.id,
@@ -439,6 +442,7 @@ class AddonTrack {
     this.infoText,
     this.explicit,
     this.hiRes,
+    this.isPodcast = false,
   });
 
   factory AddonTrack.fromJson(Map<String, dynamic> json, {required String addonId}) {
@@ -469,6 +473,7 @@ class AddonTrack {
       infoText: json['infoText'] ?? json['infotext'],
       explicit: json['explicit'] as bool?,
       hiRes: json['hiRes'] as bool?,
+      isPodcast: json['isPodcast'] == true || json['is_podcast'] == true,
     );
   }
 
@@ -488,6 +493,7 @@ class AddonTrack {
       addonId: addonId,
       addonTrackId: id,
       infoText: infoText,
+      isPodcast: isPodcast,
     );
   }
 }
@@ -640,16 +646,22 @@ class AddonSearchResult {
   final List<AddonAlbum> albums;
   final List<AddonArtist> artists;
   final List<AddonPlaylist> playlists;
+  final List<AddonPlaylist> podcasts;
 
   AddonSearchResult({
     this.tracks = const [],
     this.albums = const [],
     this.artists = const [],
     this.playlists = const [],
+    this.podcasts = const [],
   });
 
   bool get isEmpty =>
-      tracks.isEmpty && albums.isEmpty && artists.isEmpty && playlists.isEmpty;
+      tracks.isEmpty &&
+      albums.isEmpty &&
+      artists.isEmpty &&
+      playlists.isEmpty &&
+      podcasts.isEmpty;
 
   factory AddonSearchResult.fromJson(Map<String, dynamic> json,
       {required String addonId}) {
@@ -667,6 +679,10 @@ class AddonSearchResult {
               .toList() ??
           [],
       playlists: (json['playlists'] as List<dynamic>?)
+              ?.map((p) => AddonPlaylist.fromJson(p, addonId: addonId))
+              .toList() ??
+          [],
+      podcasts: (json['podcasts'] as List<dynamic>?)
               ?.map((p) => AddonPlaylist.fromJson(p, addonId: addonId))
               .toList() ??
           [],

@@ -49,53 +49,92 @@ class TrackListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
-    final settings = context.watch<SettingsService>();
-    final localLibrary = context.watch<LocalLibraryService>();
-    final isDark = settings.isDarkMode;
-    
-    final isCurrentTrack = player.currentTrack?.id == track.id;
-    final isPlaying = isCurrentTrack && player.isPlaying;
+    final player = context.read<AudioPlayerService>();
+    final playerState =
+        context.select<AudioPlayerService, ({bool isCurrent, bool isPlaying})>(
+      (p) {
+        final isCur = p.currentTrack?.id == track.id;
+        return (isCurrent: isCur, isPlaying: isCur && p.isPlaying);
+      },
+    );
+    final uiSettings = context.select<
+        SettingsService,
+        ({
+          bool isDark,
+          bool compact,
+          double cardRadius,
+          bool showArt,
+          bool showBadges,
+        })>(
+      (s) => (
+        isDark: s.isDarkMode,
+        compact: s.compactTrackList,
+        cardRadius: s.cardRadius,
+        showArt: s.showTrackArtInLists,
+        showBadges: s.showQualityBadges,
+      ),
+    );
+    final localLibrary = context.read<LocalLibraryService>();
+    final isDark = uiSettings.isDark;
+
+    final isCurrentTrack = playerState.isCurrent;
+    final isPlaying = playerState.isPlaying;
+    final isCompact = uiSettings.compact;
+    final isFirst = index == 0;
+    final isLast = tracks.isEmpty || index >= tracks.length - 1;
+    final r = Radius.circular(uiSettings.cardRadius);
+    final tileRadius = isCompact
+        ? BorderRadius.vertical(
+            top: isFirst ? r : Radius.zero,
+            bottom: isLast ? r : Radius.zero,
+          )
+        : BorderRadius.circular(uiSettings.cardRadius);
 
     return RepaintBoundary(
       child: GestureDetector(
         onSecondaryTapUp: (details) =>
             _showContextMenu(context, details.globalPosition, localLibrary),
       child: Container(
-        margin: EdgeInsets.symmetric(vertical: settings.compactTrackList ? 2 : 4),
+        margin: EdgeInsets.symmetric(vertical: isCompact ? 0 : 4),
         decoration: BoxDecoration(
           color: isSelected
               ? AppTheme.primaryGreen.withValues(alpha: 0.14)
               : isCurrentTrack
                   ? (isDark
-                      ? Colors.white.withOpacity(0.08)
-                      : Colors.black.withOpacity(0.05))
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.black.withValues(alpha: 0.05))
                   : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
-          borderRadius: BorderRadius.circular(settings.cardRadius),
+          borderRadius: tileRadius,
           border: isSelected
               ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
               : isCurrentTrack
                   ? Border.all(
-                      color: AppTheme.primaryGreen.withOpacity(0.3), width: 1)
+                      color: AppTheme.primaryGreen.withValues(alpha: 0.3),
+                      width: 1)
                   : null,
         ),
         child: Material(
           type: MaterialType.transparency,
-          child: ListTile(
-            dense: settings.compactTrackList,
-            contentPadding: EdgeInsets.symmetric(
-                horizontal: 12, vertical: settings.compactTrackList ? 0 : 4),
-            leading: isSelectionMode
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                dense: isCompact,
+                visualDensity:
+                    isCompact ? const VisualDensity(vertical: -2) : null,
+                contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12, vertical: isCompact ? 0 : 4),
+                leading: isSelectionMode
                 ? Checkbox(
                     value: isSelected,
                     activeColor: AppTheme.primaryGreen,
                     checkColor: Colors.black,
                     onChanged: (_) => onToggleSelect?.call(),
                   )
-                : (settings.showTrackArtInLists
+                : (uiSettings.showArt
             ? Stack(
                 children: [
-                  _buildLeading(track),
+                  _buildLeading(track, size: isCompact ? 38 : 50),
                   if (isPlaying)
                     Positioned.fill(
                       child: Container(
@@ -103,8 +142,11 @@ class TrackListTile extends StatelessWidget {
                           color: Colors.black38,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Center(
-                          child: _MusicVisualizer(color: Colors.white, size: 20),
+                        child: Center(
+                          child: _MusicVisualizer(
+                            color: Colors.white,
+                            size: isCompact ? 16 : 20,
+                          ),
                         ),
                       ),
                     ),
@@ -130,7 +172,7 @@ class TrackListTile extends StatelessWidget {
                 ),
               ),
             ),
-            if (settings.showQualityBadges && track.isHiRes) ...[
+            if (uiSettings.showBadges && track.isHiRes) ...[
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
@@ -244,6 +286,17 @@ class TrackListTile extends StatelessWidget {
           }
         },
       ),
+              if (isCompact && !isLast)
+                Divider(
+                  height: 0.5,
+                  thickness: 0.5,
+                  indent: 12,
+                  endIndent: 12,
+                  color: (isDark ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.06),
+                ),
+            ],
+          ),
       ),
       ),
       ),
@@ -283,10 +336,10 @@ class TrackListTile extends StatelessWidget {
   }
 
   // ... (existing helper methods remain the same)
-  Widget _buildLeading(Track track) {
+  Widget _buildLeading(Track track, {double size = 50}) {
     return Container(
-      width: 50,
-      height: 50,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
         color: Colors.grey[800],
@@ -297,20 +350,36 @@ class TrackListTile extends StatelessWidget {
             ? CachedNetworkImage(
                 imageUrl: track.albumCover!,
                 fit: BoxFit.cover,
-                memCacheWidth: 200,
+                memCacheWidth: size <= 40 ? 120 : 200,
                 errorWidget: (_, __, ___) => const Icon(Icons.music_note),
               )
-            : const Icon(Icons.music_note, color: Colors.white54),
+            : Icon(
+                Icons.music_note,
+                color: Colors.white54,
+                size: size <= 40 ? 18 : 24,
+              ),
       ),
     );
   }
 
   Widget _buildDownloadButton(BuildContext context, Track track) {
-    final downloadManager = context.watch<DownloadManagerService>();
-    final isDownloaded = downloadManager.isDownloaded(track.id.toString());
-    final isDownloading = downloadManager.isDownloading(track.id.toString());
-    final settings = context.watch<SettingsService>();
-    final isDark = settings.isDarkMode;
+    final downloadManager = context.read<DownloadManagerService>();
+    final trackId = track.id.toString();
+    final dlState = context.select<
+        DownloadManagerService,
+        ({bool isDownloaded, bool isDownloading, double? progress})>(
+      (dm) {
+        final downloading = dm.isDownloading(trackId);
+        return (
+          isDownloaded: dm.isDownloaded(trackId),
+          isDownloading: downloading,
+          progress: downloading ? dm.getProgress(trackId) : null,
+        );
+      },
+    );
+    final isDownloaded = dlState.isDownloaded;
+    final isDownloading = dlState.isDownloading;
+    final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
 
     if (isDownloaded) {
       return IconButton(
@@ -323,7 +392,7 @@ class TrackListTile extends StatelessWidget {
         tooltip: 'Downloaded',
       );
     } else if (isDownloading) {
-      final progress = downloadManager.getProgress(track.id.toString());
+      final progress = dlState.progress;
       return Container(
         width: 22,
         height: 22,

@@ -441,7 +441,10 @@ class AddonService extends ChangeNotifier {
 
   /// Calls GET /resolve-isrc?isrc={isrc} on [addonId] (or active addon).
   /// Returns the addon trackId if found, or null if unsupported / not found.
-  Future<String?> resolveIsrc(String isrc, {String? addonId}) async {
+  /// Resolves an ISRC on [addonId] (or active addon) via `GET /resolve-isrc?isrc=...`.
+  /// Returns full [AddonTrack] metadata when the addon provides it, or an
+  /// [AddonTrack] with only [id] populated when the addon returns just `trackId`.
+  Future<AddonTrack?> resolveIsrcTrack(String isrc, {String? addonId}) async {
     final clean = isrc.trim();
     if (clean.isEmpty) return null;
     final id = addonId ?? _activeAddonId;
@@ -465,13 +468,39 @@ class AddonService extends ChangeNotifier {
       if (response.data != null) _emitNoticeFromData(manifest, response.data);
       if (response.statusCode == 200 && response.data != null) {
         final data = _toMap(response.data);
-        final trackId = (data['trackId'] ?? data['id'])?.toString().trim();
-        return (trackId != null && trackId.isNotEmpty) ? trackId : null;
+        final rawTrack = data['track'] is Map
+            ? Map<String, dynamic>.from(data['track'] as Map)
+            : (data['tracks'] is List && (data['tracks'] as List).isNotEmpty &&
+                    (data['tracks'] as List).first is Map)
+                ? Map<String, dynamic>.from((data['tracks'] as List).first as Map)
+                : data;
+        final trackId =
+            (rawTrack['id'] ?? rawTrack['trackId'])?.toString().trim();
+        if (trackId == null || trackId.isEmpty) return null;
+        if (rawTrack['title'] != null) {
+          return AddonTrack.fromJson(
+            {...rawTrack, 'id': trackId, 'isrc': rawTrack['isrc'] ?? clean},
+            addonId: manifest.id,
+          );
+        }
+        return AddonTrack(
+          id: trackId,
+          title: '',
+          artist: '',
+          isrc: clean,
+          addonId: manifest.id,
+        );
       }
     } catch (e) {
       print('[AddonService] resolve-isrc error for ${manifest.id}: $e');
     }
     return null;
+  }
+
+  /// Resolves an ISRC to a track ID on [addonId] (or active addon).
+  Future<String?> resolveIsrc(String isrc, {String? addonId}) async {
+    final track = await resolveIsrcTrack(isrc, addonId: addonId);
+    return track?.id;
   }
 
   /// Calls GET /resolve on [addonId] (or active addon) if it declares "resolve".
@@ -546,8 +575,10 @@ class AddonService extends ChangeNotifier {
     String? title,
     String? artist,
   }) async {
+    final isImported = addonId == 'imported' || trackId.startsWith('imp_');
+
     // 1. If explicit addon provided, try it first
-    if (addonId != null) {
+    if (addonId != null && !isImported) {
       final manifest = _getManifest(addonId);
       if (manifest != null && isAddonEnabled(manifest.id) && manifest.supportsStream) {
         final res = await _tryStreamResult(manifest, trackId);
@@ -557,10 +588,10 @@ class AddonService extends ChangeNotifier {
 
     // 2. Otherwise iterate top-to-bottom prioritizing based on reorderable list
     for (final manifest in _installedAddons) {
-      if (addonId != null && manifest.id == addonId) continue;
+      if (addonId != null && !isImported && manifest.id == addonId) continue;
       if (isAddonEnabled(manifest.id) && manifest.supportsStream) {
         var targetId = trackId;
-        if (addonId != null) {
+        if (addonId != null || isImported) {
           final resolved = await _resolveFallbackTrackId(
             manifest,
             isrc: isrc,
