@@ -17,8 +17,8 @@ Every addon must provide a `manifest.json` at its base URL.
   "author": "Developer Name",
   "icon": "https://example.com/logo.png",
   "contentType": "music",
-  "types": ["track", "album", "artist", "playlist"],
-  "resources": ["search", "stream", "catalog", "lyrics", "library"]
+  "types": ["track", "album", "artist", "playlist", "podcast"],
+  "resources": ["search", "stream", "catalog", "lyrics", "library", "resolve", "isrc", "notifications"]
 }
 ```
 
@@ -32,8 +32,8 @@ Every addon must provide a `manifest.json` at its base URL.
 | `description`| String | (Optional) Short description of the addon. |
 | `icon` | String | (Optional) URL to a square icon image. |
 | `contentType`| String | `music`, `audiobook`, or `podcast`. Defaults to `music`. |
-| `types` | Array | (Optional) Supported types: `track`, `album`, `artist`, `playlist`. |
-| `resources` | Array | (Optional) Capabilities: `search`, `stream`, `catalog`, `lyrics`, `library`. |
+| `types` | Array | (Optional) Supported types: `track`, `album`, `artist`, `playlist`, `podcast`. |
+| `resources` | Array | (Optional) Capabilities: `search`, `stream`, `catalog`, `lyrics`, `library`, `resolve`, `notifications`, `isrc` (or `resolve-isrc`). |
 
 > [!NOTE]
 > `types` and `resources` are optional. An addon only needs to implement what it provides. For example, a "stream-only" addon does not need to provide lyrics or catalog data; the application will automatically use other installed addons or built-in services (like the default lyrics provider) as fallbacks.
@@ -91,7 +91,15 @@ The response should contain arrays for the requested types.
       "image": "https://example.com/images/dreamers.jpg"
     }
   ],
-  "playlists": []
+  "playlists": [],
+  "podcasts": [
+    {
+      "id": "podcast_401",
+      "name": "Tech Talk Weekly",
+      "image": "https://example.com/images/podcast.jpg",
+      "isPodcast": true
+    }
+  ]
 }
 ```
 
@@ -104,11 +112,69 @@ The response should contain arrays for the requested types.
 - `artworkURL`: (Optional) URL to cover art. (Aliases: `image`, `cover`, `albumCover`).
 - `streamURL`: (Optional) Direct playable URL. If provided, the app skips the `/stream/:id` call.
 - `format`: (Optional) `mp3`, `flac`, `aac`, etc.
-- `infoText`: (Optional) A short string displayed as a small pill badge next to the item in search results (e.g., "FLAC", "Explicit"). *Note: This field is also supported on `albums`, `artists`, and `playlists` objects.*
+- `isrc`: (Optional) Track ISRC code.
+- `isPodcast`: (Optional, Boolean; alias: `is_podcast`) Set to `true` to mark a track/episode as a podcast so the player shows podcast skip forward/back controls instead of next/previous track buttons. Tracks returned inside `podcasts` playlists or from a `contentType: "podcast"` addon are also treated as podcasts automatically.
+- `infoText`: (Optional) A short string displayed as a small pill badge next to the item in search results (e.g., "FLAC", "Explicit"). *Note: This field is also supported on `albums`, `artists`, `playlists`, and `podcasts` objects.*
+
+> [!TIP]
+> Podcast playlists can be returned either in a separate `"podcasts"` array (shown in its own Podcasts section) or inside `"playlists"` with `"isPodcast": true`.
 
 ---
 
-## 3. Stream API
+## 3. Track Resolution API (`resolve-isrc` & `resolve`)
+
+Used by BeatBoss for autoplay, recommendations, and imported playlists when resolving tracks onto your addon.
+
+### Resolve by ISRC (`resolve-isrc` / `isrc`)
+
+When `resources` includes `"resolve-isrc"` (or `"isrc"`) and the user's **Primary resolving method** is set to **ISRC**, BeatBoss calls this endpoint first:
+
+**Endpoint**: `GET /resolve-isrc?isrc={ISRC}`
+
+**Response Format**:
+You can return a full track object (recommended, same fields as Search tracks), wrap it in `"track"` / `"tracks"`, or return just `{"id": "..."}` / `{"trackId": "..."}`:
+```json
+{
+  "id": "track_101",
+  "title": "Starlight Harmony",
+  "artist": "Echo Voyager",
+  "album": "Celestial Echoes",
+  "duration": 240,
+  "isrc": "USUG11904206",
+  "artworkURL": "https://example.com/images/star.jpg",
+  "streamURL": "https://example.com/streams/audio_file.mp3"
+}
+```
+
+### Resolve by Metadata (`resolve`)
+
+When `resources` includes `"resolve"`, BeatBoss can ask the addon to match a track directly by metadata:
+
+**Endpoint**: `GET /resolve`
+
+**Query Parameters**:
+- `title`: Track title.
+- `artist`: Artist name.
+- `isrc`: (Optional) ISRC when available and ISRC resolving is enabled.
+- `durationMs`: (Optional) Track duration in milliseconds.
+
+**Response Format**:
+```json
+{
+  "item": {
+    "id": "track_101",
+    "title": "Starlight Harmony",
+    "artist": "Echo Voyager",
+    "duration": 240,
+    "artworkURL": "https://example.com/images/star.jpg"
+  }
+}
+```
+Return `{"item": null}` if no match exists. If neither `/resolve-isrc` nor `/resolve` is implemented (or the user selects **Title + Artist**), BeatBoss falls back to `GET /search`.
+
+---
+
+## 4. Stream API
 
 If a track does not provide a `streamURL` in the search results, the app will call this endpoint to resolve a playable link.
 
@@ -126,7 +192,7 @@ If a track does not provide a `streamURL` in the search results, the app will ca
 
 ---
 
-## 4. Catalog API
+## 5. Catalog API
 
 Provides detailed metadata for specific entities, as well as general catalog browsing.
 
@@ -151,7 +217,7 @@ Provides detailed metadata for specific entities, as well as general catalog bro
 
 ---
 
-## 5. Lyrics API
+## 6. Lyrics API
 
 **Endpoint**: `GET /lyrics`
 
@@ -169,7 +235,7 @@ Can be a plain text string (LRC format recommended) or a JSON object:
 
 ---
 
-## 6. Library Sync API (BeatBoss Specific)
+## 7. Library Sync API (BeatBoss Specific)
 
 Enables cross-device synchronization of user libraries.
 
@@ -190,7 +256,37 @@ Enables cross-device synchronization of user libraries.
 
 ---
 
-## 7. Implementation Notes
+## 8. Notifications API (`notifications`)
+
+When `resources` includes `"notifications"`, your addon can attach a `"notice"` object to **any** JSON response (`manifest.json`, `/search`, `/stream/:id`, `/resolve`, `/resolve-isrc`, `/catalog`, etc.) to show a toast/notification in BeatBoss.
+
+```json
+{
+  "notice": {
+    "id": "mirror-notice-1",
+    "title": "Stream Notice",
+    "message": "Using fallback mirror for lossless streams.",
+    "level": "warning",
+    "duration": 6,
+    "progress": 0.5
+  }
+}
+```
+
+### Notice Fields
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `message` | String | Notification text (required, single-line, max 120 characters). |
+| `title` | String | (Optional) Short heading (single-line, max 40 characters). |
+| `level` | String | (Optional) `"info"` (default), `"success"`, `"warning"`, or `"error"`. |
+| `duration` | Number | (Optional) Display duration in seconds, clamped to `2..10`. Defaults to `6` for `warning`/`error` and `4` for `info`/`success`. |
+| `progress` | Number | (Optional) Progress value from `0.0` to `1.0`. |
+| `id` | String | (Optional) In `manifest.json`, BeatBoss tracks seen IDs so the same notice is only shown once. On other endpoints, identical messages are deduplicated for 60 seconds. |
+
+---
+
+## 9. Implementation Notes
 
 - **CORS**: Ensure your server supports Cross-Origin Resource Sharing if the addon is accessed from a web-based version of the app.
 - **Errors**: Return appropriate HTTP status codes (404 for not found, 500 for server errors).

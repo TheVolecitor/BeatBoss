@@ -1,83 +1,147 @@
-# BeatBoss
+<div align="center">
 
-BeatBoss is a high performance cross platform music player client designed for audiophiles. Built with Flutter, it delivers a native, responsive experience on both Windows and Android.
+<img src="assets/beatboss_readme.png" alt="BeatBoss" width="360" />
 
-> [!NOTE]
-> Note: BeatBoss supports [EclipseMusic](https://eclipsemusic.app/addons) addons too, or any addon based player that uses the standard manifest format like stremio. Do check out [EclipseMusic](https://eclipsemusic.app/addons), it is frequently updated, addons are cross compatible, the dev is talented guy @doctor98whoo and he has inspired me to keep working on the things I love to do.
+### A fast, cross-platform modular music player
+
+
+<p>
+  <a href="https://github.com/TheVolecitor/BeatBoss/releases"><img src="https://img.shields.io/github/v/release/TheVolecitor/BeatBoss?style=for-the-badge&color=1DB954&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/TheVolecitor/BeatBoss/stargazers"><img src="https://img.shields.io/github/stars/TheVolecitor/BeatBoss?style=for-the-badge&color=2b2d30&label=Stars" alt="GitHub Stars" /></a>
+  <a href="#license"><img src="https://img.shields.io/badge/License-CC%20BY--NC%204.0-2b2d30?style=for-the-badge" alt="License: CC BY-NC 4.0" /></a>
+</p>
+<p>
+  <img src="https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
+  <img src="https://img.shields.io/badge/Dart-0175C2?style=flat-square&logo=dart&logoColor=white" alt="Dart" />
+</p>
+<p>
+  <img src="https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+  <img src="https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=black" alt="Android" />
+  <img src="https://img.shields.io/badge/Linux-FCC624?style=flat-square&logo=linux&logoColor=black" alt="Linux" />
+  <img src="https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS" />
+  <img src="https://img.shields.io/badge/iOS-000000?style=flat-square&logo=apple&logoColor=white" alt="iOS" />
+</p>
+
+
+[Features](#features) · [Getting Started](#getting-started) · [Building](#building-from-source) · [Addons](ADDONS.md)
+
+</div>
+
+---
 
 ## Features
 
-- Cross Platform: Seamless experience on Windows, Linux and Android.
-- High Quality Playback: Support for various stream formats and high resolution audio.
-- Local Downloads: Download tracks for offline listening with high quality metadata.
-- Last.fm Integration: Full scrobbling support and secure API signing.
-- Modern UI: Dark and Light mode support with adaptive layouts.
-- Smart Queue: Drag and drop reordering and history tracking.
-- Addon System: Extensible architecture for search, lyrics, and cloud synchronization.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Audio Engine & Playback</h3>
+      <ul>
+        <li>Powered by <a href="https://github.com/ales-drnz/mpv_audio_kit"><code>mpv_audio_kit</code></a> (libmpv + FFmpeg DSP)</li>
+        <li>Bit-perfect output mode and audio driver selection</li>
+        <li>10-band equalizer with presets and custom bands</li>
+        <li>Crossfade, gapless prefetch, and local stream caching</li>
+        <li>Offline downloads with embedded metadata</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Discovery & Recommendations</h3>
+      <ul>
+        <li>Multiple recommendation sources: Last.fm, ListenBrainz, ReccoBeats, YouTube Music, Deezer, and Apple Music</li>
+        <li>Song radio, artist radio, and smart autoplay</li>
+        <li>ISRC-first or Title + Artist track resolving</li>
+        <li>Podcast playback with custom skip intervals</li>
+        <li>Word-synced and line-synced lyrics</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Android & Desktop Extras</h3>
+      <ul>
+        <li>Android Auto media source (Queue, Favourites, Playlists, Downloads)</li>
+        <li>4 Android home screen widgets (4x1, 2x2, 4x2, 4x3)</li>
+        <li>Windows SMTC, macOS Now Playing, Linux MPRIS, and Discord RPC</li>
+        <li>Dynamic album art colors, animated covers, and custom seekbar styles</li>
+        <li>Compact track lists, custom fonts, and adaptive desktop/mobile layouts</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Library & Addons</h3>
+      <ul>
+        <li>Import playlists from Spotify, Apple Music, Tidal, YouTube, or CSV</li>
+        <li>On-demand track resolving on playback</li>
+        <li>Drag-and-drop queue reordering and listening history</li>
+        <li>Extensible addon system for search, streams, lyrics, and cloud sync</li>
+        <li>Full guide in <a href="ADDONS.md">ADDONS.md</a></li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+BeatBoss supports any manifest-based addon from [Eclipse](https://eclipsemusic.app/), BitChord, etc.
+
+---
 
 ## Getting Started
 
 ### Prerequisites
 
-- Flutter SDK (Latest Stable)
-- Git
-- Windows: Visual Studio 2022 with C++ Desktop Development workload.
-- Android: Android Studio with SDK Command line Tools.
+- **Flutter SDK** (3.38+ stable) and **Git**
+- **Windows:** Visual Studio 2022 with the Desktop development with C++ workload
+- **Android:** Android Studio with Android SDK Command-line Tools
+- **Linux:** `libmpv-dev` and standard GTK/Clang build dependencies
+- **macOS / iOS:** Xcode and CocoaPods
 
-### Installation
+### Run Locally
 
-1. Copy the repository:
-   ```bash
-   git clone https://github.com/TheVolecitor/BeatBoss.git
-   cd BeatBoss
-   ```
-
-2. Install dependencies:
-   ```bash
-   flutter pub get
-   ```
-
-3. Run the application:
-
-   Windows:
-   ```bash
-   flutter run -d windows
-   ```
-
-   Android:
-   ```bash
-   flutter run -d android
-   ```
-
-## Building for Production
-
-### Windows (.exe)
 ```bash
-flutter build windows
+git clone https://github.com/TheVolecitor/BeatBoss.git
+cd BeatBoss
+flutter pub get
 ```
-The output can be found in build/windows/runner/Release/.
 
-### Android (.apk)
+Pick your target platform:
+
 ```bash
-flutter build apk --release
+flutter run -d windows
+flutter run -d android
+flutter run -d linux
 ```
-The output app-release.apk will be in build/app/outputs/flutter-apk/.
+
+---
+
+## Building from Source
+
+| Platform | Command | Output Location |
+| :--- | :--- | :--- |
+| **Windows (.exe)** | `flutter build windows --release` | `build/windows/x64/runner/Release/` |
+| **Android (.apk)** | `flutter build apk --release` | `build/app/outputs/flutter-apk/` |
+| **Linux (AppImage)** | `./build_appimage.sh` | `BeatBoss-x86_64.AppImage` (bundles `libmpv`) |
+| **macOS** | `flutter build macos --release` | `build/macos/Build/Products/Release/` |
+| **iOS (Unsigned IPA)** | See [ios-build.yml](.github/workflows/ios-build.yml) | GitHub Actions artifact |
+
+---
 
 ## Addon Development
 
-The application supports a flexible addon system for extending its functionality. You can develop your own addons to provide new search sources, lyrics providers, or custom library synchronization servers.
+BeatBoss uses a lightweight HTTP addon system so you can plug in your own search backends, stream resolvers, lyrics providers, or library sync servers without touching the app code.
 
-For detailed information on how to build and integrate your own addons, please refer to the [Addon Development Guide](ADDONS.md).
+Read [ADDONS.md](ADDONS.md) for the full manifest and endpoint reference.
 
-## Configuration
+---
 
-### API Keys and Security
-This project is open source and does not include private API keys.
-- Spotify and YouTube: Metadata is fetched via public web scraping. No API keys are required.
-- Last.fm: Requires a valid API Key and Shared Secret. These can be configured in the Settings UI.
+## Configuration & Privacy
+
+- BeatBoss is open source and ships with no private API keys baked in.
+- Public metadata and recommendations (YouTube Music, ReccoBeats, Deezer, MusicBrainz) work out of the box with no account needed.
+- Scrobbling accounts (Last.fm, ListenBrainz) are optional and can be connected in Settings.
+
+---
 
 ## License
-MIT License. See LICENSE file for details.
+
+Licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). You are free to use, edit, and share the code for non-commercial purposes as long as proper credit is given.
 
 ## Disclaimer
-BeatBoss is solely a client side audio player that streams or locally plays audio from the user's own library. All rights belong to their respective owners.
+
+BeatBoss is a client-side audio player that plays local files or streams audio from user-configured addons. All media and trademarks belong to their respective owners.
