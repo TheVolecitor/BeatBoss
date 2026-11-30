@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
@@ -6,16 +10,30 @@ import '../../core/theme/app_theme.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/models/models.dart';
+import '../../core/models/addon_models.dart';
 import '../../core/services/local_library_service.dart';
 import '../../core/services/addon_service.dart';
+import '../../core/services/youtube_music_addon_handler.dart';
+import '../../core/services/ytmusic_innertube.dart';
 import '../lyrics/lyrics_screen.dart';
 import '../queue/queue_screen.dart';
-import '../search/search_screen.dart';
-import '../shared/addon_detail_screen.dart';
+import '../queue/queue_widgets.dart';
+import '../shared/artist_navigation.dart';
+import '../shared/marquee_text.dart';
+import 'animated_artwork.dart';
+import 'artwork_theme.dart';
+import 'audio_stats_dialog.dart';
+import 'desktop_fullscreen_player.dart';
+import 'player_seekbar.dart';
+import 'now_playing_actions.dart';
 
 /// Player Bar - bottom player controls matching original exactly
 class PlayerBar extends StatefulWidget {
-  const PlayerBar({super.key});
+  /// Set when the bar is the bottom-most widget on screen (no bottom nav
+  /// below it), so it stays clear of the system navigation bar.
+  final bool avoidBottomInset;
+
+  const PlayerBar({super.key, this.avoidBottomInset = false});
 
   @override
   State<PlayerBar> createState() => _PlayerBarState();
@@ -33,27 +51,74 @@ class _PlayerBarState extends State<PlayerBar> {
   }
 
   void _removeLyricsOverlay() {
+    if (_lyricsOverlay == null) return;
     _lyricsOverlay?.remove();
     _lyricsOverlay = null;
+    if (mounted) setState(() {});
   }
 
   void _showLyricsOverlay(BuildContext context, bool isDark) {
     final overlay = Overlay.of(context);
 
     _lyricsOverlay = OverlayEntry(
-      builder: (context) => Positioned(
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 72, // Sit exactly flush with the 72px desktop player bar
-        child: Material(
-          color: (isDark ? Colors.black : Colors.white).withOpacity(0.9),
-          child: LyricsList(isDark: isDark), // Reusing the refactored widget
-        ),
-      ),
+      builder: (context) {
+        final screenWidth = MediaQuery.of(context).size.width;
+        final sidebarWidth = (screenWidth * 0.34).clamp(340.0, 440.0);
+
+        return Positioned(
+          top: 0,
+          right: 0,
+          bottom: 72, // Sit flush above the 72px desktop player bar
+          width: sidebarWidth,
+          child: TweenAnimationBuilder<Offset>(
+            tween: Tween(begin: const Offset(1.0, 0.0), end: Offset.zero),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            builder: (context, offset, child) => FractionalTranslation(
+              translation: offset,
+              child: child,
+            ),
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  _removeLyricsOverlay();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Material(
+                elevation: 16,
+                color: (isDark ? AppTheme.darkCard : AppTheme.lightCard)
+                    .withValues(alpha: 0.97),
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(
+                        color: (isDark ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.08),
+                      ),
+                    ),
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: LyricsList(
+                      isDark: isDark,
+                      showHeader: false,
+                      onClose: _removeLyricsOverlay,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
 
     overlay.insert(_lyricsOverlay!);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -64,10 +129,10 @@ class _PlayerBarState extends State<PlayerBar> {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
-    final settings = context.watch<SettingsService>();
-    final isDark = settings.isDarkMode;
-    final track = player.currentTrack;
+    final player = context.read<AudioPlayerService>();
+    final track =
+        context.select<AudioPlayerService, Track?>((p) => p.currentTrack);
+    final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 768;
 
@@ -75,8 +140,12 @@ class _PlayerBarState extends State<PlayerBar> {
       return const SizedBox.shrink();
     }
 
+    final bottomInset =
+        widget.avoidBottomInset ? MediaQuery.of(context).viewPadding.bottom : 0.0;
+
     return Container(
-      height: isMobile ? 60 : 72, // Increased slightly to 72 to fix overflow
+      height: (isMobile ? 60 : 72) + bottomInset, // 72 on desktop to fix overflow
+      padding: EdgeInsets.only(bottom: bottomInset),
       decoration: BoxDecoration(
         color:
             (isDark ? AppTheme.darkCard : AppTheme.lightCard).withOpacity(0.95),
@@ -94,7 +163,9 @@ class _PlayerBarState extends State<PlayerBar> {
               track: track,
               player: player,
               isDark: isDark,
+              isLyricsOpen: _lyricsOverlay != null,
               onLyricsTap: () => _toggleLyrics(context, isDark),
+              onCloseLyrics: _removeLyricsOverlay,
             ),
     );
   }
@@ -104,13 +175,17 @@ class _DesktopPlayerBar extends StatelessWidget {
   final Track track;
   final AudioPlayerService player;
   final bool isDark;
+  final bool isLyricsOpen;
   final VoidCallback onLyricsTap;
+  final VoidCallback onCloseLyrics;
 
   const _DesktopPlayerBar({
     required this.track,
     required this.player,
     required this.isDark,
+    required this.isLyricsOpen,
     required this.onLyricsTap,
+    required this.onCloseLyrics,
   });
 
   String _formatDuration(Duration d) {
@@ -121,6 +196,32 @@ class _DesktopPlayerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    context.select<
+        AudioPlayerService,
+        ({
+          bool isPlaying,
+          bool isBuffering,
+          bool shuffleEnabled,
+          LoopMode loopMode,
+          bool isPodcastPlaying,
+          String? qualityLabel,
+          String? qualityDetail,
+          StreamQualityTier? qualityTier,
+          String? providerAddonName,
+        })>(
+      (p) => (
+        isPlaying: p.isPlaying,
+        isBuffering: p.isBuffering,
+        shuffleEnabled: p.shuffleEnabled,
+        loopMode: p.loopMode,
+        isPodcastPlaying: p.isPodcastPlaying,
+        qualityLabel: p.qualityLabel,
+        qualityDetail: p.qualityDetail,
+        qualityTier: p.qualityTier,
+        providerAddonName: p.providerAddonName,
+      ),
+    );
     final textColor = isDark ? Colors.white : Colors.black;
     final secondaryColor = isDark ? Colors.white30 : Colors.black38;
 
@@ -134,71 +235,108 @@ class _DesktopPlayerBar extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _TrackArt(
-                    imageUrl: track.displayImage,
-                    isDownloaded: false,
-                    size: 46),
+                GestureDetector(
+                  onTap: () {
+                    onCloseLyrics();
+                    Navigator.of(context, rootNavigator: true).push(
+                      PageRouteBuilder(
+                        pageBuilder: (context, animation, secondaryAnimation) => const DesktopFullscreenPlayer(),
+                        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                          const begin = Offset(0.0, 1.0);
+                          const end = Offset.zero;
+                          const curve = Curves.easeInOutCubic;
+                          var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
+                          return SlideTransition(
+                            position: animation.drive(tween),
+                            child: child,
+                          );
+                        },
+                        transitionDuration: const Duration(milliseconds: 400),
+                      ),
+                    );
+                  },
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: Hero(
+                      tag: 'player_bar_art_${track.id}',
+                      child: _TrackArt(
+                          imageUrl: track.displayImage,
+                          isDownloaded: false,
+                          size: 46),
+                    ),
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        track.title,
-                        style: TextStyle(
-                            color: textColor, fontWeight: FontWeight.bold),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () {
+                        Navigator.of(context, rootNavigator: true).push(
+                          PageRouteBuilder(
+                            pageBuilder: (context, animation, secondaryAnimation) => const DesktopFullscreenPlayer(),
+                            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                              const begin = Offset(0.0, 1.0);
+                              const end = Offset.zero;
+                              const curve = Curves.easeInOutCubic;
+                              var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
+                              return SlideTransition(
+                                position: animation.drive(tween),
+                                child: child,
+                              );
+                            },
+                            transitionDuration: const Duration(milliseconds: 400),
+                          ),
+                        );
+                      },
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Hero(
+                            tag: 'player_bar_title_${track.id}',
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: MarqueeText(
+                                track.title,
+                                style: TextStyle(
+                                    color: textColor, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ),
+                          Hero(
+                            tag: 'player_bar_artist_${track.id}',
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: MarqueeText(
+                                track.artist,
+                                style: TextStyle(
+                                  color: secondaryColor,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (track.isHiRes)
+                            Container(
+                              margin: const EdgeInsets.only(top: 4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryGreen,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                track.audioQuality!.displayText,
+                                style: const TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                        ],
                       ),
-                      GestureDetector(
-                        onTap: track.artistId != null
-                            ? () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) => AddonDetailScreen(
-                                      id: track.artistId!,
-                                      type: AddonDetailType.artist,
-                                      addonId: track.addonId ?? '',
-                                      initialTitle: track.artist,
-                                    ),
-                                  ),
-                                );
-                              }
-                            : null,
-                        child: Text(
-                          track.artist,
-                          style: TextStyle(
-                            color: secondaryColor,
-                            fontSize: 12,
-                            decoration: track.artistId != null
-                                ? TextDecoration.underline
-                                : null,
-                            decorationColor: secondaryColor.withOpacity(0.3),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      if (track.isHiRes)
-                        Container(
-                          margin: const EdgeInsets.only(top: 4),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryGreen,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            track.audioQuality!.displayText,
-                            style: const TextStyle(
-                                color: Colors.black,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
                 Consumer<LocalLibraryService>(
@@ -246,10 +384,20 @@ class _DesktopPlayerBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 15),
                       IconButton(
-                        icon: const Icon(Icons.skip_previous),
+                        icon: Icon(
+                          player.isPodcastPlaying
+                              ? _podcastBackIcon(settings.podcastBackwardSeconds)
+                              : Icons.skip_previous,
+                        ),
+                        tooltip: player.isPodcastPlaying
+                            ? 'Back ${settings.podcastBackwardSeconds}s'
+                            : 'Previous',
                         iconSize: 28,
                         color: textColor,
-                        onPressed: player.previousTrack,
+                        onPressed: player.isPodcastPlaying
+                            ? () => player.skipBackward(
+                                Duration(seconds: settings.podcastBackwardSeconds))
+                            : player.previousTrack,
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
                       ),
@@ -261,22 +409,43 @@ class _DesktopPlayerBar extends StatelessWidget {
                           margin: const EdgeInsets.symmetric(horizontal: 5),
                           width: 34,
                           height: 34,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                               color: AppTheme.primaryGreen,
                               shape: BoxShape.circle),
-                          child: Icon(
-                            player.isPlaying ? Icons.pause : Icons.play_arrow,
-                            color: Colors.black,
-                            size: 20,
-                          ),
+                          child: player.isBuffering
+                              ? const Center(
+                                  child: SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.5,
+                                      color: Colors.black,
+                                    ),
+                                  ),
+                                )
+                              : Icon(
+                                  player.isPlaying ? Icons.pause : Icons.play_arrow,
+                                  color: Colors.black,
+                                  size: 20,
+                                ),
                         ),
                       ),
                       const SizedBox(width: 15),
                       IconButton(
-                        icon: const Icon(Icons.skip_next),
+                        icon: Icon(
+                          player.isPodcastPlaying
+                              ? _podcastForwardIcon(settings.podcastForwardSeconds)
+                              : Icons.skip_next,
+                        ),
+                        tooltip: player.isPodcastPlaying
+                            ? 'Forward ${settings.podcastForwardSeconds}s'
+                            : 'Next',
                         iconSize: 28,
                         color: textColor,
-                        onPressed: player.nextTrack,
+                        onPressed: player.isPodcastPlaying
+                            ? () => player.skipForward(
+                                Duration(seconds: settings.podcastForwardSeconds))
+                            : player.nextTrack,
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
                       ),
@@ -298,64 +467,66 @@ class _DesktopPlayerBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Seek slider
+                // Seek slider (isolated in Consumer so position ticks don't rebuild buttons/info)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
-                    children: [
-                      Text(
-                        _formatDuration(player.position),
-                        style: TextStyle(color: secondaryColor, fontSize: 11),
-                      ),
-                      Expanded(
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 6.0),
-                                  child: LinearProgressIndicator(
-                                    value: player.bufferedSliderValue / 1000,
-                                    backgroundColor: isDark
-                                        ? Colors.white10
-                                        : Colors.black12,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      (isDark ? Colors.white : Colors.black)
-                                          .withOpacity(0.3),
+                  child: Consumer<AudioPlayerService>(
+                    builder: (context, player, _) => Row(
+                      children: [
+                        Text(
+                          _formatDuration(player.position),
+                          style: TextStyle(color: secondaryColor, fontSize: 11),
+                        ),
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14.0),
+                                    child: LinearProgressIndicator(
+                                      value: player.bufferedSliderValue / 1000,
+                                      backgroundColor:
+                                          (isDark ? Colors.white : Colors.black)
+                                              .withOpacity(0.1),
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        (isDark ? Colors.white : Colors.black)
+                                            .withOpacity(0.3),
+                                      ),
+                                      minHeight: 4,
                                     ),
-                                    minHeight: 4,
                                   ),
                                 ),
                               ),
-                            ),
-                            SliderTheme(
-                              data: SliderTheme.of(context).copyWith(
-                                activeTrackColor: AppTheme.primaryGreen,
-                                inactiveTrackColor: Colors.transparent,
-                                trackHeight: 2,
-                                thumbShape: const RoundSliderThumbShape(
-                                    enabledThumbRadius: 6),
-                                overlayShape: const RoundSliderOverlayShape(
-                                    overlayRadius: 14),
+                              SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  activeTrackColor: AppTheme.primaryGreen,
+                                  inactiveTrackColor: Colors.transparent,
+                                  trackHeight: 2,
+                                  thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 6),
+                                  overlayShape: const RoundSliderOverlayShape(
+                                      overlayRadius: 14),
+                                ),
+                                child: Slider(
+                                  value: player.sliderValue.toDouble(),
+                                  min: 0,
+                                  max: 1000,
+                                  onChanged: (value) =>
+                                      player.seekToSlider(value.toInt()),
+                                ),
                               ),
-                              child: Slider(
-                                value: player.sliderValue.toDouble(),
-                                min: 0,
-                                max: 1000,
-                                onChanged: (value) =>
-                                    player.seekToSlider(value.toInt()),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      Text(
-                        _formatDuration(player.duration),
-                        style: TextStyle(color: secondaryColor, fontSize: 11),
-                      ),
-                    ],
+                        Text(
+                          _formatDuration(player.duration),
+                          style: TextStyle(color: secondaryColor, fontSize: 11),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -364,16 +535,26 @@ class _DesktopPlayerBar extends StatelessWidget {
 
           // Right: Controls (Fixed Width to match Left)
           SizedBox(
-            width: 260,
+            width: 280,
             child: Padding(
               padding:
                   const EdgeInsets.only(right: 20.0), // Shift closer inwards
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  if (player.qualityLabel != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _QualityBadge(
+                        label: player.qualityLabel!,
+                        detail: player.qualityDetail,
+                        tier: player.qualityTier ?? StreamQualityTier.standard,
+                        isDark: isDark,
+                      ),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.lyrics_outlined),
-                    color: secondaryColor,
+                    color: isLyricsOpen ? AppTheme.primaryGreen : secondaryColor,
                     onPressed: onLyricsTap,
                     iconSize: 20,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -383,13 +564,20 @@ class _DesktopPlayerBar extends StatelessWidget {
                   IconButton(
                     icon: const Icon(Icons.queue_music),
                     color: secondaryColor,
-                    onPressed: () => _showQueue(context),
+                    onPressed: () {
+                      onCloseLyrics();
+                      _showQueue(context);
+                    },
                     iconSize: 20,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     constraints: const BoxConstraints(),
                     visualDensity: VisualDensity.compact,
                   ),
-                  _VolumeButton(player: player, secondaryColor: secondaryColor),
+                  _VolumeButton(
+                    player: player,
+                    secondaryColor: secondaryColor,
+                    onBeforeOpen: onCloseLyrics,
+                  ),
                 ],
               ),
             ),
@@ -412,8 +600,13 @@ class _DesktopPlayerBar extends StatelessWidget {
 class _VolumeButton extends StatefulWidget {
   final AudioPlayerService player;
   final Color secondaryColor;
+  final VoidCallback? onBeforeOpen;
 
-  const _VolumeButton({required this.player, required this.secondaryColor});
+  const _VolumeButton({
+    required this.player,
+    required this.secondaryColor,
+    this.onBeforeOpen,
+  });
 
   @override
   State<_VolumeButton> createState() => _VolumeButtonState();
@@ -427,6 +620,7 @@ class _VolumeButtonState extends State<_VolumeButton> {
     if (_overlayEntry != null) {
       _removeOverlay();
     } else {
+      widget.onBeforeOpen?.call();
       _showOverlay();
     }
   }
@@ -522,20 +716,24 @@ class _MobilePlayerBar extends StatelessWidget {
   });
 
   @override
-  @override
   Widget build(BuildContext context) {
+    context.select<AudioPlayerService, ({bool isPlaying, bool isBuffering})>(
+      (p) => (isPlaying: p.isPlaying, isBuffering: p.isBuffering),
+    );
     final textColor = isDark ? Colors.white : Colors.black;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         // Progress bar at top of mini player
-        LinearProgressIndicator(
-          value: player.sliderValue / 1000,
-          backgroundColor: Colors.transparent,
-          valueColor:
-              const AlwaysStoppedAnimation<Color>(AppTheme.primaryGreen),
-          minHeight: 2,
+        Selector<AudioPlayerService, double>(
+          selector: (_, p) => p.sliderValue / 1000,
+          builder: (_, progress, __) => LinearProgressIndicator(
+            value: progress,
+            backgroundColor: Colors.transparent,
+            valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryGreen),
+            minHeight: 2,
+          ),
         ),
         GestureDetector(
           onTap: () => _showExpandedPlayer(context),
@@ -563,18 +761,15 @@ class _MobilePlayerBar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(track.title,
+                      MarqueeText(track.title,
                           style: TextStyle(
                               color: textColor,
                               fontWeight: FontWeight.bold,
-                              fontSize: 13),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                      Text(track.artist,
+                              fontSize: 13)),
+                      MarqueeText(track.artist,
                           style: TextStyle(
                               color: isDark ? Colors.white54 : Colors.black45,
-                              fontSize: 11),
-                          maxLines: 1),
+                              fontSize: 11)),
                     ],
                   ),
                 ),
@@ -604,17 +799,41 @@ class _MobilePlayerBar extends StatelessWidget {
                         margin: const EdgeInsets.symmetric(horizontal: 8),
                         width: 36,
                         height: 36,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                             color: AppTheme.primaryGreen,
                             shape: BoxShape.circle),
-                        child: Icon(
-                            player.isPlaying ? Icons.pause : Icons.play_arrow,
-                            color: Colors.black,
-                            size: 22))),
+                        child: player.isBuffering
+                            ? const Center(
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: Colors.black,
+                                  ),
+                                ),
+                              )
+                            : Icon(
+                                player.isPlaying ? Icons.pause : Icons.play_arrow,
+                                color: Colors.black,
+                                size: 22))),
                 IconButton(
-                  icon: const Icon(Icons.skip_next),
+                  icon: Icon(
+                    player.isPodcastPlaying
+                        ? _podcastForwardIcon(
+                            context.read<SettingsService>().podcastForwardSeconds)
+                        : Icons.skip_next,
+                  ),
+                  tooltip: player.isPodcastPlaying
+                      ? 'Forward ${context.read<SettingsService>().podcastForwardSeconds}s'
+                      : 'Next',
                   color: textColor,
-                  onPressed: player.nextTrack,
+                  onPressed: player.isPodcastPlaying
+                      ? () => player.skipForward(Duration(
+                          seconds: context
+                              .read<SettingsService>()
+                              .podcastForwardSeconds))
+                      : player.nextTrack,
                 ),
               ],
             ),
@@ -630,22 +849,13 @@ class _MobilePlayerBar extends StatelessWidget {
       isScrollControlled: true,
       useRootNavigator: true, // Ensure it covers app bar
       backgroundColor: Colors.transparent,
-      builder: (context) =>
-          _ExpandedMobilePlayer(player: player, track: track, isDark: isDark),
+      builder: (context) => const _ExpandedMobilePlayer(),
     );
   }
 }
 
 class _ExpandedMobilePlayer extends StatelessWidget {
-  final AudioPlayerService player;
-  final Track track;
-  final bool isDark;
-
-  const _ExpandedMobilePlayer({
-    required this.player,
-    required this.track,
-    required this.isDark,
-  });
+  const _ExpandedMobilePlayer();
 
   String _formatDuration(Duration d) {
     final minutes = d.inMinutes;
@@ -653,8 +863,33 @@ class _ExpandedMobilePlayer extends StatelessWidget {
     return '$minutes:${seconds.toString().padLeft(2, '0')}';
   }
 
+  void _openArtist(BuildContext context, Track track) {
+    final artistId = track.artistId;
+    final addonId = track.addonId;
+    if (artistId != null && addonId != null) {
+      openArtistPage(context,
+          id: artistId, addonId: addonId, name: track.artist);
+    } else {
+      openArtistByName(context, track.artist);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final player = context.watch<AudioPlayerService>();
+    final settings = context.watch<SettingsService>();
+    final isDark = settings.isDarkMode;
+    final track = player.currentTrack;
+
+    if (track == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      });
+      return const SizedBox.shrink();
+    }
+
     final textColor = isDark ? Colors.white : Colors.black;
     final secondaryColor = isDark ? Colors.white54 : Colors.black54;
 
@@ -664,99 +899,285 @@ class _ExpandedMobilePlayer extends StatelessWidget {
       maxChildSize: 1.0,
       snap: true,
       builder: (context, scrollController) {
-        final screenHeight = MediaQuery.of(context).size.height;
         final screenWidth = MediaQuery.of(context).size.width;
-        final isSmallScreen = screenHeight < 700;
+        final screenHeight = MediaQuery.of(context).size.height;
+        final viewPadding = MediaQuery.of(context).viewPadding;
+        final availableHeight =
+            screenHeight - viewPadding.top - viewPadding.bottom;
+        final isSmallScreen = availableHeight < 680;
 
-        // Dynamic sizes
-        final artSize = isSmallScreen ? screenHeight * 0.3 : 300.0;
-        final titleFontSize = isSmallScreen ? 20.0 : 26.0;
-        final artistFontSize = isSmallScreen ? 14.0 : 18.0;
-        final sectionSpacing = isSmallScreen ? 15.0 : 30.0;
+        // Keep cover art as big as possible while guaranteeing all controls
+        // (including the bottom Favourite row) stay inside the viewport bounds.
+        final maxArtFromWidth = (screenWidth - 28).clamp(200.0, 420.0);
+        final maxArtFromHeight = (availableHeight - 325.0).clamp(200.0, 420.0);
+        final artSize = math.min(maxArtFromWidth, maxArtFromHeight);
+        final titleFontSize = isSmallScreen ? 20.0 : 24.0;
+        final artistFontSize = isSmallScreen ? 14.0 : 17.0;
+        final sectionSpacing = isSmallScreen ? 8.0 : 14.0;
 
-        return Consumer<AudioPlayerService>(builder: (context, player, _) {
-          return Container(
-            decoration: BoxDecoration(
-              color:
-                  isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+        return AnimatedArtworkScope(
+          track: track,
+          enabled: settings.animatedCoverArt,
+          isPlaying: player.isPlaying,
+          builder: (context, animController) => ArtworkTheme(
+            imageUrl: track.displayImage,
+            enabled: settings.useDynamicPlayerColors,
+            builder: (context, scheme) => ClipRRect(
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: SingleChildScrollView(
+              child: Stack(
+                children: [
+                  if (settings.playerShowBgArt &&
+                      (track.displayImage.isNotEmpty || animController != null))
+                    Positioned.fill(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (track.displayImage.isNotEmpty)
+                            CachedNetworkImage(
+                              imageUrl: track.displayImage,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 400,
+                            ),
+                          if (animController != null)
+                            AnimatedArtworkSurface(
+                              controller: animController,
+                              fit: BoxFit.cover,
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (settings.playerShowBgArt &&
+                      (track.displayImage.isNotEmpty || animController != null))
+                    Positioned.fill(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(
+                          sigmaX: settings.playerBgBlur,
+                          sigmaY: settings.playerBgBlur,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ArtworkGradient(
+                    scheme: scheme,
+                    base: isDark
+                        ? AppTheme.darkBackground
+                        : AppTheme.lightBackground,
+                    opacity: settings.playerShowBgArt
+                        ? settings.playerGradientOpacity
+                        : 1.0,
+                    child: SingleChildScrollView(
               controller: scrollController,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   minHeight: screenHeight,
                 ),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  padding: EdgeInsets.fromLTRB(
+                      20,
+                      10 + viewPadding.top,
+                      20,
+                      12 + viewPadding.bottom),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      // Drag handle
-                      Center(
-                        child: Container(
-                          width: 40,
-                          height: 4,
-                          margin: const EdgeInsets.only(bottom: 20),
-                          decoration: BoxDecoration(
-                            color: isDark ? Colors.white24 : Colors.black12,
-                            borderRadius: BorderRadius.circular(2),
+                      // Top row: drag handle + 3-dot menu
+                      Row(
+                        children: [
+                          const SizedBox(width: 48),
+                          Expanded(
+                            child: Center(
+                              child: Container(
+                                width: 40,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: isDark ? Colors.white24 : Colors.black12,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                          PopupMenuButton<String>(
+                            icon: Icon(
+                              Icons.more_vert_rounded,
+                              color: secondaryColor,
+                            ),
+                            onSelected: (value) {
+                              if (value == 'artist') {
+                                _openArtist(context, track);
+                              } else if (value == 'radio') {
+                                toggleRadio(context, player, track);
+                              } else if (value == 'cast') {
+                                openCastOutputSwitcher(context);
+                              } else if (value.startsWith('seekbar:')) {
+                                settings.setSeekbarStyle(
+                                    value.substring('seekbar:'.length));
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                value: 'artist',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.person_outline, size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Go to Artist'),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'radio',
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.radio,
+                                      size: 18,
+                                      color: player.radioSeed != null
+                                          ? scheme.primary
+                                          : null,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(player.radioSeed != null
+                                        ? 'Stop Radio'
+                                        : 'Start Radio'),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'cast',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.cast_rounded, size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Cast / Output'),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuDivider(),
+                              const PopupMenuItem(
+                                enabled: false,
+                                child: Text('Seekbar Style',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold)),
+                              ),
+                              for (final style in PlayerSeekBar.styles)
+                                PopupMenuItem(
+                                  value: 'seekbar:${style.id}',
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        settings.seekbarStyle == style.id
+                                            ? Icons.check_rounded
+                                            : Icons.circle_outlined,
+                                        size: 16,
+                                        color: settings.seekbarStyle == style.id
+                                            ? scheme.primary
+                                            : null,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(style.label),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
 
-                      // Art
+                      // Bigger Cover Art
                       SizedBox(
                           height: artSize,
                           child: Center(
-                              child: _TrackArt(
-                                  imageUrl: track.displayImage,
-                                  size: artSize - 20,
-                                  isDownloaded: false))),
+                              child: SizedBox(
+                                width: artSize,
+                                height: artSize,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    _YtmFullResArt(
+                                      key: ValueKey(track.id),
+                                      track: track,
+                                      size: artSize,
+                                      borderRadius: settings.playerArtRadius,
+                                    ),
+                                    AnimatedArtworkSurface(
+                                      controller: animController,
+                                      fit: BoxFit.cover,
+                                      borderRadius: BorderRadius.circular(
+                                          settings.playerArtRadius),
+                                    ),
+                                  ],
+                                ),
+                              ))),
                       SizedBox(height: sectionSpacing),
 
-                      // Info
+                      // Info + Addon/Quality Markers
                       Column(
                         children: [
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
+                          SizedBox(
+                            width: double.infinity,
+                            child: MarqueeText(
                               track.title,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                   color: textColor,
                                   fontSize: titleFontSize,
                                   fontWeight: FontWeight.bold),
-                              maxLines: 2,
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 6),
                           GestureDetector(
-                            onTap: track.artistId != null
-                                ? () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => AddonDetailScreen(
-                                          id: track.artistId!,
-                                          type: AddonDetailType.artist,
-                                          addonId: track.addonId ?? '',
-                                          initialTitle: track.artist,
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                : null,
-                            child: Text(track.artist,
+                            onTap: () => _openArtist(context, track),
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: MarqueeText(
+                                track.artist,
+                                textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: secondaryColor,
                                   fontSize: artistFontSize,
                                 ),
-                                textAlign: TextAlign.center,
-                                maxLines: 1),
+                              ),
+                            ),
                           ),
+                          if (settings.showQualityBadges &&
+                              (player.providerAddonName != null ||
+                                  player.qualityLabel != null)) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                if (player.providerAddonName != null)
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.extension_outlined,
+                                          size: 13, color: secondaryColor),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        player.providerAddonName!,
+                                        style: TextStyle(
+                                          color: secondaryColor,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                if (player.qualityLabel != null)
+                                  _QualityBadge(
+                                    label: player.qualityLabel!,
+                                    detail: player.qualityDetail,
+                                    tier: player.qualityTier ??
+                                        StreamQualityTier.standard,
+                                    isDark: isDark,
+                                  ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                       SizedBox(height: sectionSpacing),
@@ -764,44 +1185,20 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                       // Progress
                       Column(
                         children: [
-                          Stack(
-                            children: [
-                              // Buffered Indicator
-                              Positioned.fill(
-                                child: Align(
-                                  alignment: Alignment.center,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal:
-                                            24.0), // Slider internal padding default is around 24
-                                    child: LinearProgressIndicator(
-                                      value: player.bufferedSliderValue / 1000,
-                                      backgroundColor: isDark
-                                          ? Colors.white10
-                                          : Colors.black12,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        (isDark ? Colors.white : Colors.black)
-                                            .withOpacity(0.3),
-                                      ),
-                                      minHeight: 4,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              SliderTheme(
-                                data: SliderTheme.of(context).copyWith(
-                                  inactiveTrackColor: Colors.transparent,
-                                ),
-                                child: Slider(
-                                  value: player.sliderValue.toDouble(),
-                                  min: 0,
-                                  max: 1000,
-                                  activeColor: AppTheme.primaryGreen,
-                                  onChanged: (v) =>
-                                      player.seekToSlider(v.toInt()),
-                                ),
-                              ),
-                            ],
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: PlayerSeekBar(
+                              style: settings.seekbarStyle,
+                              value: player.sliderValue,
+                              bufferedValue: player.bufferedSliderValue,
+                              seed: track.id,
+                              isDark: isDark,
+                              isPlaying: player.isPlaying,
+                              accentColor: scheme.primary,
+                              trackHeight: settings.seekbarHeight,
+                              wavyAmplitude: settings.wavyAmplitude,
+                              onChanged: player.seekToSlider,
+                            ),
                           ),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -819,7 +1216,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
+                      SizedBox(height: isSmallScreen ? 10 : 16),
 
                       // Controls with Loop/Shuffle
                       Row(
@@ -829,32 +1226,65 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                             icon: const Icon(Icons.shuffle),
                             iconSize: 28, // Added size
                             color: player.shuffleEnabled
-                                ? AppTheme.primaryGreen
+                                ? scheme.primary
                                 : secondaryColor,
                             onPressed: player.toggleShuffle,
                           ),
                           IconButton(
-                            icon: const Icon(Icons.skip_previous,
-                                size: 42), // Increased
+                            icon: Icon(
+                              player.isPodcastPlaying
+                                  ? _podcastBackIcon(
+                                      settings.podcastBackwardSeconds)
+                                  : Icons.skip_previous,
+                              size: 42,
+                            ),
+                            tooltip: player.isPodcastPlaying
+                                ? 'Back ${settings.podcastBackwardSeconds}s'
+                                : 'Previous',
                             color: textColor,
-                            onPressed: player.previousTrack,
+                            onPressed: player.isPodcastPlaying
+                                ? () => player.skipBackward(Duration(
+                                    seconds: settings.podcastBackwardSeconds))
+                                : player.previousTrack,
                           ),
                           FloatingActionButton(
                             heroTag: 'play_pause_fab', // Unique tag
-                            backgroundColor: AppTheme.primaryGreen,
+                            backgroundColor: scheme.primary,
                             onPressed: player.togglePlayPause,
-                            child: Icon(
-                                player.isPlaying
-                                    ? Icons.pause
-                                    : Icons.play_arrow,
-                                color: Colors.black,
-                                size: 42), // Increased
+                            child: player.isBuffering
+                                ? Center(
+                                    child: SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 3,
+                                        color: scheme.onPrimary,
+                                      ),
+                                    ),
+                                  )
+                                : Icon(
+                                    player.isPlaying
+                                        ? Icons.pause
+                                        : Icons.play_arrow,
+                                    color: scheme.onPrimary,
+                                    size: 42), // Increased
                           ),
                           IconButton(
-                            icon: const Icon(Icons.skip_next,
-                                size: 42), // Increased
+                            icon: Icon(
+                              player.isPodcastPlaying
+                                  ? _podcastForwardIcon(
+                                      settings.podcastForwardSeconds)
+                                  : Icons.skip_next,
+                              size: 42,
+                            ),
+                            tooltip: player.isPodcastPlaying
+                                ? 'Forward ${settings.podcastForwardSeconds}s'
+                                : 'Next',
                             color: textColor,
-                            onPressed: player.nextTrack,
+                            onPressed: player.isPodcastPlaying
+                                ? () => player.skipForward(Duration(
+                                    seconds: settings.podcastForwardSeconds))
+                                : player.nextTrack,
                           ),
                           IconButton(
                             icon: Icon(player.loopMode == LoopMode.one
@@ -862,85 +1292,153 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                 : Icons.repeat),
                             iconSize: 28, // Added size
                             color: player.loopMode != LoopMode.off
-                                ? AppTheme.primaryGreen
+                                ? scheme.primary
                                 : secondaryColor,
                             onPressed: player.toggleLoop,
                           ),
                         ],
                       ),
 
-                      const SizedBox(height: 30),
+                      SizedBox(height: isSmallScreen ? 12 : 20),
 
-                      // Bottom Actions (Lyrics, Queue)
+                      // Bottom Actions (Lyrics, Favourite, Queue)
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
-                          TextButton.icon(
-                            icon: Icon(Icons.lyrics_outlined,
-                                color: secondaryColor),
-                            label: Text('Lyrics',
-                                style: TextStyle(color: secondaryColor)),
-                            onPressed: () {
-                              showModalBottomSheet(
-                                  context: context,
-                                  isScrollControlled: true,
-                                  backgroundColor: Colors.transparent,
-                                  builder: (_) => const LyricsScreen());
-                            },
+                          Expanded(
+                            child: Center(
+                              child: IconButton(
+                                icon: Icon(Icons.lyrics_outlined,
+                                    color: secondaryColor),
+                                tooltip: 'Lyrics',
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => const LyricsScreen());
+                                },
+                              ),
+                            ),
                           ),
-                          // Relocated Heart Button
-                          Consumer<LocalLibraryService>(
-                            builder: (context, localLibrary, child) {
-                              final isFav = localLibrary.isFavourite(track.id);
-                              return Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: isDark
-                                      ? Colors.white.withOpacity(0.05)
-                                      : Colors.black.withOpacity(0.05),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: IconButton(
-                                  icon: Icon(isFav
-                                      ? Icons.favorite
-                                      : Icons.favorite_border),
-                                  color: isFav
-                                      ? AppTheme.primaryGreen
-                                      : secondaryColor,
-                                  iconSize: 32,
-                                  onPressed: () {
-                                    localLibrary.toggleFavourite(track,
-                                        addonService:
-                                            context.read<AddonService>());
-                                  },
-                                ),
-                              );
-                            },
+                          Expanded(
+                            child: Center(
+                              child: Consumer<LocalLibraryService>(
+                                builder: (context, localLibrary, child) {
+                                  final isFav =
+                                      localLibrary.isFavourite(track.id);
+                                  return Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color: isDark
+                                          ? Colors.white.withOpacity(0.05)
+                                          : Colors.black.withOpacity(0.05),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: IconButton(
+                                      icon: Icon(isFav
+                                          ? Icons.favorite
+                                          : Icons.favorite_border),
+                                      color: isFav
+                                          ? scheme.primary
+                                          : secondaryColor,
+                                      iconSize: 32,
+                                      onPressed: () {
+                                        localLibrary.toggleFavourite(track,
+                                            addonService:
+                                                context.read<AddonService>());
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
                           ),
-                          TextButton.icon(
-                            icon:
-                                Icon(Icons.queue_music, color: secondaryColor),
-                            label: Text('Queue',
-                                style: TextStyle(color: secondaryColor)),
-                            onPressed: () {
-                              showModalBottomSheet(
-                                  context: context,
-                                  isScrollControlled: true,
-                                  backgroundColor: Colors.transparent,
-                                  builder: (_) => const QueueScreen());
-                            },
+                          Expanded(
+                            child: Center(
+                              child: IconButton(
+                                icon: Icon(Icons.queue_music,
+                                    color: secondaryColor),
+                                tooltip: 'Queue',
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => const QueueScreen());
+                                },
+                              ),
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
                     ],
                   ),
                 ),
               ),
             ),
-          );
-        });
+          ),
+                ],
+              ),
+            ),
+          ),
+        );
       },
+    );
+  }
+}
+
+class _YtmFullResArt extends StatefulWidget {
+  final Track track;
+  final double size;
+  final double borderRadius;
+
+  const _YtmFullResArt({
+    super.key,
+    required this.track,
+    required this.size,
+    required this.borderRadius,
+  });
+
+  @override
+  State<_YtmFullResArt> createState() => _YtmFullResArtState();
+}
+
+class _YtmFullResArtState extends State<_YtmFullResArt> {
+  String? _hdUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  @override
+  void didUpdateWidget(covariant _YtmFullResArt oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.track.id != widget.track.id) {
+      _hdUrl = null;
+      _fetch();
+    }
+  }
+
+  void _fetch() {
+    if (widget.track.addonId != YouTubeMusicAddonHandler.addonId) return;
+    final id = widget.track.id;
+    YtMusicInnerTube().getTrackArtwork(id).then((url) {
+      if (!mounted || widget.track.id != id || url == null || url.isEmpty) {
+        return;
+      }
+      setState(() => _hdUrl = url);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _TrackArt(
+      imageUrl: _hdUrl ?? widget.track.displayImage,
+      size: widget.size,
+      borderRadius: widget.borderRadius,
+      isDownloaded: false,
     );
   }
 }
@@ -948,11 +1446,13 @@ class _ExpandedMobilePlayer extends StatelessWidget {
 class _TrackArt extends StatelessWidget {
   final String imageUrl;
   final double size;
+  final double borderRadius;
   final bool isDownloaded;
 
   const _TrackArt({
     required this.imageUrl,
     this.size = 55,
+    this.borderRadius = 8,
     required this.isDownloaded,
   });
 
@@ -964,15 +1464,16 @@ class _TrackArt extends StatelessWidget {
           width: size,
           height: size,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(borderRadius),
             color: AppTheme.darkCard,
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(borderRadius),
             child: imageUrl.isNotEmpty
                 ? CachedNetworkImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.cover,
+                    memCacheWidth: (size * 2).round().clamp(120, 720),
                     placeholder: (_, __) => Container(color: AppTheme.darkCard),
                     errorWidget: (_, __, ___) =>
                         const Icon(Icons.music_note, color: Colors.white30),
@@ -996,4 +1497,83 @@ class _TrackArt extends StatelessWidget {
       ],
     );
   }
+}
+
+class _QualityBadge extends StatelessWidget {
+  final String label;
+  final String? detail;
+  final StreamQualityTier tier;
+  final bool isDark;
+
+  const _QualityBadge({
+    required this.label,
+    this.detail,
+    required this.tier,
+    required this.isDark,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Color fg;
+    IconData? icon;
+
+    switch (tier) {
+      case StreamQualityTier.atmos:
+        fg = isDark ? const Color(0xFFB39DDB) : const Color(0xFF5E35B1);
+        icon = Icons.spatial_audio_rounded;
+      case StreamQualityTier.hiRes:
+        fg = isDark ? const Color(0xFFFFCA28) : const Color(0xFFD97706);
+        icon = Icons.high_quality_rounded;
+      case StreamQualityTier.lossless:
+        fg = isDark ? AppTheme.primaryGreen : const Color(0xFF1B5E20);
+        icon = Icons.graphic_eq_rounded;
+      case StreamQualityTier.standard:
+        fg = isDark ? Colors.white54 : Colors.black54;
+        icon = null;
+    }
+
+    final marker = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 14, color: fg),
+          const SizedBox(width: 4),
+        ],
+        Text(
+          label.toUpperCase(),
+          style: TextStyle(
+            color: fg,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ],
+    );
+
+    final badge = InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => showAudioStatsDialog(context),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: marker,
+      ),
+    );
+
+    return detail != null && detail!.isNotEmpty
+        ? Tooltip(message: '$detail (tap for file stats)', child: badge)
+        : Tooltip(message: 'Tap for file stats', child: badge);
+  }
+}
+
+IconData _podcastBackIcon(int seconds) {
+  if (seconds == 30) return Icons.replay_30;
+  if (seconds == 5) return Icons.replay_5;
+  return Icons.replay_10;
+}
+
+IconData _podcastForwardIcon(int seconds) {
+  if (seconds == 10) return Icons.forward_10;
+  if (seconds == 5) return Icons.forward_5;
+  return Icons.forward_30;
 }

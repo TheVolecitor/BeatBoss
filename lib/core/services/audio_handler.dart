@@ -1,507 +1,1325 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart'; // kIsWeb
-import '../utils/platform_helper.dart';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 
-import 'package:audio_service/audio_service.dart';
-import 'package:just_audio/just_audio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:mpv_audio_kit/mpv_audio_kit.dart' hide Track;
 
+import '../models/addon_models.dart';
 import '../models/models.dart';
-import 'download_manager_service.dart';
+import '../recommendations/track_matching.dart';
 import 'addon_service.dart';
-import 'dash_service.dart';
+import 'android_home_widget_service.dart';
 import 'dash_native_parser.dart';
-import 'dash_local_proxy_server.dart';
-import 'native_player_config.dart';
+import 'dash_service_stub.dart'
+    if (dart.library.js_interop) 'dash_service_web.dart';
+import 'dash_stream_audio_source.dart';
+import 'download_manager_service.dart';
+import 'queue_model.dart';
+import 'settings_service.dart';
+import 'stream_cache_service.dart';
 
-/// The AudioHandler manages the audio player and the playlist.
-/// It exposes the standard AudioService interface to the UI (and system).
-/// Uses just_audio Player directly.
-class AppAudioHandler extends BaseAudioHandler with SeekHandler {
-  late final AudioPlayer _player;
+enum LoopMode { off, all, one }
+
+class PlaybackSnapshot {
+  final bool playing;
+  final bool buffering;
+  final bool loading;
+  final Duration position;
+  final Duration duration;
+  final Duration bufferedPosition;
+  final double speed;
+  final int? queueIndex;
+  final LoopMode loopMode;
+  final bool shuffleEnabled;
+
+  const PlaybackSnapshot({
+    this.playing = false,
+    this.buffering = false,
+    this.loading = false,
+    this.position = Duration.zero,
+    this.duration = Duration.zero,
+    this.bufferedPosition = Duration.zero,
+    this.speed = 1.0,
+    this.queueIndex,
+    this.loopMode = LoopMode.off,
+    this.shuffleEnabled = false,
+  });
+}
+
+class QueueSnapshot {
+  final List<Track> tracks;
+  final List<int> ids;
+  final int? autoplayStart;
+
+  const QueueSnapshot({
+    required this.tracks,
+    required this.ids,
+    this.autoplayStart,
+  });
+}
+
+class CurrentTrackEvent {
+  final Track? track;
+  final Duration duration;
+
+  const CurrentTrackEvent({
+    required this.track,
+    this.duration = Duration.zero,
+  });
+}
+
+/// Callback that fetches similar songs to extend the queue.
+typedef AutoplaySupplier = Future<List<Track>> Function(
+  List<Track> seeds,
+  List<Track> queue,
+);
+
+/// Audio playback engine powered by `mpv_audio_kit` (`libmpv` + FFmpeg DSP +
+/// built-in OS media session for SMTC, MPRIS, Android Media3 & iOS Now Playing).
+class AppAudioHandler {
+  Player? _playerInstance;
+  Player? get activePlayer => _playerInstance;
+  Player get _player {
+    _playerInstance ??= _createPlayer();
+    return _playerInstance!;
+  }
+
+  Player _createPlayer() {
+    return Player(
+      configuration: const PlayerConfiguration(
+        autoPlay: false,
+        logLevel: LogLevel.warn,
+        resumePlayback: false,
+        forceSeekable: true,
+      ),
+    );
+  }
+
   final DownloadManagerService _downloadManager;
   final AddonService _addonService;
+  final SettingsService _settingsService;
+  final StreamCacheService _streamCache;
 
-  // Internal Queue State
-  List<Track> _internalQueue = [];
-  int _currentIndex = -1;
+  final _playbackController = StreamController<PlaybackSnapshot>.broadcast();
+  final _currentTrackController = StreamController<CurrentTrackEvent>.broadcast();
+  final _queueController = StreamController<QueueSnapshot>.broadcast();
+  final _positionController = StreamController<Duration>.broadcast();
+
+  Stream<PlaybackSnapshot> get playbackStream => _playbackController.stream;
+  Stream<CurrentTrackEvent> get currentTrackStream =>
+      _currentTrackController.stream;
+  Stream<QueueSnapshot> get queueStream => _queueController.stream;
+  Stream<Duration> get positionStream => _positionController.stream;
+
+  final QueueModel _q = QueueModel();
+  LoopMode _loopMode = LoopMode.off;
+
+  bool _isSwitchingTrack = false;
+  bool _isAdvancing = false;
+  int _failureStreak = 0;
+
+  // Crossfade state (auto-disabled when bitPerfectMode is enabled)
+  Player? _crossfadePlayer;
+  Timer? _crossfadeTimer;
+  bool _isCrossfading = false;
+  double _userVolume = 0.8;
+
+  // Cache / prefetch state
+  final Map<String, AddonStreamResult> _prefetchCache = {};
+  bool _isPrefetching = false;
+  ProxyCacheHandle? _activeHandle;
+  ProxyCacheHandle? _prefetchedHandle;
+  String? _prefetchedHandleTrackId;
+
+  // DASH state
   bool _isDashActive = false;
   Timer? _positionTimer;
-  int _lastRequestId = 0;
-  bool _isSwitchingTrack = false;
+  DashStreamProxy? _dashProxy;
 
-  final List<StreamSubscription> _subscriptions = [];
+  // Autoplay / radio
+  AutoplaySupplier? autoplaySupplier;
+  bool _radioActive = false;
+  List<Track> _userSeeds = [];
+  int _batchCount = 0;
+  int _queueGeneration = 0;
+  Future<void>? _pendingAutoplay;
+  DateTime? _autoplayRetryAfter;
+  static const _autoplayBackoff = Duration(seconds: 60);
+  static const _autoplayWait = Duration(seconds: 8);
+
+  int _lastRequestId = 0;
+  AddonStreamResult? _currentStreamResult;
+  AddonStreamResult? get currentStreamResult => _currentStreamResult;
+
+  String? _currentSourcePath;
+  String? get currentSourcePath => _currentSourcePath;
+
+  final _homeWidget = AndroidHomeWidgetService();
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
 
   AppAudioHandler({
     required DownloadManagerService downloadManager,
     required AddonService addonService,
+    required SettingsService settingsService,
+    required StreamCacheService streamCache,
   })  : _downloadManager = downloadManager,
-        _addonService = addonService {
-    _init();
-  }
-
-  // Expose explicit state for UI polling
-  Duration get currentPosition {
-    if (_isDashActive) return playbackState.value.position;
-    return _player.position;
-  }
-
-  bool get isPlayerPlaying {
-    if (_isDashActive) return playbackState.value.playing;
-    return _player.playing;
-  }
-
-  Future<void> _init() async {
-    _player = AudioPlayer();
-    
+        _addonService = addonService,
+        _settingsService = settingsService,
+        _streamCache = streamCache {
+    _settingsService.addListener(_onSettingsChanged);
+    _homeWidget.setCommandHandler((cmd) {
+      switch (cmd) {
+        case 'play_pause':
+          if (_playerInstance?.state.playWhenReady ?? false) {
+            pause();
+          } else {
+            play();
+          }
+          break;
+        case 'next':
+          if (_q.current?.isPodcast ?? false) {
+            seekBy(Duration(seconds: _settingsService.podcastForwardSeconds));
+          } else {
+            skipToNext();
+          }
+          break;
+        case 'previous':
+          if (_q.current?.isPodcast ?? false) {
+            seekBy(Duration(seconds: -_settingsService.podcastBackwardSeconds));
+          } else {
+            skipToPrevious();
+          }
+          break;
+      }
+    });
     if (!kIsWeb) {
-      _downloadManager.cleanupTemporaryFiles();
+      _initPlayer();
+    }
+  }
+
+  Future<void> _initPlayer() async {
+    final p = _player;
+    await _configurePlayer(p);
+    _setupPlayerListeners(p);
+  }
+
+  Future<void> _configurePlayer(Player p) async {
+    try {
+      await p.setVolume((_userVolume * 100.0).clamp(0.0, 100.0));
+      await p.setDemuxer(
+        const DemuxerSettings(
+          maxBytes: 20 * 1024 * 1024,
+          maxBackBytes: 4 * 1024 * 1024,
+        ),
+      );
+      await p.setCache(const CacheSettings(mode: Cache.yes, onDisk: false));
+      await p.setNetworkTimeout(const Duration(seconds: 30));
+      await _applyAudioOptionsTo(p);
+    } catch (e) {
+      print('[AudioHandler] Failed to configure player: $e');
+    }
+  }
+
+  Future<void> _applyAudioOptionsTo(Player p) async {
+    final bitPerfect = _settingsService.bitPerfectMode;
+    final driver = _settingsService.audioDriver;
+
+    try {
+      await p.setAudioDriver(driver);
+    } catch (e) {
+      print('[AudioHandler] setAudioDriver($driver) failed: $e');
     }
 
-    _setupPlayerListeners();
+    try {
+      await p.setAudioExclusive(bitPerfect);
+    } catch (e) {
+      print('[AudioHandler] setAudioExclusive($bitPerfect) failed: $e');
+    }
+
+    if (bitPerfect) {
+      // Bypass all DSP/EQ in bit-perfect mode and cancel any active crossfade.
+      _cancelCrossfade();
+      try {
+        await p.setAudioEffects(const []);
+      } catch (e) {
+        print('[AudioHandler] Failed to clear audio effects: $e');
+      }
+      return;
+    }
+
+    if (_settingsService.equalizerEnabled) {
+      final bands = _settingsService.equalizerBands;
+      const freqs = SettingsService.equalizerFrequencies;
+      final effects = <AudioEffect>[
+        for (int i = 0; i < freqs.length; i++)
+          if (bands[i].abs() > 0.05)
+            EqualizerEffect(
+              enabled: true,
+              frequency: freqs[i],
+              gain: bands[i],
+              width: 1.4,
+              widthType: EqualizerWidthType.q,
+            ),
+      ];
+      try {
+        await p.setAudioEffects(effects);
+      } catch (e) {
+        print('[AudioHandler] setAudioEffects failed: $e');
+      }
+    } else {
+      try {
+        await p.setAudioEffects(const []);
+      } catch (_) {}
+    }
   }
 
-  void _setupPlayerListeners() {
-    // Clear existing subscriptions
+  Future<void> applyAudioSettings() async {
+    final p = _playerInstance;
+    if (p == null) return;
+    await _applyAudioOptionsTo(p);
+  }
+
+  void _onSettingsChanged() {
+    if (!kIsWeb && _playerInstance != null) {
+      unawaited(applyAudioSettings());
+    }
+    if (_settingsService.recSourceEnabled && _autoplayAllowed) {
+      _maybeTopUp();
+    }
+  }
+
+  void _setupPlayerListeners(Player p) {
     for (final sub in _subscriptions) {
       sub.cancel();
     }
     _subscriptions.clear();
 
-    // Subscribe to media_kit streams and push PlaybackState to audio_service
-    _subscriptions.addAll([
-      _player.playingStream.listen((_) => _broadcastState()),
-      _player.positionStream.listen((_) => _broadcastState()),
-      _player.bufferedPositionStream.listen((_) => _broadcastState()),
-      _player.playerStateStream.listen((state) {
-        _broadcastState();
-        if (state.processingState == ProcessingState.ready) {
-          _isSwitchingTrack = false;
-        }
-        if (state.processingState == ProcessingState.completed) {
-          _handleTrackCompletion();
-        }
-      }),
-      _player.durationStream.listen((_) => _broadcastState()),
-    ]);
+    _subscriptions.add(p.stream.playWhenReady.listen((isPlaying) {
+      _broadcastState();
+      if (_q.currentIndex >= 0 && _q.currentIndex < _q.length) {
+        _homeWidget.update(
+          track: _q.tracks[_q.currentIndex],
+          isPlaying: isPlaying,
+        );
+      }
+    }));
 
-    if (kIsWeb) {
-      _subscriptions.add(_player.playingStream.listen((playing) {
-        if (playing) _startPositionPolling();
-        else _stopPositionPolling();
-      }));
-    }
+    _subscriptions.add(p.stream.buffering.listen((_) {
+      _broadcastState();
+    }));
+
+    _subscriptions.add(p.stream.buffer.listen((_) {
+      _broadcastState();
+    }));
+
+    _subscriptions.add(p.stream.duration.listen((dur) {
+      _broadcastState();
+      if (_q.currentIndex >= 0 && _q.currentIndex < _q.length && dur > Duration.zero) {
+        final track = _q.tracks[_q.currentIndex];
+        _homeWidget.update(
+          track: track,
+          isPlaying: p.state.playWhenReady,
+        );
+      }
+    }));
+
+    _subscriptions.add(p.stream.position.listen((pos) {
+      if (!_isSwitchingTrack) {
+        _positionController.add(pos);
+        _checkPrefetch(pos);
+        _maybeStartCrossfade(pos);
+        if (_q.currentIndex >= 0 && _q.currentIndex < _q.length) {
+          _homeWidget.updateProgress(
+            position: pos,
+            duration: p.state.duration,
+          );
+        }
+      }
+    }));
+
+    _subscriptions.add(p.stream.completed.listen((completed) {
+      if (completed && !_isSwitchingTrack) {
+        _handleTrackCompletion();
+      }
+    }));
+
+    _subscriptions.add(p.stream.error.listen((err) {
+      print('[AudioHandler] Player error: ${err.message}');
+    }));
+
+    _subscriptions.add(p.stream.mediaSessionCommands.listen((cmd) {
+      final isPodcast = _q.current?.isPodcast ?? false;
+      switch (cmd) {
+        case MediaSessionCommandNext():
+          if (isPodcast) {
+            seekBy(Duration(seconds: _settingsService.podcastForwardSeconds));
+          } else {
+            skipToNext();
+          }
+          break;
+        case MediaSessionCommandPrevious():
+          if (isPodcast) {
+            seekBy(Duration(seconds: -_settingsService.podcastBackwardSeconds));
+          } else {
+            skipToPrevious();
+          }
+          break;
+        case MediaSessionCommandStop():
+          stop();
+          break;
+        default:
+          break;
+      }
+    }));
   }
 
-  /// Broadcasts current player state to audio_service (SMTC / Bluetooth / UI)
   void _broadcastState() {
-    final isPlaying = _player.playing;
-    final position = _player.position;
-    final buffered = _player.bufferedPosition;
-    final isBuffering = _player.playerState.processingState == ProcessingState.buffering;
-    final isCompleted = _player.playerState.processingState == ProcessingState.completed;
+    final s = _playerInstance?.state;
+    final isPlaying = s?.playWhenReady ?? false;
+    final isBuffering = s?.buffering ?? false;
+    final position = _isSwitchingTrack ? Duration.zero : (s?.position ?? Duration.zero);
+    final duration = s?.duration ?? Duration.zero;
+    final buffered = _isSwitchingTrack ? Duration.zero : (s?.buffer ?? Duration.zero);
 
-    AudioProcessingState processingState;
-    if (isCompleted) {
-      processingState = AudioProcessingState.completed;
-    } else if (isBuffering) {
-      processingState = AudioProcessingState.buffering;
-    } else if (_currentIndex < 0) {
-      processingState = AudioProcessingState.idle;
-    } else {
-      processingState = AudioProcessingState.ready;
-    }
-
-    playbackState.add(PlaybackState(
-      controls: [
-        MediaControl.skipToPrevious,
-        if (isPlaying) MediaControl.pause else MediaControl.play,
-        MediaControl.stop,
-        MediaControl.skipToNext,
-      ],
-      systemActions: const {
-        MediaAction.seek,
-        MediaAction.seekForward,
-        MediaAction.seekBackward,
-      },
-      androidCompactActionIndices: const [0, 1, 3],
-      processingState: processingState,
-      playing: isPlaying,
-      updatePosition: position,
-      bufferedPosition: buffered,
-      speed: _player.speed,
-      queueIndex: _currentIndex,
-      repeatMode: _mapLoopModeToRepeatMode(_player.loopMode),
-      shuffleMode: _player.shuffleModeEnabled
-          ? AudioServiceShuffleMode.all
-          : AudioServiceShuffleMode.none,
-    ));
+    _playbackController.add(
+      PlaybackSnapshot(
+        playing: isPlaying,
+        buffering: isBuffering,
+        loading: _isSwitchingTrack,
+        position: position,
+        duration: duration,
+        bufferedPosition: buffered,
+        speed: _isSwitchingTrack ? 0.0 : (s?.rate ?? 1.0),
+        queueIndex: _q.currentIndex >= 0 ? _q.currentIndex : null,
+        loopMode: _loopMode,
+        shuffleEnabled: _q.isShuffled,
+      ),
+    );
   }
 
-  AudioServiceRepeatMode _mapLoopModeToRepeatMode(LoopMode mode) {
-    switch (mode) {
-      case LoopMode.off: return AudioServiceRepeatMode.none;
-      case LoopMode.one: return AudioServiceRepeatMode.one;
-      case LoopMode.all: return AudioServiceRepeatMode.all;
+  void _broadcastQueue() {
+    _queueController.add(
+      QueueSnapshot(
+        tracks: List.unmodifiable(_q.tracks),
+        ids: List.unmodifiable(_q.ids),
+        autoplayStart: _q.autoplayStart,
+      ),
+    );
+  }
+
+  Future<void> _updateMediaSession(Track track, {Duration? duration}) async {
+    if (kIsWeb) return;
+    final p = _playerInstance;
+    if (p == null) return;
+
+    final cover = track.albumCover;
+    final parsedCover = (cover != null && cover.isNotEmpty) ? Uri.tryParse(cover) : null;
+    final artwork = parsedCover != null
+        ? MediaSessionArtwork.uri(parsedCover)
+        : MediaSessionArtwork.embedded;
+
+    final resolvedDuration = (duration != null && duration > Duration.zero)
+        ? duration
+        : (track.duration != null && track.duration! > 0)
+            ? Duration(seconds: track.duration!)
+            : null;
+
+    try {
+      final isPodcast = track.isPodcast;
+      await p.setMediaSession(
+        MediaSession(
+          // Leave title/artist/album null so mpv prefers the file's internal
+          // metadata tags and falls back to Media.extras (addon track info).
+          artwork: artwork,
+          duration: resolvedDuration,
+          actions: isPodcast
+              ? const {
+                  MediaAction.play,
+                  MediaAction.pause,
+                  MediaAction.playPause,
+                  MediaAction.stop,
+                  MediaAction.next,
+                  MediaAction.previous,
+                  MediaAction.fastForward,
+                  MediaAction.rewind,
+                  MediaAction.seek,
+                }
+              : const {
+                  MediaAction.play,
+                  MediaAction.pause,
+                  MediaAction.playPause,
+                  MediaAction.stop,
+                  MediaAction.next,
+                  MediaAction.previous,
+                  MediaAction.seek,
+                },
+          fastForwardInterval:
+              Duration(seconds: _settingsService.podcastForwardSeconds),
+          rewindInterval:
+              Duration(seconds: _settingsService.podcastBackwardSeconds),
+          autoApplyPlaylistNavigation: false,
+          appName: 'BeatBoss',
+          desktopEntry: 'beatboss',
+        ),
+      );
+    } catch (e) {
+      print('[AudioHandler] setMediaSession failed: $e');
+    }
+  }
+
+  // ========== PREFETCH & COMPLETION ==========
+
+  void _checkPrefetch(Duration position) async {
+    if (!_settingsService.enablePrefetch) return;
+    final dur = _playerInstance?.state.duration ?? Duration.zero;
+    if (dur.inSeconds == 0) return;
+    if (_q.isEmpty || _q.currentIndex < 0 || !_q.hasNext) return;
+    if (_isPrefetching) return;
+
+    final timeLeft = dur - position;
+    final triggerSeconds = _settingsService.prefetchDuration > 0
+        ? _settingsService.prefetchDuration
+        : 5;
+    if (timeLeft.inSeconds <= triggerSeconds) {
+      final nextTrack = _q.tracks[_q.currentIndex + 1];
+      if (_prefetchCache.containsKey(nextTrack.id)) return;
+      if (_downloadManager.isDownloaded(nextTrack.id)) return;
+
+      _isPrefetching = true;
+      try {
+        final streamResult = await _addonService.getStreamResult(
+          nextTrack.addonTrackId ?? nextTrack.id,
+          addonId: nextTrack.addonId,
+          isrc: nextTrack.isrc,
+          title: nextTrack.title,
+          artist: nextTrack.artist,
+        );
+        if (streamResult != null && streamResult.url.isNotEmpty) {
+          _prefetchCache[nextTrack.id] = streamResult;
+          final fmt = streamResult.format?.toLowerCase();
+          final man = streamResult.manifest?.toLowerCase();
+          final isDash = man == 'dash' ||
+              fmt == 'dash' ||
+              streamResult.url.contains('<MPD') ||
+              streamResult.url.contains('.mpd');
+          if (!kIsWeb && !isDash) {
+            if (_streamCache.isEnabled && _streamCache.lookup(nextTrack) == null) {
+              _prefetchedHandle?.cancel();
+              _prefetchedHandle = null;
+              _prefetchedHandleTrackId = null;
+              final handle = await _streamCache.open(
+                nextTrack,
+                streamResult.url,
+                format: fmt,
+                quality: streamResult.quality,
+                headers: const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+              );
+              if (handle != null) {
+                _prefetchedHandle = handle;
+                _prefetchedHandleTrackId = nextTrack.id;
+              }
+            }
+          }
+        }
+      } catch (e) {
+        print('[AudioHandler] Prefetch failed: $e');
+      } finally {
+        _isPrefetching = false;
+      }
     }
   }
 
   void _handleTrackCompletion() {
-    if (_isSwitchingTrack) return;
-    if (_player.loopMode == LoopMode.one) {
+    if (_isSwitchingTrack || _isAdvancing) return;
+    if (_loopMode == LoopMode.one) {
       _player.seek(Duration.zero);
       _player.play();
-    } else {
-      if (_currentIndex < _internalQueue.length - 1) {
-        _currentIndex++;
-        _playQueueItem(_currentIndex);
-      } else {
-        if (_player.loopMode == LoopMode.all) {
-          _currentIndex = 0;
-          _playQueueItem(0);
-        } else {
-          stop();
-          _player.seek(Duration.zero);
-        }
-      }
+      return;
     }
+    _isAdvancing = true;
+    _advanceAfterCompletion().whenComplete(() => _isAdvancing = false);
+  }
+
+  Future<void> _advanceAfterCompletion() async {
+    final requestId = _lastRequestId;
+
+    if (!_q.hasNext && _loopMode != LoopMode.all) {
+      await _ensureUpcoming();
+      if (requestId != _lastRequestId) return;
+    }
+
+    if (_q.hasNext) {
+      _q.currentIndex++;
+      await _playQueueItem(_q.currentIndex);
+    } else if (_loopMode == LoopMode.all && _q.isNotEmpty) {
+      _q.currentIndex = 0;
+      await _playQueueItem(0);
+    } else {
+      await stop();
+      _q.clear();
+      _broadcastQueue();
+      _currentTrackController.add(const CurrentTrackEvent(track: null));
+      _homeWidget.update(track: null, isPlaying: false);
+      _broadcastState();
+    }
+  }
+
+  // ========== AUTOPLAY ==========
+
+  bool get _autoplayAllowed =>
+      autoplaySupplier != null &&
+      _settingsService.recSourceEnabled &&
+      (_radioActive ||
+          (_settingsService.autoplaySimilar && _loopMode == LoopMode.off));
+
+  bool get isRadioActive => _radioActive;
+
+  void _maybeTopUp() {
+    if (autoplaySupplier == null) return;
+    if (!_autoplayAllowed || _pendingAutoplay != null) return;
+    final retryAfter = _autoplayRetryAfter;
+    if (retryAfter != null && DateTime.now().isBefore(retryAfter)) return;
+    if (_q.currentIndex < 0 || _q.upcomingCount >= 2 || _userSeeds.isEmpty) {
+      return;
+    }
+
+    final generation = _queueGeneration;
+    late final Future<void> pending;
+    pending = autoplaySupplier!(_seedsForBatch(), List.of(_q.tracks))
+        .then((tracks) {
+      if (generation != _queueGeneration || !_autoplayAllowed) return;
+      final existing = {
+        for (final t in _q.tracks) matchKey(t.artist, t.title),
+      };
+      final fresh = tracks
+          .where((t) => existing.add(matchKey(t.artist, t.title)))
+          .toList();
+      if (fresh.isEmpty) {
+        _autoplayRetryAfter = DateTime.now().add(_autoplayBackoff);
+        return;
+      }
+      _autoplayRetryAfter = null;
+      _q.appendAutoplay(fresh);
+      _broadcastQueue();
+    }).catchError((Object e) {
+      _autoplayRetryAfter = DateTime.now().add(_autoplayBackoff);
+      print('[Autoplay] failed: $e');
+    }).whenComplete(() {
+      if (identical(_pendingAutoplay, pending)) _pendingAutoplay = null;
+    });
+    _pendingAutoplay = pending;
+  }
+
+  List<Track> _seedsForBatch() {
+    final newestFirst = _userSeeds.reversed.toList();
+    final shift = _batchCount++ % newestFirst.length;
+    return [...newestFirst.skip(shift), ...newestFirst.take(shift)];
+  }
+
+  Future<void> _awaitPendingAutoplay() async {
+    final pending = _pendingAutoplay;
+    if (pending == null) return;
+    try {
+      await pending.timeout(_autoplayWait);
+    } on TimeoutException {}
+  }
+
+  Future<void> _ensureUpcoming() async {
+    if (_q.hasNext) return;
+    _maybeTopUp();
+    await _awaitPendingAutoplay();
   }
 
   // ========== ACTIONS ==========
 
-  @override
   Future<void> play() async {
     if (_isDashActive && kIsWeb) {
       DashService.resume();
-      playbackState.add(playbackState.value.copyWith(playing: true, speed: 1.0));
+      _broadcastState();
       return;
     }
-    _player.play();
+    if (!kIsWeb) {
+      await _player.play();
+      _broadcastState();
+    }
   }
 
-  @override
   Future<void> pause() async {
     if (_isDashActive && kIsWeb) {
       DashService.pause();
-      playbackState.add(playbackState.value.copyWith(playing: false, speed: 0.0));
+      _broadcastState();
       return;
     }
-    _player.pause();
+    if (!kIsWeb) {
+      await _player.pause();
+      _broadcastState();
+    }
   }
 
-  @override
   Future<void> stop() async {
-    if (kIsWeb) {
+    _cancelCrossfade();
+    _currentSourcePath = null;
+    await _stopDashProxy();
+    _releaseCacheHandle();
+    _prefetchedHandle?.cancel();
+    _prefetchedHandle = null;
+    _prefetchedHandleTrackId = null;
+
+    if (_isDashActive && kIsWeb) {
       DashService.stop();
       _isDashActive = false;
       _stopPositionPolling();
     }
-    if (!kIsWeb && (PlatformHelper.isWindows || PlatformHelper.isLinux)) {
-      DashLocalProxyServer.stop();
+    if (!kIsWeb && _playerInstance != null) {
+      await _player.stop();
+      await _player.setMediaSession(null);
     }
-    await _player.stop();
-    _stopPositionPolling();
-    return super.stop();
+    _homeWidget.update(track: null, isPlaying: false);
+    _broadcastState();
   }
 
-  @override
   Future<void> seek(Duration position) async {
     if (_isDashActive && kIsWeb) {
       DashService.seek(position.inSeconds.toDouble());
-      playbackState.add(playbackState.value.copyWith(updatePosition: position));
+      _broadcastState();
       return;
     }
-    return _player.seek(position);
+    if (!kIsWeb) {
+      await _player.seek(position);
+      _broadcastState();
+    }
   }
 
-  @override
+  Future<void> seekBy(Duration delta) async {
+    final cur = _playerInstance?.state.position ?? Duration.zero;
+    final dur = _playerInstance?.state.duration ?? Duration.zero;
+    var target = cur + delta;
+    if (target < Duration.zero) target = Duration.zero;
+    if (dur > Duration.zero && target > dur) target = dur;
+    await seek(target);
+  }
+
+  Future<void> setVolume(double volume) async {
+    _userVolume = volume.clamp(0.0, 1.0);
+    if (!kIsWeb && !_isCrossfading && _playerInstance != null) {
+      await _player.setVolume((_userVolume * 100.0).clamp(0.0, 100.0));
+    }
+  }
+
   Future<void> skipToNext() async {
-    if (_internalQueue.isEmpty) return;
-    int nextIndex = _currentIndex + 1;
-    if (_player.loopMode == LoopMode.all && nextIndex >= _internalQueue.length) {
-      nextIndex = 0;
+    _failureStreak = 0;
+    if (_q.isEmpty) return;
+
+    if (!_q.hasNext && _loopMode != LoopMode.all) {
+      await _ensureUpcoming();
     }
-    if (nextIndex < _internalQueue.length) await _playQueueItem(nextIndex);
+
+    if (_q.hasNext) {
+      _q.currentIndex++;
+      await _playQueueItem(_q.currentIndex);
+    } else if (_loopMode == LoopMode.all) {
+      _q.currentIndex = 0;
+      await _playQueueItem(0);
+    }
   }
 
-  @override
   Future<void> skipToPrevious() async {
-    if (_internalQueue.isEmpty) return;
-    if (_player.position.inSeconds > 3) {
-      _player.seek(Duration.zero);
+    _failureStreak = 0;
+    if (_q.isEmpty) return;
+
+    final currentPos = _playerInstance?.state.position ?? Duration.zero;
+    if (currentPos.inSeconds > 3) {
+      await seek(Duration.zero);
       return;
     }
-    int prevIndex = _currentIndex - 1;
-    if (_player.loopMode == LoopMode.all && prevIndex < 0) {
-      prevIndex = _internalQueue.length - 1;
+
+    if (_q.currentIndex > 0) {
+      _q.currentIndex--;
+      await _playQueueItem(_q.currentIndex);
+    } else if (_loopMode == LoopMode.all) {
+      _q.currentIndex = _q.length - 1;
+      await _playQueueItem(_q.currentIndex);
+    } else {
+      await seek(Duration.zero);
     }
-    if (prevIndex >= 0) await _playQueueItem(prevIndex);
   }
 
-  @override
-  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
-    switch (repeatMode) {
-      case AudioServiceRepeatMode.none:
-        await _player.setLoopMode(LoopMode.off);
-        break;
-      case AudioServiceRepeatMode.one:
-        await _player.setLoopMode(LoopMode.one);
-        break;
-      case AudioServiceRepeatMode.all:
-        await _player.setLoopMode(LoopMode.all);
-        break;
-      default:
-        await _player.setLoopMode(LoopMode.off);
-    }
+  Future<void> setRepeatMode(LoopMode mode) async {
+    _loopMode = mode;
+    if (_loopMode == LoopMode.off) _maybeTopUp();
     _broadcastState();
   }
 
-  @override
-  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
-    final enabled = shuffleMode == AudioServiceShuffleMode.all;
-    await _player.setShuffleModeEnabled(enabled);
+  Future<void> setShuffleEnabled(bool enabled) async {
+    if (enabled) {
+      _q.shuffleUpcoming();
+    } else {
+      _q.unshuffle();
+    }
+    _broadcastQueue();
     _broadcastState();
   }
 
-  @override
-  Future<void> addQueueItems(List<MediaItem> mediaItems) async {}
+  Future<void> setRequestQueue(
+    List<Track> tracks, {
+    int pendingIndex = 0,
+    bool radio = false,
+    Track? seed,
+  }) async {
+    _failureStreak = 0;
+    _queueGeneration++;
+    _pendingAutoplay = null;
+    _autoplayRetryAfter = null;
+    _radioActive = radio;
+    _batchCount = 0;
+    final picked = seed ??
+        ((pendingIndex >= 0 && pendingIndex < tracks.length)
+            ? tracks[pendingIndex]
+            : null);
+    _userSeeds = picked != null ? [picked] : [];
 
-  Future<void> setRequestQueue(List<Track> tracks, {int pendingIndex = 0}) async {
-    _internalQueue = List.from(tracks);
-    _currentIndex = pendingIndex;
-    final items = tracks.map((t) => _toMediaItem(t)).toList();
-    queue.add(items);
-    if (_internalQueue.isNotEmpty && _currentIndex >= 0 && _currentIndex < _internalQueue.length) {
-      await _playQueueItem(_currentIndex);
+    _q.replace(tracks, index: pendingIndex, shuffled: _q.isShuffled);
+    _broadcastQueue();
+
+    if (_q.isNotEmpty) {
+      await _playQueueItem(_q.currentIndex);
+    } else {
+      await stop();
     }
   }
 
-  Future<void> _playQueueItem(int index, {Duration? startPosition}) async {
-    if (index < 0 || index >= _internalQueue.length) return;
+  Future<int> startRadio(Track seed) async {
+    final current = _q.current;
+    if (current == null || current.id != seed.id) {
+      await setRequestQueue([seed], radio: true, seed: seed);
+    } else {
+      _queueGeneration++;
+      _pendingAutoplay = null;
+      _autoplayRetryAfter = null;
+      _batchCount = 0;
+      _radioActive = true;
+      _userSeeds
+        ..clear()
+        ..add(current);
+      _q.removeUpcoming();
+      _broadcastQueue();
+      _maybeTopUp();
+    }
+    await _awaitPendingAutoplay();
+    return _q.upcomingCount;
+  }
 
-    _currentIndex = index;
-    final track = _internalQueue[index];
-    final requestId = ++_lastRequestId;
+  void stopRadio() {
+    _radioActive = false;
+    if (!_settingsService.autoplayActive && _q.removeUpcomingAutoplay() > 0) {
+      _broadcastQueue();
+    }
+  }
+
+  void clearQueueKeepCurrent() {
+    _queueGeneration++;
+    _pendingAutoplay = null;
+    _q.keepOnlyCurrent();
+    _broadcastQueue();
+    _broadcastState();
+  }
+
+  // ========== PLAYBACK CORE ==========
+
+  Future<void> _stopDashProxy() async {
+    final p = _dashProxy;
+    _dashProxy = null;
+    if (p != null) {
+      await p.stop();
+    }
+  }
+
+  void _releaseCacheHandle() {
+    _activeHandle?.release(_playerInstance?.state.position ?? Duration.zero);
+    _activeHandle = null;
+  }
+
+  Future<void> _playQueueItem(int index) async {
+    if (index < 0 || index >= _q.length) return;
+    _cancelCrossfade();
+    _releaseCacheHandle();
+    await _stopDashProxy();
+
+    final int requestId = ++_lastRequestId;
+    _q.currentIndex = index;
+    final track = _q.tracks[index];
+    final isAutoplayTrack =
+        _q.autoplayStart != null && index >= _q.autoplayStart!;
+    if (!isAutoplayTrack &&
+        (_userSeeds.isEmpty || _userSeeds.last.id != track.id)) {
+      _userSeeds.add(track);
+      if (_userSeeds.length > 5) _userSeeds.removeAt(0);
+    }
+
     _isSwitchingTrack = true;
+    _currentStreamResult = null;
+    _currentSourcePath = null;
+    _broadcastState();
+    _maybeTopUp();
 
-    // "Idle Reset" pattern for DASH thread safety:
-    // Instead of disposing/recreating the player (which leaves zombie threads in
-    // ntdll.dll), we stop + set idle + wait for the OS to reap the DASH demuxer
-    // worker threads before handing it a new source.
-    if (kIsWeb) {
-      DashService.stop();
+    final trackDur = (track.duration != null && track.duration! > 0)
+        ? Duration(seconds: track.duration!)
+        : Duration.zero;
+    _currentTrackController.add(CurrentTrackEvent(track: track, duration: trackDur));
+    await _updateMediaSession(track, duration: trackDur);
+    _homeWidget.update(
+      track: track,
+      isPlaying: true,
+    );
+    _homeWidget.updateProgress(
+      position: Duration.zero,
+      duration: trackDur,
+    );
+
+    if (!kIsWeb) {
+      try {
+        await _player.pause();
+        await _player.seek(Duration.zero);
+      } catch (_) {}
     }
-    try {
-      await _player.stop();
-      // Crucial 500ms delay: allows ntdll.dll to fully reap the DASH segment-
-      // fetching threads and release WASAPI handles + file cache locks.
-      // Without this, the second stream writes to memory the OS still considers
-      // owned by the dying first stream's workers.
-      if (!kIsWeb) {
-        await Future.delayed(const Duration(milliseconds: 500));
-      }
-    } catch (e) {
-      print('[AudioHandler] Stop error (ignored): $e');
-    }
-
-    if (requestId != _lastRequestId) return;
-    _isDashActive = false;
 
     try {
-      final isDownloaded = _downloadManager.isDownloaded(track.id);
-      final localPath = _downloadManager.getLocalPath(track.id);
-      final bool useLocal = !kIsWeb && isDownloaded && localPath != null && PlatformHelper.fileExists(localPath);
-
       String? audioUrl;
+      bool isLocalFile = false;
 
-      if (useLocal) {
-        audioUrl = Uri.file(localPath).toString();
-        print('[AudioHandler] Playing local file: $audioUrl');
-      } else {
-        int retries = 0;
-        while (retries < 2) {
-          try {
-            final streamResult = await _addonService.getStreamResult(
-              track.addonTrackId ?? track.id, addonId: track.addonId);
-            if (requestId != _lastRequestId) return;
-
-            final url = streamResult?.url;
-            final format = streamResult?.format?.toLowerCase();
-            if (url == null) throw Exception('No stream URL found');
-
-            final bool isDash = (format == 'dash' || url.contains('<MPD') || url.contains('.mpd'));
-
-            if (isDash) {
-              if (requestId != _lastRequestId) return;
-
-              const String proxy = 'https://webdownloadproxy.thevolecitor.workers.dev/?url=';
-
-              if (kIsWeb || PlatformHelper.isWindows || PlatformHelper.isLinux) {
-                if (kIsWeb) {
-                  final manifestUri = await DashService.getManifestUri(url, proxy: proxy, trackId: track.id);
-                  DashService.init(manifestUri, proxy);
-                  _isDashActive = true;
-                  _startPositionPolling();
-
-                  final item = _toMediaItem(track);
-                  mediaItem.add(item);
-                  playbackState.add(playbackState.value.copyWith(
-                    playing: true,
-                    speed: 1.0,
-                    processingState: AudioProcessingState.ready,
-                    controls: [MediaControl.skipToPrevious, MediaControl.pause, MediaControl.stop, MediaControl.skipToNext],
-                  ));
-                  return;
-                } else {
-                  DashLocalProxyServer.stop();
-                  final manifest = await DashNativeParser.parse(url);
-                  audioUrl = await DashLocalProxyServer.start(
-                    manifest,
-                    proxyUrl: null, // As requested, do NOT use Cloudflare worker
-                    getPosition: () => _player.position.inSeconds.toDouble(),
-                  );
-                  break;
-                }
-              } else {
-                audioUrl = url;
-                break;
-              }
-            } else {
-              if (kIsWeb) DashService.stop();
-              audioUrl = url;
-              break;
-            }
-          } catch (e) {
-            print('[AudioHandler] Stream fetch retry $retries: $e');
-          }
-          retries++;
-          await Future.delayed(const Duration(milliseconds: 500));
+      if (_downloadManager.isDownloaded(track.id)) {
+        final localPath = _downloadManager.getLocalPath(track.id);
+        if (localPath != null && await File(localPath).exists()) {
+          audioUrl = localPath;
+          isLocalFile = true;
         }
       }
 
-      if (audioUrl != null && requestId == _lastRequestId) {
-        print('[AudioHandler] Opening media: $audioUrl');
-        final item = _toMediaItem(track);
+      if (!isLocalFile && _streamCache.isEnabled) {
+        final cachedPath = _streamCache.lookup(track);
+        if (cachedPath != null) {
+          audioUrl = cachedPath;
+          isLocalFile = true;
+        }
+      }
 
-        final source = AudioSource.uri(
-          Uri.parse(audioUrl),
-          headers: {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
-          tag: item,
-        );
+      if (audioUrl == null) {
+        AddonStreamResult? streamResult;
+        if (_prefetchCache.containsKey(track.id)) {
+          streamResult = _prefetchCache.remove(track.id);
+          audioUrl = streamResult?.url;
+        } else {
+          streamResult = await _addonService.getStreamResult(
+            track.addonTrackId ?? track.id,
+            addonId: track.addonId,
+            isrc: track.isrc,
+            title: track.title,
+            artist: track.artist,
+          );
+          audioUrl = streamResult?.url;
+        }
+        _currentStreamResult = streamResult;
 
-        await _player.setAudioSource(source, initialPosition: startPosition);
+        if (!kIsWeb && streamResult != null && audioUrl != null) {
+          final fmt = streamResult.format?.toLowerCase();
+          final man = streamResult.manifest?.toLowerCase();
+          final isDash = man == 'dash' ||
+              fmt == 'dash' ||
+              audioUrl.contains('<MPD') ||
+              audioUrl.contains('.mpd');
+          if (!isDash && _streamCache.isEnabled) {
+            ProxyCacheHandle? handle;
+            if (_prefetchedHandleTrackId == track.id && _prefetchedHandle != null) {
+              handle = _prefetchedHandle;
+              _prefetchedHandle = null;
+              _prefetchedHandleTrackId = null;
+            } else {
+              handle = await _streamCache.open(
+                track,
+                audioUrl,
+                format: fmt,
+                quality: streamResult.quality,
+                headers: const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+              );
+            }
+            if (handle != null) {
+              audioUrl = handle.playbackUrl;
+              _activeHandle = handle;
+            }
+          }
+        }
+      }
+
+      if (requestId != _lastRequestId) return;
+      if (audioUrl == null || audioUrl.trim().isEmpty) {
+        throw Exception('Empty audio URL returned');
+      }
+
+      _currentSourcePath = audioUrl;
+
+      // DASH check
+      final sr = _currentStreamResult;
+      final isDashStream = sr != null &&
+          (sr.manifest?.toLowerCase() == 'dash' ||
+              sr.format?.toLowerCase() == 'dash' ||
+              audioUrl.contains('<MPD') ||
+              audioUrl.contains('.mpd'));
+
+      if (isDashStream) {
+        String? mpdXml;
+        if (audioUrl.trimLeft().startsWith('<MPD') ||
+            audioUrl.trimLeft().startsWith('<?xml')) {
+          mpdXml = audioUrl;
+        } else if (audioUrl.startsWith('data:')) {
+          final idx = audioUrl.indexOf(',');
+          if (idx != -1) {
+            final meta = audioUrl.substring(0, idx);
+            final body = audioUrl.substring(idx + 1);
+            mpdXml = meta.contains('base64')
+                ? utf8.decode(base64Decode(body))
+                : Uri.decodeComponent(body);
+          }
+        } else {
+          final resp = await http.get(Uri.parse(audioUrl));
+          if (resp.statusCode == 200) {
+            mpdXml = resp.body;
+          }
+        }
+
         if (requestId != _lastRequestId) return;
-        mediaItem.add(item);
-        _player.play();
+
+        if (mpdXml != null) {
+          if (kIsWeb) {
+            _isDashActive = true;
+            final manifestUri =
+                await DashService.getManifestUri(audioUrl, trackId: track.id);
+            DashService.init(manifestUri, '');
+            _startPositionPolling();
+            _isSwitchingTrack = false;
+            _failureStreak = 0;
+            _broadcastState();
+            return;
+          } else {
+            final manifest = await DashNativeParser.parse(mpdXml);
+            final proxy = DashStreamProxy(manifest);
+            final localUri = await proxy.start();
+            _dashProxy = proxy;
+            if (requestId != _lastRequestId) {
+              await proxy.stop();
+              return;
+            }
+            _isDashActive = false;
+            await _player.open(Media(localUri.toString()), play: true);
+            _isSwitchingTrack = false;
+            _failureStreak = 0;
+            _broadcastState();
+            return;
+          }
+        }
       }
-    } catch (e, st) {
-      print('[AudioHandler] CRITICAL PLAYBACK ERROR: $e');
-      print(st);
-    } finally {
-      print('[AudioHandler] --- Playback Init Complete [ID: $requestId] ---');
-    }
-  }
 
-  MediaItem _toMediaItem(Track track) {
-    Uri? artUri;
+      _isDashActive = false;
+      _stopPositionPolling();
 
-    // ON WINDOWS: The SMTC WinRT bridge throws a C++ exception
-    // (0x80070057: 'null is not a valid absolute URI') if artUri is null.
-    // Always provide a valid HTTPS URI on Windows/Desktop.
-    const winPlaceholderArt =
-        'https://raw.githubusercontent.com/google/material-design-icons/master/png/av/music_note/materialiconsoutlined/48dp/2x/outline_music_note_black_48dp.png';
+      if (requestId != _lastRequestId) return;
 
-    if (!kIsWeb && !PlatformHelper.isAndroid) {
-      if (track.albumCover != null &&
-          track.albumCover!.isNotEmpty &&
-          track.albumCover!.startsWith('http')) {
-        artUri = Uri.parse(track.albumCover!);
+      final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
+      await _player.open(
+        Media(
+          mediaUri,
+          httpHeaders: isLocalFile
+              ? null
+              : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+          extras: {
+            'title': track.title,
+            'artist': track.artist,
+            if (track.albumTitle != null && track.albumTitle!.isNotEmpty)
+              'album': track.albumTitle,
+          },
+        ),
+        play: true,
+      );
+
+      if (requestId != _lastRequestId) return;
+      _isSwitchingTrack = false;
+      _failureStreak = 0;
+      _broadcastState();
+    } catch (e) {
+      if (requestId != _lastRequestId) return;
+      _isSwitchingTrack = false;
+      print('[AudioHandler] Failed to play ${track.title}: $e');
+      _failureStreak++;
+      if (_failureStreak < 3 && _q.hasNext) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (requestId == _lastRequestId) {
+          await skipToNext();
+        }
       } else {
-        artUri = Uri.parse(winPlaceholderArt);
-      }
-    } else {
-      if (track.albumCover != null && track.albumCover!.isNotEmpty) {
-        artUri = track.albumCover!.startsWith('http')
-            ? Uri.parse(track.albumCover!)
-            : Uri.file(track.albumCover!);
+        _broadcastState();
       }
     }
-
-    return MediaItem(
-      id: track.id,
-      album: track.albumTitle ?? '',
-      title: track.title,
-      artist: track.artist,
-      duration: track.duration != null
-          ? (track.duration! > 10000
-              ? Duration(milliseconds: track.duration!)
-              : Duration(seconds: track.duration!))
-          : null,
-      artUri: artUri,
-      extras: {'track': track.toJson()},
-    );
   }
 
-  void _shuffleQueue() {
-    if (_internalQueue.isEmpty) return;
-    final currentTrack = _currentIndex >= 0 ? _internalQueue[_currentIndex] : null;
-    _internalQueue.shuffle();
-    if (currentTrack != null) {
-      _internalQueue.removeWhere((t) => t.id == currentTrack.id);
-      _internalQueue.insert(0, currentTrack);
-      _currentIndex = 0;
+  // ========== CROSSFADE (DISABLED IN BIT-PERFECT MODE) ==========
+
+  void _cancelCrossfade() {
+    _crossfadeTimer?.cancel();
+    _crossfadeTimer = null;
+    _isCrossfading = false;
+    final cp = _crossfadePlayer;
+    _crossfadePlayer = null;
+    if (cp != null) {
+      cp.dispose().catchError((_) {});
     }
-    queue.add(_internalQueue.map(_toMediaItem).toList());
+    if (!kIsWeb && _playerInstance != null) {
+      _playerInstance!
+          .setVolume((_userVolume * 100.0).clamp(0.0, 100.0))
+          .catchError((_) {});
+    }
   }
 
-  void _unshuffleQueue() {
-    // No-op — we don't store the original order
+  void _maybeStartCrossfade(Duration position) {
+    if (kIsWeb) return;
+    // Bit-perfect / exclusive mode owns the hardware audio device: crossfade is disabled.
+    if (_settingsService.bitPerfectMode) return;
+    final crossfadeSec = _settingsService.crossfadeDuration;
+    if (crossfadeSec <= 0) return;
+    if (_isCrossfading || _isSwitchingTrack || _isAdvancing) return;
+    if (_loopMode == LoopMode.one) return;
+
+    final dur = _playerInstance?.state.duration;
+    if (dur == null || dur.inSeconds <= crossfadeSec + 3) return;
+    if (!_q.hasNext && _loopMode != LoopMode.all) return;
+
+    final timeLeft = dur - position;
+    if (timeLeft <= Duration(seconds: crossfadeSec) &&
+        timeLeft > const Duration(milliseconds: 200)) {
+      _startCrossfade(crossfadeSec);
+    }
   }
 
-  /// Volume: callers pass 0.0–1.0
-  Future<void> setVolume(double volume) async {
-    await _player.setVolume(volume.clamp(0.0, 1.0));
+  Future<void> _startCrossfade(int crossfadeSec) async {
+    if (_isCrossfading || _isSwitchingTrack) return;
+    if (_settingsService.bitPerfectMode) return;
+    final nextIndex = _q.hasNext
+        ? _q.currentIndex + 1
+        : (_loopMode == LoopMode.all && _q.isNotEmpty ? 0 : -1);
+    if (nextIndex < 0 || nextIndex >= _q.length) return;
+
+    final nextTrack = _q.tracks[nextIndex];
+    final outgoing = _playerInstance;
+    if (outgoing == null) return;
+    final int sourceRequestId = _lastRequestId;
+
+    Player? incoming;
+    try {
+      String? audioUrl;
+      bool isLocalFile = false;
+      AddonStreamResult? nextStreamResult;
+
+      if (_downloadManager.isDownloaded(nextTrack.id)) {
+        final localPath = _downloadManager.getLocalPath(nextTrack.id);
+        if (localPath != null && await File(localPath).exists()) {
+          audioUrl = localPath;
+          isLocalFile = true;
+        }
+      }
+
+      if (!isLocalFile) {
+        final cachedPath =
+            _streamCache.isEnabled ? _streamCache.lookup(nextTrack) : null;
+        if (cachedPath != null) {
+          audioUrl = cachedPath;
+          isLocalFile = true;
+        } else if (_prefetchCache.containsKey(nextTrack.id)) {
+          nextStreamResult = _prefetchCache.remove(nextTrack.id);
+          audioUrl = nextStreamResult?.url;
+        } else {
+          nextStreamResult = await _addonService.getStreamResult(
+            nextTrack.addonTrackId ?? nextTrack.id,
+            addonId: nextTrack.addonId,
+            isrc: nextTrack.isrc,
+            title: nextTrack.title,
+            artist: nextTrack.artist,
+          );
+          audioUrl = nextStreamResult?.url;
+        }
+      }
+
+      if (sourceRequestId != _lastRequestId ||
+          _isSwitchingTrack ||
+          _settingsService.bitPerfectMode) {
+        return;
+      }
+      if (audioUrl == null || audioUrl.trim().isEmpty) return;
+
+      final fmt = nextStreamResult?.format?.toLowerCase();
+      final manifest = nextStreamResult?.manifest?.toLowerCase();
+      if (manifest == 'dash' || fmt == 'dash' || audioUrl.contains('.mpd')) {
+        return;
+      }
+
+      incoming = _createPlayer();
+      _crossfadePlayer = incoming;
+      await _configurePlayer(incoming);
+      await incoming.setVolume(0.0);
+
+      final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
+      await incoming.open(
+        Media(
+          mediaUri,
+          httpHeaders: isLocalFile
+              ? null
+              : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+        ),
+        play: true,
+      );
+
+      if (sourceRequestId != _lastRequestId ||
+          _isSwitchingTrack ||
+          _settingsService.bitPerfectMode) {
+        await incoming.dispose();
+        if (_crossfadePlayer == incoming) _crossfadePlayer = null;
+        return;
+      }
+
+      _isCrossfading = true;
+      _q.currentIndex = nextIndex;
+      _currentStreamResult = nextStreamResult;
+      _currentSourcePath = audioUrl;
+      _releaseCacheHandle();
+
+      final trackDur = (nextTrack.duration != null && nextTrack.duration! > 0)
+          ? Duration(seconds: nextTrack.duration!)
+          : Duration.zero;
+      _currentTrackController
+          .add(CurrentTrackEvent(track: nextTrack, duration: trackDur));
+      _homeWidget.update(
+        track: nextTrack,
+        isPlaying: true,
+      );
+      _homeWidget.updateProgress(
+        position: Duration.zero,
+        duration: trackDur,
+      );
+      _broadcastQueue();
+      _maybeTopUp();
+
+      final totalMs = math.max(1000, crossfadeSec * 1000);
+      final startedAt = DateTime.now();
+
+      _crossfadeTimer?.cancel();
+      _crossfadeTimer =
+          Timer.periodic(const Duration(milliseconds: 50), (timer) async {
+        if (!_isCrossfading ||
+            _crossfadePlayer != incoming ||
+            sourceRequestId != _lastRequestId ||
+            _settingsService.bitPerfectMode) {
+          timer.cancel();
+          return;
+        }
+
+        final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+        final t = (elapsed / totalMs).clamp(0.0, 1.0);
+
+        final outVol = _userVolume * 100.0 * math.cos(t * math.pi / 2);
+        final inVol = _userVolume * 100.0 * math.sin(t * math.pi / 2);
+
+        try {
+          await outgoing.setVolume(outVol.clamp(0.0, 100.0));
+          await incoming!.setVolume(inVol.clamp(0.0, 100.0));
+        } catch (_) {}
+
+        if (t >= 1.0) {
+          timer.cancel();
+          _crossfadeTimer = null;
+          _isCrossfading = false;
+          _crossfadePlayer = null;
+
+          // Release OS MediaSession on outgoing before activating on incoming.
+          try {
+            await outgoing.setMediaSession(null);
+          } catch (_) {}
+
+          for (final sub in _subscriptions) {
+            sub.cancel();
+          }
+          _subscriptions.clear();
+          _playerInstance = incoming;
+          _lastRequestId++;
+          _setupPlayerListeners(incoming!);
+          await incoming.setVolume((_userVolume * 100.0).clamp(0.0, 100.0));
+          await _updateMediaSession(nextTrack, duration: trackDur);
+          _broadcastState();
+
+          try {
+            await outgoing.stop();
+            await outgoing.dispose();
+          } catch (_) {}
+        }
+      });
+    } catch (e) {
+      print('[AudioHandler] Crossfade failed: $e');
+      _isCrossfading = false;
+      _crossfadeTimer?.cancel();
+      _crossfadeTimer = null;
+      if (incoming != null && _crossfadePlayer == incoming) {
+        _crossfadePlayer = null;
+        incoming.dispose().catchError((_) {});
+      }
+      outgoing
+          .setVolume((_userVolume * 100.0).clamp(0.0, 100.0))
+          .catchError((_) {});
+    }
   }
 
-  @override
-  Future<void> skipToQueueItem(int index) async => await _playQueueItem(index);
+  // ========== QUEUE OPERATIONS ==========
+
+  Future<void> skipToQueueItem(int index) async {
+    _failureStreak = 0;
+    await _playQueueItem(index);
+  }
 
   Future<void> removeFromQueue(int index) async {
-    if (index >= 0 && index < _internalQueue.length) {
-      bool isCurrent = index == _currentIndex;
-      _internalQueue.removeAt(index);
-      queue.add(_internalQueue.map(_toMediaItem).toList());
-      if (index < _currentIndex) _currentIndex--;
-      if (isCurrent) {
-        if (_internalQueue.isEmpty) {
-          stop();
-        } else {
-          if (_currentIndex >= _internalQueue.length) _currentIndex = 0;
-          _playQueueItem(_currentIndex);
-        }
+    if (index < 0 || index >= _q.length) return;
+    final wasCurrent = _q.removeAt(index);
+    _broadcastQueue();
+    if (wasCurrent) {
+      if (_q.isEmpty) {
+        await stop();
+      } else {
+        if (_q.currentIndex >= _q.length) _q.currentIndex = 0;
+        await _playQueueItem(_q.currentIndex);
       }
     }
+  }
+
+  Future<void> reorderQueue(int oldIndex, int newIndex) async {
+    _q.reorder(oldIndex, newIndex);
+    _broadcastQueue();
+    _broadcastState();
   }
 
   Future<void> insertNext(Track track) async {
-    if (_internalQueue.isEmpty) {
+    if (_q.isEmpty) {
       await setRequestQueue([track]);
       return;
     }
-    _internalQueue.insert(_currentIndex + 1, track);
-    queue.add(_internalQueue.map(_toMediaItem).toList());
+    _q.insertNext(track);
+    _broadcastQueue();
   }
 
   Future<void> addTrackToQueue(Track track) async {
-    if (_internalQueue.isEmpty) {
+    if (_q.isEmpty) {
       await setRequestQueue([track]);
       return;
     }
-    _internalQueue.add(track);
-    queue.add(_internalQueue.map(_toMediaItem).toList());
+    _q.addToEnd(track);
+    _broadcastQueue();
   }
-
-  @override
-  Future<void> onTaskRemoved() async => await stop();
 
   void _startPositionPolling() {
     if (!kIsWeb) return;
@@ -510,11 +1328,8 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
       if (_isDashActive) {
         final pos = DashService.getPosition();
         final dur = DashService.getDuration();
-        playbackState.add(playbackState.value.copyWith(
-          updatePosition: Duration(seconds: pos.toInt()),
-          speed: 1.0,
-          bufferedPosition: Duration(seconds: pos.toInt() + 10),
-        ));
+        final posDur = Duration(seconds: pos.toInt());
+        _positionController.add(posDur);
         if (dur > 0 && pos >= dur - 0.5) {
           timer.cancel();
           skipToNext();
@@ -530,15 +1345,25 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
     _positionTimer = null;
   }
 
-  @override
-  Future<void> customAction(String name, [Map<String, dynamic>? extras]) async {
-    if (name == 'dispose') {
-      for (final sub in _subscriptions) {
-        sub.cancel();
-      }
-      _subscriptions.clear();
-      await _player.dispose();
-      DashLocalProxyServer.stop();
+  Future<void> dispose() async {
+    _cancelCrossfade();
+    await _stopDashProxy();
+    _settingsService.removeListener(_onSettingsChanged);
+    _prefetchedHandle?.cancel();
+    _prefetchedHandle = null;
+    _prefetchedHandleTrackId = null;
+    _releaseCacheHandle();
+    for (final sub in _subscriptions) {
+      sub.cancel();
     }
+    _subscriptions.clear();
+    if (_playerInstance != null) {
+      await _playerInstance!.dispose();
+      _playerInstance = null;
+    }
+    await _playbackController.close();
+    await _currentTrackController.close();
+    await _queueController.close();
+    await _positionController.close();
   }
 }

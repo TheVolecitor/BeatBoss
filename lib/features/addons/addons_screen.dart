@@ -1,9 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/models/addon_models.dart';
 import '../../core/services/addon_service.dart';
+import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/platform_helper.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'addon_install_dialog.dart';
 
@@ -26,55 +30,52 @@ class AddonsScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (!addonService.installedAddons.any((a) => a.id == 'io.thevolecitor.beatboss-sync'))
-            _buildSyncSetupWidget(context, isDark),
-          Expanded(
-            child: addonService.installedAddons.isEmpty
-                ? _buildEmptyState(context, isDark)
-                : _buildAddonsList(context, addonService, isDark),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: Column(
+            children: [
+              if (!addonService.installedAddons.any((a) => a.id == 'io.thevolecitor.beatboss-sync'))
+                _buildSyncSetupWidget(context, isDark),
+              Expanded(
+                child: addonService.installedAddons.isEmpty
+                    ? _buildEmptyState(context, isDark)
+                    : _buildAddonsList(context, addonService, isDark),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildSyncSetupWidget(BuildContext context, bool isDark) {
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.primaryGreen, width: 1.5),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.cloud_sync, color: AppTheme.primaryGreen, size: 36),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('BeatBoss Sync', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                const SizedBox(height: 4),
-                Text('Sync favourites across devices.', style: TextStyle(fontSize: 12, color: isDark ? Colors.white70 : Colors.black87)),
-              ],
-            ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.05),
           ),
-          ElevatedButton(
-            onPressed: () {
-              launchUrl(Uri.parse('https://beatboss-sync-addon.thevolecitor.qzz.io'));
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryGreen,
-              foregroundColor: Colors.black,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            ),
-            child: const Text('Setup', style: TextStyle(fontWeight: FontWeight.bold)),
-          )
-        ],
+        ),
+        tileColor: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+        leading: Icon(Icons.cloud_sync, color: AppTheme.primaryGreen, size: 32),
+        title: const Text('BeatBoss Sync', style: TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: const Text('Sync favourites across devices.'),
+        trailing: ElevatedButton(
+          onPressed: () {
+            launchUrl(Uri.parse('https://beatboss-sync-addon.thevolecitor.qzz.io'));
+          },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.primaryGreen,
+            foregroundColor: Colors.black,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            elevation: 0,
+          ),
+          child: const Text('Setup', style: TextStyle(fontWeight: FontWeight.bold)),
+        ),
       ),
     );
   }
@@ -108,24 +109,54 @@ class AddonsScreen extends StatelessWidget {
 
   Widget _buildAddonsList(
       BuildContext context, AddonService addonService, bool isDark) {
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: addonService.installedAddons.length,
-      itemBuilder: (context, index) {
-        final addon = addonService.installedAddons[index];
-        final isActive = addonService.activeAddonId == addon.id;
-        
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: _AddonCard(
-            addon: addon,
-            isActive: isActive,
-            isDark: isDark,
-            onSetActive: () => addonService.setActiveAddon(addon.id),
-            onUninstall: () => _confirmUninstall(context, addonService, addon),
+    final total = addonService.installedAddons.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          child: Text(
+            'Use the arrows to set fallback priority. Toggle an addon off to temporarily disable it.',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: isDark ? Colors.white54 : Colors.black54,
+            ),
           ),
-        );
-      },
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: total,
+            itemBuilder: (context, index) {
+              final addon = addonService.installedAddons[index];
+              final isActive = addonService.activeAddonId == addon.id;
+              final isEnabled = addonService.isAddonEnabled(addon.id);
+
+              return Padding(
+                key: ValueKey(addon.id),
+                padding: const EdgeInsets.only(bottom: 14),
+                child: _AddonCard(
+                  addon: addon,
+                  displayName: addonService.displayNameFor(addon),
+                  isActive: isActive,
+                  isEnabled: isEnabled,
+                  isDark: isDark,
+                  canMoveUp: index > 0,
+                  canMoveDown: index < total - 1,
+                  onMoveUp: () => addonService.reorderAddons(index, index - 1),
+                  onMoveDown: () =>
+                      addonService.reorderAddons(index, index + 1),
+                  onToggleEnabled: (val) =>
+                      addonService.setAddonEnabled(addon.id, val),
+                  onSetActive: () => addonService.setActiveAddon(addon.id),
+                  onUninstall: () =>
+                      _confirmUninstall(context, addonService, addon),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -166,15 +197,29 @@ class AddonsScreen extends StatelessWidget {
 
 class _AddonCard extends StatelessWidget {
   final AddonManifest addon;
+  final String displayName;
   final bool isActive;
+  final bool isEnabled;
   final bool isDark;
+  final bool canMoveUp;
+  final bool canMoveDown;
+  final VoidCallback onMoveUp;
+  final VoidCallback onMoveDown;
+  final ValueChanged<bool> onToggleEnabled;
   final VoidCallback onSetActive;
   final VoidCallback onUninstall;
 
   const _AddonCard({
     required this.addon,
+    required this.displayName,
     required this.isActive,
+    required this.isEnabled,
     required this.isDark,
+    required this.canMoveUp,
+    required this.canMoveDown,
+    required this.onMoveUp,
+    required this.onMoveDown,
+    required this.onToggleEnabled,
     required this.onSetActive,
     required this.onUninstall,
   });
@@ -185,7 +230,10 @@ class _AddonCard extends StatelessWidget {
     final injectedWidget =
         addonService.getUserAddonHandler(addon.id)?.buildAddonPageWidget(context);
 
-    return Container(
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 200),
+      opacity: isEnabled ? 1.0 : 0.6,
+      child: Container(
       decoration: BoxDecoration(
         color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
         borderRadius: BorderRadius.circular(16),
@@ -196,33 +244,10 @@ class _AddonCard extends StatelessWidget {
           width: isActive ? 2 : 1,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          if (isActive)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              decoration: const BoxDecoration(
-                color: AppTheme.primaryGreen,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(14),
-                  topRight: Radius.circular(14),
-                ),
-              ),
-              child: const Center(
-                child: Text(
-                  'ACTIVE SEARCH PROVIDER',
-                  style: TextStyle(
-                    color: Colors.black,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1,
-                  ),
-                ),
-              ),
-            ),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -230,29 +255,40 @@ class _AddonCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      width: 56,
-                      height: 56,
+                      width: 64,
+                      height: 64,
                       decoration: BoxDecoration(
                         color: isDark ? Colors.white10 : Colors.black12,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                       child: addon.icon != null
                           ? ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.network(addon.icon!, fit: BoxFit.cover),
+                              borderRadius: BorderRadius.circular(14),
+                              child: addon.icon!.startsWith('assets/')
+                                  ? Image.asset(addon.icon!, fit: BoxFit.cover)
+                                  : CachedNetworkImage(
+                                      imageUrl: addon.icon!,
+                                      fit: BoxFit.cover,
+                                      memCacheWidth: 200,
+                                    ),
                             )
-                          : const Icon(Icons.extension, size: 28),
+                          : const Icon(Icons.extension, size: 32),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            addon.name,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
+                          Padding(
+                            padding: EdgeInsets.only(right: isActive ? 124 : 64),
+                            child: Text(
+                              displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -267,7 +303,7 @@ class _AddonCard extends StatelessWidget {
                                 ),
                                 child: Text(
                                   addon.addonTypeLabel,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
                                       color: AppTheme.primaryGreen),
@@ -307,7 +343,7 @@ class _AddonCard extends StatelessWidget {
                   ],
                 ),
                 if (addon.description != null) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                   Text(
                     addon.description!,
                     style: TextStyle(
@@ -323,7 +359,7 @@ class _AddonCard extends StatelessWidget {
                   children: addon.resources.map((res) {
                     return Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
+                          horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
                         color: isDark ? Colors.white10 : Colors.black12,
                         borderRadius: BorderRadius.circular(16),
@@ -331,7 +367,7 @@ class _AddonCard extends StatelessWidget {
                       child: Text(
                         res.toUpperCase(),
                         style: const TextStyle(
-                            fontSize: 10, fontWeight: FontWeight.w600),
+                            fontSize: 10, fontWeight: FontWeight.bold),
                       ),
                     );
                   }).toList(),
@@ -345,33 +381,538 @@ class _AddonCard extends StatelessWidget {
                 
                 const SizedBox(height: 16),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    if (!addon.isBuiltIn)
-                      TextButton.icon(
-                        onPressed: onUninstall,
-                        icon: const Icon(Icons.delete_outline, size: 18),
-                        label: const Text('Uninstall'),
-                        style: TextButton.styleFrom(foregroundColor: Colors.red),
-                      ),
-                    const SizedBox(width: 8),
-                    if (!isActive && addon.supportsSearch)
-                      ElevatedButton(
-                        onPressed: onSetActive,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isDark ? Colors.white10 : Colors.black12,
-                          foregroundColor: isDark ? Colors.white : Colors.black,
-                          elevation: 0,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Switch.adaptive(
+                          value: isEnabled,
+                          activeThumbColor: AppTheme.primaryGreen,
+                          onChanged: onToggleEnabled,
                         ),
-                        child: const Text('Set Active'),
+                        Text(
+                          isEnabled ? 'Enabled' : 'Disabled',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isEnabled
+                                ? AppTheme.primaryGreen
+                                : (isDark ? Colors.white38 : Colors.black38),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 2,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () async {
+                                try {
+                                  final reloaded =
+                                      await addonService.reloadAddon(addon.id);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                            'Reloaded ${reloaded.name} (v${reloaded.version})'),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Reload failed: $e'),
+                                        backgroundColor: Colors.red,
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                              icon: const Icon(Icons.refresh_rounded, size: 20),
+                              tooltip: 'Reload Manifest',
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  _showAddonSettingsDialog(context, addon),
+                              icon: const Icon(Icons.settings_outlined,
+                                  size: 20),
+                              tooltip: 'Addon Settings',
+                            ),
+                            if (!addon.isBuiltIn)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: onUninstall,
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 20, color: Colors.red),
+                                tooltip: 'Uninstall',
+                              ),
+                            if (isEnabled && !isActive && addon.supportsSearch)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: ElevatedButton(
+                                  onPressed: onSetActive,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.primaryGreen
+                                        .withValues(alpha: isDark ? 0.2 : 0.15),
+                                    foregroundColor: AppTheme.primaryGreen,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
+                                  ),
+                                  child: const Text('Set Active',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
+                    ),
                   ],
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            top: 12,
+            right: 12,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isActive)
+                  Container(
+                    margin: const EdgeInsets.only(right: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryGreen,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      'ACTIVE',
+                      style: TextStyle(
+                        color: Colors.black,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                  ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  tooltip: 'Move up',
+                  onPressed: canMoveUp ? onMoveUp : null,
+                  icon: Icon(
+                    Icons.keyboard_arrow_up_rounded,
+                    size: 20,
+                    color: canMoveUp
+                        ? (isDark ? Colors.white70 : Colors.black54)
+                        : (isDark ? Colors.white12 : Colors.black12),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  tooltip: 'Move down',
+                  onPressed: canMoveDown ? onMoveDown : null,
+                  icon: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 20,
+                    color: canMoveDown
+                        ? (isDark ? Colors.white70 : Colors.black54)
+                        : (isDark ? Colors.white12 : Colors.black12),
+                  ),
                 ),
               ],
             ),
           ),
         ],
       ),
+    ),
     );
+  }
+}
+
+void _showAddonSettingsDialog(BuildContext context, AddonManifest addon) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => _AddonSettingsPage(addon: addon),
+    ),
+  );
+}
+
+class _AddonSettingsPage extends StatefulWidget {
+  final AddonManifest addon;
+  const _AddonSettingsPage({required this.addon});
+
+  @override
+  State<_AddonSettingsPage> createState() => _AddonSettingsPageState();
+}
+
+class _AddonSettingsPageState extends State<_AddonSettingsPage> {
+  late final TextEditingController _nameCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final settings = context.read<SettingsService>();
+    _nameCtrl = TextEditingController(
+      text: settings.getAddonDisplayName(widget.addon.id) ?? widget.addon.name,
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveDisplayName(SettingsService settings) async {
+    final custom = _nameCtrl.text.trim();
+    await settings.setAddonDisplayName(
+      widget.addon.id,
+      (custom.isEmpty || custom == widget.addon.name) ? null : custom,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final stored = settings.getAddonSettings(widget.addon.id);
+    final noticesOn = settings.getAddonNotificationsEnabled(widget.addon.id);
+    final addon = widget.addon;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Addon Settings'),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+            children: [
+              // Addon Header Card
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.black.withValues(alpha: 0.06),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: isDark ? Colors.white10 : Colors.black12,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: addon.icon != null
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: addon.icon!.startsWith('assets/')
+                                  ? Image.asset(addon.icon!, fit: BoxFit.cover)
+                                  : CachedNetworkImage(
+                                      imageUrl: addon.icon!,
+                                      fit: BoxFit.cover,
+                                      memCacheWidth: 200,
+                                    ),
+                            )
+                          : const Icon(Icons.extension_rounded, size: 28),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            addon.name,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${addon.id}  •  v${addon.version}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.white54 : Colors.black54,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 24),
+              _settingsGroupLabel('GENERAL', isDark),
+              _settingsCard(
+                isDark: isDark,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: TextField(
+                      controller: _nameCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Display name',
+                        helperText:
+                            'Cosmetic only; does not change how the addon works.',
+                        filled: true,
+                        fillColor: (isDark ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.04),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        suffixIcon: IconButton(
+                          icon: const Icon(Icons.check_rounded),
+                          tooltip: 'Save name',
+                          onPressed: () => _saveDisplayName(settings),
+                        ),
+                      ),
+                      onChanged: (_) => _saveDisplayName(settings),
+                    ),
+                  ),
+                  if (addon.supportsNotifications) ...[
+                    Divider(
+                      height: 1,
+                      color: isDark
+                          ? Colors.white10
+                          : Colors.black.withValues(alpha: 0.06),
+                    ),
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 4),
+                      title: const Text('Notifications'),
+                      subtitle:
+                          const Text('Show status notices from this addon'),
+                      value: noticesOn,
+                      activeThumbColor: AppTheme.primaryGreen,
+                      onChanged: (v) =>
+                          settings.setAddonNotificationsEnabled(addon.id, v),
+                    ),
+                  ],
+                ],
+              ),
+
+              if (addon.settings.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                _settingsGroupLabel('CONFIGURATION', isDark),
+                _settingsCard(
+                  isDark: isDark,
+                  children: [
+                    for (var i = 0; i < addon.settings.length; i++) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          color: isDark
+                              ? Colors.white10
+                              : Colors.black.withValues(alpha: 0.06),
+                        ),
+                      _buildSettingField(
+                        field: addon.settings[i],
+                        stored: stored,
+                        isDark: isDark,
+                        onChanged: (key, val) =>
+                            settings.setAddonSetting(addon.id, key, val),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _settingsGroupLabel(String title, bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 6, bottom: 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.1,
+          color: isDark ? Colors.white54 : Colors.black54,
+        ),
+      ),
+    );
+  }
+
+  Widget _settingsCard({required bool isDark, required List<Widget> children}) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : Colors.black.withValues(alpha: 0.06),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+}
+
+Widget _buildSettingField({
+  required AddonSettingField field,
+  required Map<String, dynamic> stored,
+  required bool isDark,
+  required Future<void> Function(String key, dynamic val) onChanged,
+}) {
+  if (field.perNetwork && !kIsWeb && PlatformHelper.isAndroid) {
+    final wifiKey = '${field.key}_wifi';
+    final cellularKey = '${field.key}_cellular';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildSingleSettingControl(
+          field: field,
+          storageKey: wifiKey,
+          label: '${field.label} (Wi-Fi)',
+          current: stored[wifiKey] ?? stored[field.key] ?? field.defaultValue,
+          isDark: isDark,
+          onChanged: onChanged,
+        ),
+        Divider(
+          height: 1,
+          color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
+        ),
+        _buildSingleSettingControl(
+          field: field,
+          storageKey: cellularKey,
+          label: '${field.label} (Cellular)',
+          current:
+              stored[cellularKey] ?? stored[field.key] ?? field.defaultValue,
+          isDark: isDark,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+  return _buildSingleSettingControl(
+    field: field,
+    storageKey: field.key,
+    label: field.label,
+    current: stored[field.key] ?? field.defaultValue,
+    isDark: isDark,
+    onChanged: onChanged,
+  );
+}
+
+Widget _buildSingleSettingControl({
+  required AddonSettingField field,
+  required String storageKey,
+  required String label,
+  required dynamic current,
+  required bool isDark,
+  required Future<void> Function(String key, dynamic val) onChanged,
+}) {
+  switch (field.type) {
+    case 'toggle':
+      return SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        title: Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
+        subtitle: field.help != null ? Text(field.help!) : null,
+        value: current == true || current?.toString() == 'true',
+        activeThumbColor: AppTheme.primaryGreen,
+        onChanged: (v) => onChanged(storageKey, v),
+      );
+    case 'select':
+      final value = current?.toString();
+      final valid = field.options.any((o) => o.value == value)
+          ? value
+          : (field.options.isNotEmpty ? field.options.first.value : null);
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: DropdownButtonFormField<String>(
+          initialValue: valid,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: label,
+            helperText: field.help,
+            helperMaxLines: 3,
+            filled: true,
+            fillColor: (isDark ? Colors.white : Colors.black)
+                .withValues(alpha: 0.04),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+          items: [
+            for (final opt in field.options)
+              DropdownMenuItem(
+                value: opt.value,
+                child: Text(
+                  opt.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: (v) {
+            if (v != null) onChanged(storageKey, v);
+          },
+        ),
+      );
+    default:
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: TextFormField(
+          initialValue: current?.toString() ?? '',
+          maxLength: field.maxLength,
+          keyboardType:
+              field.type == 'number' ? TextInputType.number : TextInputType.text,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: field.placeholder,
+            helperText: field.help,
+            filled: true,
+            fillColor: (isDark ? Colors.white : Colors.black)
+                .withValues(alpha: 0.04),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+          onChanged: (v) => onChanged(storageKey, v),
+        ),
+      );
   }
 }

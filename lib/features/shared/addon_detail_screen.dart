@@ -9,7 +9,15 @@ import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/models/models.dart';
 import '../../core/models/addon_models.dart';
+import '../../core/recommendations/rec_models.dart';
+import '../../core/recommendations/recommendation_service.dart';
+import '../../core/utils/app_toast.dart';
+import '../queue/queue_widgets.dart';
+import 'artist_navigation.dart';
+import 'media_card.dart';
+import 'shelf_section.dart';
 import 'track_list_tile.dart';
+import 'track_menu.dart';
 import 'batch_download_dialog.dart';
 import '../player/player_bar.dart';
 
@@ -42,7 +50,15 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
   String? _subtitle;
   String? _artwork;
   List<Track> _tracks = [];
+  List<AddonAlbum> _albums = [];
+  List<AddonPlaylist> _playlists = [];
   String? _error;
+
+  /// "Fans also like <artist>" (artist pages only).
+  RecShelf? _fans;
+
+  bool _selectionMode = false;
+  final Set<String> _selectedTrackIds = {};
 
   @override
   void initState() {
@@ -76,8 +92,11 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             _artwork = artist.artworkURL;
 
             _tracks = artist.topTracks?.map((at) => _mapToTrack(at)).toList() ?? [];
+            _albums = artist.albums ?? [];
+            _playlists = artist.playlists ?? [];
             _isLoading = false;
           });
+          _loadFans(artist.name);
         }
       } else if (widget.type == AddonDetailType.playlist) {
         final playlist = await addonService.getPlaylistDetail(widget.id, addonId: widget.addonId);
@@ -101,6 +120,181 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     }
   }
 
+  /// Shows the cached "Fans also like" row at once, then refreshes it.
+  Future<void> _loadFans(String artist) async {
+    final recs = context.read<RecommendationService>();
+    final cached = recs.cachedSimilarArtists(artist);
+    if (cached != null && cached.artists.isNotEmpty && mounted) {
+      setState(() => _fans = cached);
+    }
+    final fresh = await recs.similarArtistsShelf(artist);
+    if (!mounted || fresh == null || fresh.artists.isEmpty) return;
+    setState(() => _fans = fresh);
+  }
+
+  bool get _isArtist => widget.type == AddonDetailType.artist;
+
+  /// Starts a radio from the artist's first top track.
+  Future<void> _artistRadio() async {
+    if (_tracks.isEmpty) return;
+    await startRadioWithFeedback(
+        context, context.read<AudioPlayerService>(), _tracks.first);
+  }
+
+  /// Opens a similar artist's page, or starts their radio when the addon
+  /// doesn't know them.
+  Future<void> _openSimilarArtist(String name) async {
+    if (await openArtistByName(context, name) || !mounted) return;
+    final recs = context.read<RecommendationService>();
+    final player = context.read<AudioPlayerService>();
+    final track = await recs.firstPlayableTopTrack(name);
+    if (!mounted) return;
+    if (track == null) {
+      AppToast.show(context, 'Could not find $name', isError: true);
+      return;
+    }
+    await startRadioWithFeedback(context, player, track);
+  }
+
+  Future<void> _showAlbumContextMenu(
+      AddonAlbum album, Offset globalPosition) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final position = RelativeRect.fromRect(
+      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+      Offset.zero & overlay.size,
+    );
+    final action = await showMenu<String>(
+      context: context,
+      position: position,
+      items: const [
+        PopupMenuItem(
+          value: 'add_library',
+          child: Row(
+            children: [
+              Icon(Icons.library_add, size: 18),
+              SizedBox(width: 10),
+              Text('Add Album to Library'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'download',
+          child: Row(
+            children: [
+              Icon(Icons.download_rounded, size: 18),
+              SizedBox(width: 10),
+              Text('Download Album'),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (action == null || !mounted) return;
+    final addons = context.read<AddonService>();
+    final details =
+        await addons.getAlbumDetail(album.id, addonId: album.addonId);
+    if (!mounted) return;
+    final albumTracks =
+        details?.tracks?.map(_mapToTrack).toList() ?? <Track>[];
+    if (albumTracks.isEmpty) {
+      AppToast.show(context, 'No tracks found in "${album.title}"',
+          isError: true);
+      return;
+    }
+    if (action == 'add_library') {
+      await showAddTracksToLibrarySheet(context, albumTracks);
+    } else if (action == 'download') {
+      showDialog(
+        context: context,
+        builder: (_) => BatchDownloadDialog(tracks: albumTracks),
+      );
+    }
+  }
+
+  Widget _buildAlbums() {
+    if (!_isArtist || _albums.isEmpty) return const SizedBox.shrink();
+    return ShelfSection(
+      title: 'Albums',
+      height: 215,
+      children: [
+        for (final album in _albums)
+          MediaCard(
+            key: ValueKey('album:${album.id}'),
+            imageUrl: album.artworkURL,
+            title: album.title,
+            subtitle: album.year ?? album.artist,
+            onSecondaryTapUp: (details) =>
+                _showAlbumContextMenu(album, details.globalPosition),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AddonDetailScreen(
+                  id: album.id,
+                  type: AddonDetailType.album,
+                  addonId: album.addonId,
+                  initialTitle: album.title,
+                  initialArtwork: album.artworkURL,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPlaylists() {
+    if (!_isArtist || _playlists.isEmpty) return const SizedBox.shrink();
+    return ShelfSection(
+      title: 'Playlists',
+      height: 215,
+      children: [
+        for (final playlist in _playlists)
+          MediaCard(
+            key: ValueKey('playlist:${playlist.id}'),
+            imageUrl: playlist.artworkURL,
+            title: playlist.title,
+            subtitle: playlist.creator ?? 'Playlist',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AddonDetailScreen(
+                  id: playlist.id,
+                  type: AddonDetailType.playlist,
+                  addonId: playlist.addonId,
+                  initialTitle: playlist.title,
+                  initialArtwork: playlist.artworkURL,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildFans() {
+    final fans = _fans;
+    if (!_isArtist || fans == null || fans.artists.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return ShelfSection(
+      title: fans.title,
+      height: 205,
+      children: [
+        for (final a in fans.artists)
+          MediaCard(
+            key: ValueKey(a.name),
+            imageUrl: a.imageUrl,
+            title: a.name,
+            subtitle: 'Artist',
+            circle: true,
+            onTap: () => _openSimilarArtist(a.name),
+          ),
+      ],
+    );
+  }
+
   Track _mapToTrack(AddonTrack at) {
     return Track(
       id: at.id,
@@ -110,6 +304,8 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
       duration: at.duration,
       albumCover: at.artworkURL,
       addonId: widget.addonId,
+      infoText: at.infoText,
+      isPodcast: at.isPodcast || widget.id.startsWith('MPSP'),
     );
   }
 
@@ -117,159 +313,544 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
   Widget build(BuildContext context) {
     final isDark = context.watch<SettingsService>().isDarkMode;
     final player = context.read<AudioPlayerService>();
+    final isDesktop = MediaQuery.of(context).size.width >= 768;
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
-      body: CustomScrollView(
-        slivers: [
-          _buildAppBar(isDark),
-          if (_isLoading)
-            const SliverFillRemaining(
-              child: Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen)),
-            )
-          else if (_error != null)
-            SliverFillRemaining(
-              child: Center(child: Text(_error!, style: const TextStyle(color: Colors.red))),
-            )
-          else if (_tracks.isEmpty)
-            const SliverFillRemaining(
-              child: Center(child: Text('No tracks found', style: TextStyle(color: Colors.white54))),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    return TrackListTile(
-                      track: _tracks[index],
-                      tracks: _tracks,
-                      index: index,
-                    );
-                  },
-                  childCount: _tracks.length,
-                ),
-              ),
-            ),
-        ],
-      ),
-      floatingActionButton: _tracks.isNotEmpty ? Padding(
-        padding: const EdgeInsets.only(bottom: 70), // Avoid overlap with PlayerBar
-        child: FloatingActionButton.extended(
-          onPressed: () => player.playAll(_tracks),
-          backgroundColor: AppTheme.primaryGreen,
-          icon: const Icon(Icons.play_arrow, color: Colors.black),
-          label: const Text('PLAY ALL', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        ),
-      ) : null,
-      bottomNavigationBar: const PlayerBar(),
+      body: isDesktop
+        ? _buildDesktopSplitPane(context, isDark, player)
+        : _buildMobileView(context, isDark, player),
+      bottomNavigationBar: const PlayerBar(avoidBottomInset: true),
     );
   }
 
-  Widget _buildAppBar(bool isDark) {
-    return SliverAppBar(
-      expandedHeight: 350, // Increased for a more premium look
-      pinned: true,
-      backgroundColor: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
-      flexibleSpace: FlexibleSpaceBar(
-        background: Stack(
-          fit: StackFit.expand,
+  Widget _buildDesktopSplitPane(BuildContext context, bool isDark, AudioPlayerService player) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Full-screen Glassmorphic Backdrop
+        if (_artwork != null)
+          CachedNetworkImage(
+            imageUrl: _artwork!,
+            fit: BoxFit.cover,
+            memCacheWidth: 400,
+            errorWidget: (_, __, ___) => Container(color: Colors.grey[900]),
+          )
+        else
+          Container(color: Colors.grey[900]),
+        
+        BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+          child: Container(
+            color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.7), // Full screen blur
+          ),
+        ),
+
+        // Foreground Content
+        Row(
           children: [
-            // Blurred Background
-            if (_artwork != null)
-              CachedNetworkImage(
-                imageUrl: _artwork!,
-                fit: BoxFit.cover,
-                errorWidget: (_, __, ___) => Container(color: Colors.grey[900]),
-              )
-            else
-              Container(color: Colors.grey[900]),
-            
-            // Blur overlay
-            BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.3),
-                      (isDark ? AppTheme.darkBackground : AppTheme.lightBackground).withValues(alpha: 0.9),
-                      isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+            // Left Sidebar
+            SizedBox(
+              width: 350,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(24.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Top Row: Back button, Add to Library & Download
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const BackButton(color: Colors.white),
+                          if (_tracks.isNotEmpty)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  onPressed: () => showAddTracksToLibrarySheet(
+                                      context, _tracks),
+                                  icon: const Icon(Icons.library_add_rounded,
+                                      color: Colors.white),
+                                  tooltip: 'Add All to Library',
+                                ),
+                                IconButton(
+                                  onPressed: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (context) =>
+                                          BatchDownloadDialog(tracks: _tracks),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.download_rounded,
+                                      color: Colors.white),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.transparent,
+                                  ),
+                                  tooltip: 'Download All',
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                      const Spacer(),
+                      // Center Artwork
+                      Center(
+                        child: _artwork != null
+                          ? Hero(
+                              tag: widget.id,
+                              child: Container(
+                                height: 240,
+                                width: 240,
+                                decoration: BoxDecoration(
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.4),
+                                      blurRadius: 30,
+                                      offset: const Offset(0, 15),
+                                    )
+                                  ],
+                                  borderRadius: BorderRadius.circular(widget.type == AddonDetailType.artist ? 120 : 16),
+                                  image: DecorationImage(
+                                    image: CachedNetworkImageProvider(_artwork!, maxWidth: 400),
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Container(
+                              height: 240,
+                              width: 240,
+                              decoration: BoxDecoration(
+                                color: Colors.white10,
+                                borderRadius: BorderRadius.circular(widget.type == AddonDetailType.artist ? 120 : 16),
+                              ),
+                              child: const Icon(Icons.music_note, size: 80, color: Colors.white24),
+                            ),
+                      ),
+                      const SizedBox(height: 32),
+                      // Title & Subtitle (Centered)
+                      Center(
+                        child: Column(
+                          children: [
+                            if (_subtitle != null)
+                              Text(
+                                _subtitle!.toUpperCase(),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.7),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 2,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _title ?? 'Loading...', 
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 32,
+                                fontWeight: FontWeight.bold,
+                                height: 1.1,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 32),
+                      // Actions (Play All)
+                      if (_tracks.isNotEmpty)
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: () => player.playAll(_tracks),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryGreen,
+                              foregroundColor: Colors.black,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                              elevation: 0,
+                            ),
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('PLAY ALL', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          ),
+                        ),
+                      if (_isArtist && _tracks.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _artistRadio,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white54),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                            ),
+                            icon: const Icon(Icons.radio),
+                            label: const Text('ARTIST RADIO', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          ),
+                        ),
+                      ],
+                      const Spacer(),
                     ],
-                    stops: const [0.0, 0.7, 1.0],
                   ),
                 ),
               ),
             ),
             
-            // Foreground Content
-            SafeArea(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // Center Artwork
-                  if (_artwork != null)
-                    Container(
-                      height: 180,
-                      width: 180,
-                      decoration: BoxDecoration(
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.5),
-                            blurRadius: 20,
-                            offset: const Offset(0, 10),
-                          )
-                        ],
-                        borderRadius: BorderRadius.circular(widget.type == AddonDetailType.artist ? 90 : 12),
-                        image: DecorationImage(
-                          image: CachedNetworkImageProvider(_artwork!),
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 20),
-                  Text(
-                    _title ?? 'Loading...', 
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (_subtitle != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      _subtitle!,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.7),
-                        fontSize: 16,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 20),
-                ],
+            // Right Pane (Track List)
+            Expanded(
+              child: SafeArea(
+                child: _buildTracksList(isDark),
               ),
             ),
           ],
         ),
-      ),
-      actions: [
-        if (_tracks.isNotEmpty)
-          IconButton(
-            icon: const Icon(Icons.download),
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (context) => BatchDownloadDialog(tracks: _tracks),
-              );
-            },
-          ),
       ],
+    );
+  }
+
+  Widget _buildMobileView(BuildContext context, bool isDark, AudioPlayerService player) {
+    return CustomScrollView(
+      slivers: [
+        SliverAppBar(
+          expandedHeight: 350,
+          pinned: true,
+          backgroundColor: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+          flexibleSpace: FlexibleSpaceBar(
+            background: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (_artwork != null)
+                  CachedNetworkImage(
+                    imageUrl: _artwork!,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 400,
+                  ),
+                BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+                  child: Container(
+                    color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.6),
+                  ),
+                ),
+                SafeArea(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (_artwork != null)
+                        Container(
+                          height: 180,
+                          width: 180,
+                          decoration: BoxDecoration(
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.3),
+                                blurRadius: 20,
+                                offset: const Offset(0, 10),
+                              )
+                            ],
+                            borderRadius: BorderRadius.circular(widget.type == AddonDetailType.artist ? 90 : 16),
+                            image: DecorationImage(
+                              image: CachedNetworkImageProvider(_artwork!, maxWidth: 400),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 20),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Text(
+                          _title ?? 'Loading...', 
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            if (_tracks.isNotEmpty) ...[
+              IconButton(
+                icon: const Icon(Icons.library_add_rounded),
+                tooltip: 'Add All to Library',
+                onPressed: () =>
+                    showAddTracksToLibrarySheet(context, _tracks),
+              ),
+              IconButton(
+                icon: const Icon(Icons.download),
+                tooltip: 'Download All',
+                onPressed: () {
+                  showDialog(
+                    context: context,
+                    builder: (context) => BatchDownloadDialog(tracks: _tracks),
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+        if (_tracks.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: ElevatedButton.icon(
+                onPressed: () => player.playAll(_tracks),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGreen,
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                ),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('PLAY ALL', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ),
+        if (_isArtist && _tracks.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: OutlinedButton.icon(
+                onPressed: _artistRadio,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                ),
+                icon: const Icon(Icons.radio),
+                label: const Text('ARTIST RADIO', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ),
+        if (_tracks.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+              child: _buildTracksHeader(isDark),
+            ),
+          ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final t = _tracks[index];
+                return TrackListTile(
+                  track: t,
+                  tracks: _tracks,
+                  index: index,
+                  showInfoText: true,
+                  isSelectionMode: _selectionMode,
+                  isSelected: _selectedTrackIds.contains(t.id),
+                  onToggleSelect: () => _toggleSelectTrack(t.id),
+                  onPlay: () => player.playAll(_tracks.sublist(index)),
+                );
+              },
+              childCount: _tracks.length,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAlbums(),
+                _buildPlaylists(),
+                _buildFans(),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTracksList(bool isDark) {
+    if (_isLoading) {
+      return Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen));
+    } else if (_error != null) {
+      return Center(child: Text(_error!, style: const TextStyle(color: Colors.red)));
+    } else if (_tracks.isEmpty) {
+      final hasCollections = _albums.isNotEmpty || _playlists.isNotEmpty;
+      return ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        children: [
+          if (!hasCollections)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(
+                child: Text('No tracks found',
+                    style: TextStyle(color: Colors.white54)),
+              ),
+            ),
+          _buildAlbums(),
+          _buildPlaylists(),
+          _buildFans(),
+        ],
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      child: ListView.builder(
+        itemCount: _tracks.length + 2,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return _buildTracksHeader(isDark);
+          }
+          final trackIndex = index - 1;
+          if (trackIndex == _tracks.length) {
+            return Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildAlbums(),
+                  _buildPlaylists(),
+                  _buildFans(),
+                ],
+              ),
+            );
+          }
+          final t = _tracks[trackIndex];
+          return TrackListTile(
+            track: t,
+            tracks: _tracks,
+            index: trackIndex,
+            showInfoText: true,
+            isSelectionMode: _selectionMode,
+            isSelected: _selectedTrackIds.contains(t.id),
+            onToggleSelect: () => _toggleSelectTrack(t.id),
+            onPlay: () => context
+                .read<AudioPlayerService>()
+                .playAll(_tracks.sublist(trackIndex)),
+          );
+        },
+      ),
+    );
+  }
+
+  void _toggleSelectTrack(String id) {
+    setState(() {
+      if (_selectedTrackIds.contains(id)) {
+        _selectedTrackIds.remove(id);
+      } else {
+        _selectedTrackIds.add(id);
+      }
+    });
+  }
+
+  List<Track> get _selectedTracks =>
+      _tracks.where((t) => _selectedTrackIds.contains(t.id)).toList();
+
+  Widget _buildTracksHeader(bool isDark) {
+    final textColor = isDark ? Colors.white : Colors.black87;
+    final subColor = isDark ? Colors.white60 : Colors.black54;
+    final selected = _selectedTracks;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                _isArtist ? 'Top Songs' : 'Tracks',
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '(${_tracks.length})',
+                style: TextStyle(color: subColor, fontSize: 13),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _selectionMode = !_selectionMode;
+                    if (!_selectionMode) _selectedTrackIds.clear();
+                  });
+                },
+                icon: Icon(
+                  _selectionMode
+                      ? Icons.close_rounded
+                      : Icons.checklist_rounded,
+                  size: 18,
+                ),
+                label: Text(_selectionMode ? 'Done' : 'Select'),
+              ),
+            ],
+          ),
+          if (_selectionMode)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    onPressed: () {
+                      setState(() {
+                        if (_selectedTrackIds.length == _tracks.length) {
+                          _selectedTrackIds.clear();
+                        } else {
+                          _selectedTrackIds
+                            ..clear()
+                            ..addAll(_tracks.map((t) => t.id));
+                        }
+                      });
+                    },
+                    child: Text(_selectedTrackIds.length == _tracks.length
+                        ? 'Clear All'
+                        : 'Select All'),
+                  ),
+                  if (selected.isNotEmpty) ...[
+                    ElevatedButton.icon(
+                      onPressed: () =>
+                          showAddTracksToLibrarySheet(context, selected),
+                      icon: const Icon(Icons.library_add_rounded, size: 16),
+                      label: Text('Add (${selected.length})'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryGreen,
+                        foregroundColor: Colors.black,
+                      ),
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        showDialog(
+                          context: context,
+                          builder: (_) =>
+                              BatchDownloadDialog(tracks: selected),
+                        );
+                      },
+                      icon: const Icon(Icons.download_rounded, size: 16),
+                      label: Text('Download (${selected.length})'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

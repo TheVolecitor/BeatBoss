@@ -16,6 +16,25 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 
 }
+// Some plugins (e.g. audiotags) hardcode an old compileSdk, which AGP 9 rejects,
+// and audio_session 0.2.4 skips applying kotlin-android on AGP 9 even when
+// android.builtInKotlin=false.
+subprojects {
+    plugins.withId("com.android.library") {
+        if (!plugins.hasPlugin("org.jetbrains.kotlin.android") &&
+            extensions.findByName("kotlin") == null
+        ) {
+            apply(plugin = "org.jetbrains.kotlin.android")
+        }
+    }
+    afterEvaluate {
+        if (plugins.hasPlugin("com.android.library")) {
+            extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+                compileSdk = 36
+            }
+        }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }

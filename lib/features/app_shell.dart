@@ -1,12 +1,15 @@
 import 'package:flutter/foundation.dart'; // kIsWeb
 import '../core/utils/platform_helper.dart'; // compile-time conditional
 
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/utils/app_toast.dart';
 import '../core/services/audio_player_service.dart';
 import '../core/services/settings_service.dart';
 import '../core/services/addon_service.dart';
@@ -33,6 +36,7 @@ class _AppShellState extends State<AppShell> {
   final List<Widget> _screens = [];
   final GlobalKey<SearchScreenState> _searchKey = GlobalKey<SearchScreenState>();
   late FocusNode _appFocusNode;
+  StreamSubscription? _noticeSub;
 
   // Responsive breakpoint
   static const double _mobileBreakpoint = 768;
@@ -42,6 +46,14 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     _appFocusNode = FocusNode();
     _requestNotificationPermission();
+    _noticeSub = context.read<AddonService>().onNotice.listen((event) {
+      if (!mounted) return;
+      AppToast.showNotice(
+        context,
+        addonName: context.read<AddonService>().displayNameFor(event.addon),
+        notice: event.notice,
+      );
+    });
 
     _screens.addAll([
       HomeScreen(onNavigate: _onNavTap),
@@ -61,18 +73,12 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _requestAndroidPermissions() async {
-    // This method is only called on Android (guarded above), but dart2js
-    // still compiles it. Use a dynamic import pattern or just catch errors.
     try {
-      // ignore: avoid_dynamic_calls
-      final dynamic permHandler = await _loadPermissionHandler();
-      await permHandler.requestNotification();
-      await permHandler.requestStorage();
-      await permHandler.requestAudio();
+      if (await Permission.notification.isDenied) {
+        await Permission.notification.request();
+      }
     } catch (_) {}
   }
-
-  Future<dynamic> _loadPermissionHandler() async => null;
 
 
   void _onNavTap(int index) {
@@ -106,6 +112,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    _noticeSub?.cancel();
     _appFocusNode.dispose();
     super.dispose();
   }
@@ -181,7 +188,7 @@ class _AppShellState extends State<AppShell> {
                       ),
                     ),
                     // Player bar at bottom - sits flush
-                    const PlayerBar(),
+                    PlayerBar(avoidBottomInset: !isMobile),
                   ],
                 ),
                 // Overlay for Background Imports
@@ -284,7 +291,7 @@ class _AppShellState extends State<AppShell> {
         Expanded(
           child: Container(
             color: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
-            child: IndexedStack(
+            child: SlideIndexedStack(
               index: _selectedIndex,
               children: _screens,
             ),
@@ -295,7 +302,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _buildMobileLayout(bool isDark) {
-    return IndexedStack(
+    return SlideIndexedStack(
       index: _selectedIndex,
       children: _screens,
     );
@@ -303,104 +310,151 @@ class _AppShellState extends State<AppShell> {
 
   Widget _buildSidebar(bool isDark) {
     return Container(
-      width: 260, // Expanded width
-      color: isDark ? AppTheme.darkSidebar : AppTheme.lightSidebar,
+      width: 248,
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkSidebar : AppTheme.lightSidebar,
+        border: Border(
+          right: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.06),
+            width: 1,
+          ),
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Logo
+          // Brand Header with BeatBoss Logo
           Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(18, 22, 18, 16),
             child: Row(
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryGreen,
-                    borderRadius: BorderRadius.circular(8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/icon.png',
+                    width: 38,
+                    height: 38,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 38,
+                      height: 38,
+                      color: AppTheme.primaryGreen,
+                      child: const Icon(Icons.music_note, color: Colors.black),
+                    ),
                   ),
-                  child: const Icon(Icons.music_note, color: Colors.black),
                 ),
                 const SizedBox(width: 12),
                 Text(
                   'BeatBoss',
                   style: TextStyle(
                     color: isDark ? Colors.white : Colors.black,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
                   ),
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 10),
-
-          // Helper for Nav Items
-          ..._buildNavItems(isDark),
+          // Nav Items
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              children: _buildNavItems(isDark),
+            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _sidebarSectionLabel(String text, bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 16, 6),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: isDark ? Colors.white38 : Colors.black38,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.1,
+        ),
       ),
     );
   }
 
   List<Widget> _buildNavItems(bool isDark) {
     return [
-      _buildNavItem(0, Icons.home_outlined, Icons.home, 'Home', isDark),
-      _buildNavItem(1, Icons.library_music_outlined, Icons.library_music, 'Library', isDark),
+      _sidebarSectionLabel('DISCOVER', isDark),
+      _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, 'Home', isDark),
+      _buildNavItem(3, Icons.search_rounded, Icons.search_rounded, 'Search', isDark),
 
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-        child: Divider(color: isDark ? Colors.white10 : Colors.black12),
-      ),
-
-      // Create Library Action
+      _sidebarSectionLabel('LIBRARY', isDark),
+      _buildNavItem(1, Icons.library_music_outlined, Icons.library_music_rounded, 'Your Library', isDark),
       _buildActionItem(Icons.add_box_outlined, 'Create Library', isDark,
           onTap: _showCreateLibraryDialog),
 
-      _buildNavItem(2, Icons.settings_outlined, Icons.settings, 'Settings', isDark),
-
-      const Spacer(),
-      const SizedBox(height: 20),
+      _sidebarSectionLabel('SYSTEM', isDark),
+      _buildNavItem(2, Icons.settings_outlined, Icons.settings_rounded, 'Settings', isDark),
     ];
   }
 
   Widget _buildNavItem(int index, IconData icon, IconData activeIcon,
       String label, bool isDark) {
-    // For search (index 3), we visually highlight Home (index 0)
-    final isSelected = _selectedIndex == index || (_selectedIndex == 3 && index == 0);
+    final isSelected = _selectedIndex == index;
 
-    return InkWell(
-      onTap: () => _onNavTap(index),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppTheme.primaryGreen.withValues(alpha: 0.15)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isSelected ? activeIcon : icon,
-              color: isSelected
-                  ? AppTheme.primaryGreen
-                  : (isDark ? Colors.white70 : Colors.black54),
-              size: 22,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      child: Material(
+        color: isSelected
+            ? AppTheme.primaryGreen.withValues(alpha: isDark ? 0.16 : 0.12)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _onNavTap(index),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 3,
+                  height: isSelected ? 18 : 0,
+                  margin: const EdgeInsets.only(right: 10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryGreen,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Icon(
+                  isSelected ? activeIcon : icon,
+                  color: isSelected
+                      ? AppTheme.primaryGreen
+                      : (isDark ? Colors.white70 : Colors.black54),
+                  size: 21,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isSelected
+                          ? (isDark ? Colors.white : Colors.black)
+                          : (isDark ? Colors.white70 : Colors.black54),
+                      fontSize: 14,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected
-                    ? (isDark ? Colors.white : Colors.black)
-                    : (isDark ? Colors.white70 : Colors.black54),
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -408,26 +462,39 @@ class _AppShellState extends State<AppShell> {
 
   Widget _buildActionItem(IconData icon, String label, bool isDark,
       {required VoidCallback onTap, Color? color}) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              color: color ?? (isDark ? Colors.white70 : Colors.black54),
-              size: 22,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 11),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  color: color ?? (isDark ? Colors.white70 : Colors.black54),
+                  size: 21,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: color ?? (isDark ? Colors.white70 : Colors.black54),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Text(
-              label,
-              style: TextStyle(
-                color: color ?? (isDark ? Colors.white70 : Colors.black54),
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -441,11 +508,11 @@ class _AppShellState extends State<AppShell> {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
             Icon(Icons.add_box, color: AppTheme.primaryGreen),
-            SizedBox(width: 10),
-            Text('New Library'),
+            const SizedBox(width: 10),
+            const Text('New Library'),
           ],
         ),
         content: TextField(
@@ -473,7 +540,7 @@ class _AppShellState extends State<AppShell> {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                         content: Text('Created library "${controller.text}"')));
                     // Navigate to Library screen to see it
-                    setState(() => _selectedIndex = 2);
+                    setState(() => _selectedIndex = 1);
                   } else {
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                         content: Text('Failed to create library. Ensure a Sync Addon is configured.')));
@@ -489,9 +556,12 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget? _buildBottomNav(bool isDark) {
-    final activeIndex = _selectedIndex > 2 ? 0 : _selectedIndex;
+    final activeIndex = _selectedIndex > 3 ? 0 : _selectedIndex;
+    // Keep the nav items clear of the system navigation bar (gesture pill or
+    // 3-button bar) when the app is drawn edge-to-edge.
+    final bottomInset = MediaQuery.of(context).viewPadding.bottom;
     return Container(
-      height: 80,
+      height: 80 + bottomInset,
       decoration: BoxDecoration(
         color: isDark ? AppTheme.darkBackground.withOpacity(0.9) : Colors.white.withOpacity(0.9),
         border: Border(
@@ -505,12 +575,13 @@ class _AppShellState extends State<AppShell> {
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + bottomInset),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
                 _buildModernNavItem(0, Icons.home_rounded, Icons.home_rounded, 'Home', activeIndex == 0, isDark),
                 _buildModernNavItem(1, Icons.library_music_rounded, Icons.library_music_rounded, 'Library', activeIndex == 1, isDark),
+                _buildModernNavItem(3, Icons.search_rounded, Icons.search_rounded, 'Search', activeIndex == 3, isDark),
                 _buildModernNavItem(2, Icons.settings_rounded, Icons.settings_rounded, 'Settings', activeIndex == 2, isDark),
               ],
             ),
@@ -539,15 +610,85 @@ class _AppShellState extends State<AppShell> {
               size: 26,
             ),
             const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? (isDark ? Colors.white : Colors.black) : inactiveColor,
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isSelected
+                        ? (isDark ? Colors.white : Colors.black)
+                        : inactiveColor,
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                  ),
+                ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class SlideIndexedStack extends StatefulWidget {
+  final int index;
+  final List<Widget> children;
+  final Duration duration;
+
+  const SlideIndexedStack({
+    super.key,
+    required this.index,
+    required this.children,
+    this.duration = const Duration(milliseconds: 300),
+  });
+
+  @override
+  State<SlideIndexedStack> createState() => _SlideIndexedStackState();
+}
+
+class _SlideIndexedStackState extends State<SlideIndexedStack>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<Offset> _slideAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: widget.duration);
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0.0, 0.1), // Slide up subtly
+      end: Offset.zero,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+    _controller.forward();
+  }
+
+  @override
+  void didUpdateWidget(SlideIndexedStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index != oldWidget.index) {
+      _controller.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SlideTransition(
+      position: _slideAnimation,
+      child: FadeTransition(
+        opacity: _controller,
+        child: IndexedStack(
+          index: widget.index,
+          children: widget.children,
         ),
       ),
     );

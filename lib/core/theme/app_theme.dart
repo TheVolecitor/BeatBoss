@@ -2,7 +2,24 @@ import 'package:flutter/material.dart';
 
 class AppTheme {
   // BeatBoss Color Palette
-  static const Color primaryGreen = Color(0xFF1DB954);
+  static Color accentColor = const Color(0xFF1DB954);
+  static Color get primaryGreen => accentColor;
+
+  static const List<({String name, Color color})> accentPresets = [
+    (name: 'Spotify Green', color: Color(0xFF1DB954)),
+    (name: 'Electric Blue', color: Color(0xFF3B82F6)),
+    (name: 'Violet', color: Color(0xFF8B5CF6)),
+    (name: 'Crimson Rose', color: Color(0xFFF43F5E)),
+    (name: 'Amber Gold', color: Color(0xFFF59E0B)),
+    (name: 'Ocean Teal', color: Color(0xFF14B8A6)),
+    (name: 'Coral Orange', color: Color(0xFFFF6B35)),
+    (name: 'Indigo', color: Color(0xFF5C6BC0)),
+    (name: 'Hot Pink', color: Color(0xFFEC4899)),
+    (name: 'Cyan', color: Color(0xFF06B6D4)),
+    (name: 'Lime', color: Color(0xFF84CC16)),
+    (name: 'Silver', color: Color(0xFFE5E7EB)),
+  ];
+
   static const Color darkBackground = Color(0xFF020202);
   static const Color darkSidebar = Color(0xFF0A0A0A);
   static const Color darkCard = Color(0xFF1A1A1A);
@@ -11,18 +28,24 @@ class AppTheme {
   static const Color lightCard =
       Color(0xFFFFFFFF); // Keep cards white for contrast, background is darker
 
-  static ThemeData get darkTheme {
+  static ThemeData get darkTheme => buildDarkTheme();
+
+  static ThemeData buildDarkTheme({String? fontFamily}) {
+    final family = (fontFamily != null && fontFamily.trim().isNotEmpty)
+        ? fontFamily.trim()
+        : null;
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: family,
       primaryColor: primaryGreen,
       scaffoldBackgroundColor: darkBackground,
-      colorScheme: const ColorScheme.dark(
+      colorScheme: ColorScheme.dark(
         primary: primaryGreen,
         secondary: primaryGreen,
         surface: darkCard,
       ),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: darkBackground,
         elevation: 0,
         centerTitle: false,
@@ -30,6 +53,7 @@ class AppTheme {
           color: Colors.white,
           fontSize: 24,
           fontWeight: FontWeight.bold,
+          fontFamily: family,
         ),
       ),
       cardTheme: CardThemeData(
@@ -51,11 +75,17 @@ class AppTheme {
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: primaryGreen,
-        inactiveTrackColor: Colors.white10,
+        inactiveTrackColor: Colors.white12,
         thumbColor: primaryGreen,
-        overlayColor: primaryGreen.withValues(alpha: 0.2),
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-        trackHeight: 4,
+        overlayColor: primaryGreen.withValues(alpha: 0.16),
+        trackShape: const RoundedRectSliderTrackShape(),
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: 5.5,
+          pressedElevation: 2,
+        ),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        tickMarkShape: SliderTickMarkShape.noTickMark,
+        trackHeight: 2.5,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -74,7 +104,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: primaryGreen),
+          borderSide: BorderSide(color: primaryGreen),
         ),
         hintStyle: const TextStyle(color: Colors.white30),
       ),
@@ -84,25 +114,31 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: primaryGreen,
-        contentTextStyle: const TextStyle(color: Colors.black),
+        contentTextStyle: TextStyle(color: Colors.black, fontFamily: family),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  static ThemeData get lightTheme {
+  static ThemeData get lightTheme => buildLightTheme();
+
+  static ThemeData buildLightTheme({String? fontFamily}) {
+    final family = (fontFamily != null && fontFamily.trim().isNotEmpty)
+        ? fontFamily.trim()
+        : null;
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
+      fontFamily: family,
       primaryColor: primaryGreen,
       scaffoldBackgroundColor: lightBackground,
-      colorScheme: const ColorScheme.light(
+      colorScheme: ColorScheme.light(
         primary: primaryGreen,
         secondary: primaryGreen,
         surface: lightCard,
       ),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: lightBackground,
         elevation: 0,
         centerTitle: false,
@@ -110,8 +146,9 @@ class AppTheme {
           color: Colors.black,
           fontSize: 24,
           fontWeight: FontWeight.bold,
+          fontFamily: family,
         ),
-        iconTheme: IconThemeData(color: Colors.black87),
+        iconTheme: const IconThemeData(color: Colors.black87),
       ),
       cardTheme: CardThemeData(
         color: lightCard,
@@ -135,9 +172,15 @@ class AppTheme {
         activeTrackColor: primaryGreen,
         inactiveTrackColor: Colors.black12,
         thumbColor: primaryGreen,
-        overlayColor: primaryGreen.withValues(alpha: 0.2),
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-        trackHeight: 4,
+        overlayColor: primaryGreen.withValues(alpha: 0.16),
+        trackShape: const RoundedRectSliderTrackShape(),
+        thumbShape: const RoundSliderThumbShape(
+          enabledThumbRadius: 5.5,
+          pressedElevation: 2,
+        ),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+        tickMarkShape: SliderTickMarkShape.noTickMark,
+        trackHeight: 2.5,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
@@ -156,7 +199,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: primaryGreen),
+          borderSide: BorderSide(color: primaryGreen),
         ),
         hintStyle: const TextStyle(color: Colors.black38),
       ),
@@ -166,7 +209,7 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: primaryGreen,
-        contentTextStyle: const TextStyle(color: Colors.black),
+        contentTextStyle: TextStyle(color: Colors.black, fontFamily: family),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         behavior: SnackBarBehavior.floating,
       ),

@@ -1,10 +1,15 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import '../utils/hive/hive_provider.dart';
 import 'dart:convert';
 import '../utils/platform_helper.dart'; // compile-time conditional
+import '../utils/custom_font_loader.dart';
 
 import '../models/models.dart';
 import '../models/addon_models.dart';
+import '../theme/app_theme.dart';
+import 'stream_cache/cache_models.dart';
 
 /// Settings service - matches original Python Settings class
 /// Handles theme, download location, play history, user credentials
@@ -28,10 +33,243 @@ class SettingsService extends ChangeNotifier {
   static const String _keyAddonsList = 'addons_list';
   static const String _keyActiveAddonId = 'active_addon_id';
   static const String _keyRemovedBuiltins = 'removed_builtins';
+  static const String _keyAccentColor = 'accent_color';
+  static const String _keySeekbarStyle = 'seekbar_style';
+  static const String _keyUseDynamicPlayerColors = 'dynamic_player_colors';
+  static const String _keyCompactTrackList = 'compact_track_list';
+  static const String _keyPlayerArtRadius = 'player_art_radius';
+  static const String _keyPlayerBgBlur = 'player_bg_blur';
+  static const String _keyPlayerGradientOpacity = 'player_gradient_opacity';
+  static const String _keyCardRadius = 'card_radius';
+  static const String _keyShowTrackArtInLists = 'show_track_art_in_lists';
+  static const String _keyShowQualityBadges = 'show_quality_badges';
+  static const String _keyLyricsFontSize = 'lyrics_font_size';
+  static const String _keySeekbarHeight = 'seekbar_height';
+  static const String _keyWavyAmplitude = 'wavy_amplitude';
+  static const String _keyPlayerArtShadow = 'player_art_shadow';
+  static const String _keyPlayerShowBgArt = 'player_show_bg_art';
+  static const String _keyAnimatedCoverArt = 'animated_cover_art';
+  static const String _keyLyricsCentered = 'lyrics_centered';
+  static const String _keyLyricsDimOpacity = 'lyrics_dim_opacity';
+  static const String _keyWordSyncedLyrics = 'word_synced_lyrics';
+  static const String _keyEnableMarquee = 'enable_marquee';
+
+  // Local stream cache
+  static const String _keyLocalCacheEnabled = 'local_cache_enabled';
+  static const String _keyLocalCacheMaxMb = 'local_cache_max_mb';
+  static const String _keyStreamCacheIndex = 'stream_cache_index';
+
+  // New settings
+  static const String _keyUseLastFmRecommendations = 'use_lastfm_recs';
+  static const String _keyRecProvider = 'rec_provider';
+  static const String _keyAutoplayProvider = 'autoplay_provider';
+  static const String _keyResolveMethod = 'primary_resolve_method';
+  static const String _keyUseAddonCatalogRecs = 'use_addon_catalog_recs';
+  static const String _keyAutoplaySimilar = 'autoplay_similar';
+  static const String _keyEnablePrefetch = 'enable_prefetch';
+  static const String _keyPrefetchDuration = 'prefetch_duration';
+  static const String _keyCrossfadeDuration = 'crossfade_duration';
+  static const String _keyFullscreenLeftPaneProportion = 'fullscreen_left_pane_proportion';
+  static const String _keyFontFamily = 'app_font_family';
+  static const String _keyFontScale = 'app_font_scale';
+  static const String _keyCustomFonts = 'custom_fonts';
+
+  // Audio Engine (mpv_audio_kit): Bit-Perfect & Equalizer
+  static const String _keyBitPerfectMode = 'bit_perfect_mode';
+  static const String _keyAudioDriver = 'audio_driver';
+  static const String _keyEqualizerEnabled = 'equalizer_enabled';
+  static const String _keyEqualizerPreset = 'equalizer_preset';
+  static const String _keyEqualizerBands = 'equalizer_bands';
+
+  // Podcast skip intervals
+  static const String _keyPodcastForwardSeconds = 'podcast_forward_seconds';
+  static const String _keyPodcastBackwardSeconds = 'podcast_backward_seconds';
 
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
     _initialized = true;
+    AppTheme.accentColor = Color(accentColorValue);
+    await _loadSavedCustomFonts();
+    notifyListeners();
+  }
+
+  int get accentColorValue =>
+      _box.get(_keyAccentColor, defaultValue: 0xFF1DB954) as int;
+
+  Future<void> setAccentColor(int argb) async {
+    await _box.put(_keyAccentColor, argb);
+    AppTheme.accentColor = Color(argb);
+    notifyListeners();
+  }
+
+  /// Fullscreen player seekbar style: 'normal', 'wavy', 'sleek', 'waveform', 'heartbeat', 'bars'.
+  String get seekbarStyle =>
+      (_box.get(_keySeekbarStyle, defaultValue: 'normal') as String?) ?? 'normal';
+
+  Future<void> setSeekbarStyle(String style) async {
+    await _box.put(_keySeekbarStyle, style);
+    notifyListeners();
+  }
+
+  bool get useDynamicPlayerColors =>
+      (_box.get(_keyUseDynamicPlayerColors, defaultValue: true) as bool?) ??
+      true;
+
+  Future<void> setUseDynamicPlayerColors(bool value) async {
+    await _box.put(_keyUseDynamicPlayerColors, value);
+    notifyListeners();
+  }
+
+  bool get compactTrackList =>
+      (_box.get(_keyCompactTrackList, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setCompactTrackList(bool value) async {
+    await _box.put(_keyCompactTrackList, value);
+    notifyListeners();
+  }
+
+  double get playerBgBlur =>
+      ((_box.get(_keyPlayerBgBlur, defaultValue: 50.0) as num?)?.toDouble() ??
+              50.0)
+          .clamp(0.0, 90.0);
+
+  Future<void> setPlayerBgBlur(double sigma) async {
+    await _box.put(_keyPlayerBgBlur, sigma.clamp(0.0, 90.0));
+    notifyListeners();
+  }
+
+  double get playerGradientOpacity =>
+      ((_box.get(_keyPlayerGradientOpacity, defaultValue: 0.75) as num?)
+                  ?.toDouble() ??
+              0.75)
+          .clamp(0.35, 0.95);
+
+  Future<void> setPlayerGradientOpacity(double value) async {
+    await _box.put(_keyPlayerGradientOpacity, value.clamp(0.35, 0.95));
+    notifyListeners();
+  }
+
+  double get cardRadius =>
+      ((_box.get(_keyCardRadius, defaultValue: 12.0) as num?)?.toDouble() ??
+              12.0)
+          .clamp(0.0, 24.0);
+
+  Future<void> setCardRadius(double radius) async {
+    await _box.put(_keyCardRadius, radius.clamp(0.0, 24.0));
+    notifyListeners();
+  }
+
+  bool get showTrackArtInLists =>
+      (_box.get(_keyShowTrackArtInLists, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setShowTrackArtInLists(bool value) async {
+    await _box.put(_keyShowTrackArtInLists, value);
+    notifyListeners();
+  }
+
+  bool get showQualityBadges =>
+      (_box.get(_keyShowQualityBadges, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setShowQualityBadges(bool value) async {
+    await _box.put(_keyShowQualityBadges, value);
+    notifyListeners();
+  }
+
+  double get lyricsFontSize =>
+      ((_box.get(_keyLyricsFontSize, defaultValue: 20.0) as num?)?.toDouble() ??
+              20.0)
+          .clamp(14.0, 30.0);
+
+  Future<void> setLyricsFontSize(double size) async {
+    await _box.put(_keyLyricsFontSize, size.clamp(14.0, 30.0));
+    notifyListeners();
+  }
+
+  double get seekbarHeight =>
+      ((_box.get(_keySeekbarHeight, defaultValue: 3.5) as num?)?.toDouble() ??
+              3.5)
+          .clamp(2.0, 6.0);
+
+  Future<void> setSeekbarHeight(double h) async {
+    await _box.put(_keySeekbarHeight, h.clamp(2.0, 6.0));
+    notifyListeners();
+  }
+
+  double get wavyAmplitude =>
+      ((_box.get(_keyWavyAmplitude, defaultValue: 3.5) as num?)?.toDouble() ??
+              3.5)
+          .clamp(1.5, 6.0);
+
+  Future<void> setWavyAmplitude(double amp) async {
+    await _box.put(_keyWavyAmplitude, amp.clamp(1.5, 6.0));
+    notifyListeners();
+  }
+
+  bool get playerArtShadow =>
+      (_box.get(_keyPlayerArtShadow, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setPlayerArtShadow(bool value) async {
+    await _box.put(_keyPlayerArtShadow, value);
+    notifyListeners();
+  }
+
+  bool get playerShowBgArt =>
+      (_box.get(_keyPlayerShowBgArt, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setPlayerShowBgArt(bool value) async {
+    await _box.put(_keyPlayerShowBgArt, value);
+    notifyListeners();
+  }
+
+  bool get animatedCoverArt =>
+      (_box.get(_keyAnimatedCoverArt, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setAnimatedCoverArt(bool value) async {
+    await _box.put(_keyAnimatedCoverArt, value);
+    notifyListeners();
+  }
+
+  bool get lyricsCentered =>
+      (_box.get(_keyLyricsCentered, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setLyricsCentered(bool value) async {
+    await _box.put(_keyLyricsCentered, value);
+    notifyListeners();
+  }
+
+  double get lyricsDimOpacity =>
+      ((_box.get(_keyLyricsDimOpacity, defaultValue: 0.22) as num?)
+                  ?.toDouble() ??
+              0.22)
+          .clamp(0.10, 0.55);
+
+  Future<void> setLyricsDimOpacity(double opacity) async {
+    await _box.put(_keyLyricsDimOpacity, opacity.clamp(0.10, 0.55));
+    notifyListeners();
+  }
+
+  bool get wordSyncedLyrics =>
+      (_box.get(_keyWordSyncedLyrics, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setWordSyncedLyrics(bool value) async {
+    await _box.put(_keyWordSyncedLyrics, value);
+    notifyListeners();
+  }
+
+  bool get enableMarquee =>
+      (_box.get(_keyEnableMarquee, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setEnableMarquee(bool value) async {
+    await _box.put(_keyEnableMarquee, value);
+    notifyListeners();
+  }
+
+  double get playerArtRadius =>
+      ((_box.get(_keyPlayerArtRadius, defaultValue: 16.0) as num?)?.toDouble()) ??
+      16.0;
+
+  Future<void> setPlayerArtRadius(double value) async {
+    await _box.put(_keyPlayerArtRadius, value);
     notifyListeners();
   }
 
@@ -49,6 +287,50 @@ class SettingsService extends ChangeNotifier {
     await setTheme(isDarkMode ? 'light' : 'dark');
   }
 
+  // ========== UI Settings ==========
+  double get fullscreenLeftPaneProportion => _box.get(_keyFullscreenLeftPaneProportion, defaultValue: 0.5);
+
+  Future<void> setFullscreenLeftPaneProportion(double value) async {
+    await _box.put(_keyFullscreenLeftPaneProportion, value.clamp(0.2, 0.8));
+    notifyListeners();
+  }
+
+  // ========== Local Stream Cache ==========
+  bool get localCacheEnabled =>
+      _box.get(_keyLocalCacheEnabled, defaultValue: false) == true;
+
+  Future<void> setLocalCacheEnabled(bool enabled) async {
+    await _box.put(_keyLocalCacheEnabled, enabled);
+    notifyListeners();
+  }
+
+  /// Maximum size of the stream cache in MB.
+  int get localCacheMaxMb {
+    final value = _box.get(_keyLocalCacheMaxMb, defaultValue: kDefaultCacheSizeMb);
+    return value is int && value > 0 ? value : kDefaultCacheSizeMb;
+  }
+
+  Future<void> setLocalCacheMaxMb(int mb) async {
+    await _box.put(_keyLocalCacheMaxMb, mb);
+    notifyListeners();
+  }
+
+  /// Cache index: key -> [StreamCacheEntry] JSON.
+  Map<String, dynamic> getStreamCacheIndex() {
+    final data = _box.get(_keyStreamCacheIndex, defaultValue: '{}');
+    try {
+      return Map<String, dynamic>.from(jsonDecode(data));
+    } catch (e) {
+      return {};
+    }
+  }
+
+  /// Persists the cache index without notifying settings listeners (it
+  /// changes on every cache hit).
+  Future<void> saveStreamCacheIndex(Map<String, dynamic> index) async {
+    await _box.put(_keyStreamCacheIndex, jsonEncode(index));
+  }
+
   // ========== Download Location ==========
   Future<String> getDownloadLocation() async {
     // On web, downloads go directly via browser download dialog
@@ -62,6 +344,9 @@ class SettingsService extends ChangeNotifier {
     // Default: platform-specific Music folder
     if (PlatformHelper.isAndroid) {
       return '/storage/emulated/0/Music/BeatBoss';
+    } else if (PlatformHelper.isIOS) {
+      final docs = await getApplicationDocumentsDirectory();
+      return '${docs.path}/BeatBoss';
     } else if (PlatformHelper.isWindows) {
       return _getWindowsMusicPath();
     } else if (PlatformHelper.isLinux || PlatformHelper.isMacOS) {
@@ -76,8 +361,18 @@ class SettingsService extends ChangeNotifier {
   String _getUnixMusicPath() =>
       PlatformHelper.getEnv('HOME', fallback: '') + '/Music/BeatBoss';
 
+  bool get hasCustomDownloadLocation {
+    final saved = _box.get(_keyDownloadLocation) as String?;
+    return saved != null && saved.trim().isNotEmpty;
+  }
+
   Future<void> setDownloadLocation(String path) async {
     await _box.put(_keyDownloadLocation, path);
+    notifyListeners();
+  }
+
+  Future<void> resetDownloadLocation() async {
+    await _box.delete(_keyDownloadLocation);
     notifyListeners();
   }
 
@@ -136,10 +431,17 @@ class SettingsService extends ChangeNotifier {
   String? get authToken => getUser()?.token;
 
   // ========== Downloaded Tracks Registry ==========
+  Map<String, String>? _downloadedTracksCache;
+  final Map<String, bool> _downloadFileExistsCache = {};
+
   Map<String, String> getDownloadedTracks() {
+    final cached = _downloadedTracksCache;
+    if (cached != null) return Map<String, String>.from(cached);
     final data = _box.get(_keyDownloadedTracks, defaultValue: '{}');
     try {
-      return Map<String, String>.from(jsonDecode(data));
+      final parsed = Map<String, String>.from(jsonDecode(data));
+      _downloadedTracksCache = parsed;
+      return Map<String, String>.from(parsed);
     } catch (e) {
       return {};
     }
@@ -149,6 +451,8 @@ class SettingsService extends ChangeNotifier {
       {Track? track}) async {
     final downloads = getDownloadedTracks();
     downloads[trackId] = filePath;
+    _downloadedTracksCache = Map<String, String>.from(downloads);
+    _downloadFileExistsCache[trackId] = true;
     await _box.put(_keyDownloadedTracks, jsonEncode(downloads));
 
     if (track != null) {
@@ -195,6 +499,8 @@ class SettingsService extends ChangeNotifier {
   Future<void> unregisterDownload(String trackId) async {
     final downloads = getDownloadedTracks();
     downloads.remove(trackId);
+    _downloadedTracksCache = Map<String, String>.from(downloads);
+    _downloadFileExistsCache.remove(trackId);
     await _box.put(_keyDownloadedTracks, jsonEncode(downloads));
 
     // Remove meta
@@ -206,6 +512,8 @@ class SettingsService extends ChangeNotifier {
   }
 
   String? getLocalPath(String trackId) {
+    final cache = _downloadedTracksCache;
+    if (cache != null) return cache[trackId];
     return getDownloadedTracks()[trackId];
   }
 
@@ -213,7 +521,10 @@ class SettingsService extends ChangeNotifier {
     if (kIsWeb) return false; // No local files on web
     final path = getLocalPath(trackId);
     if (path == null) return false;
-    return PlatformHelper.fileExists(path);
+    return _downloadFileExistsCache.putIfAbsent(
+      trackId,
+      () => PlatformHelper.fileExists(path),
+    );
   }
 
   int get downloadedCount => getDownloadedTracks().length;
@@ -271,6 +582,67 @@ class SettingsService extends ChangeNotifier {
     await _box.put(_keyActiveAddonId, id);
   }
 
+  Map<String, dynamic> getAddonSettings(String addonId) {
+    final raw = _box.get('addon_settings_$addonId');
+    if (raw is! String || raw.isEmpty) return {};
+    try {
+      return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> setAddonSetting(String addonId, String key, dynamic value) async {
+    final map = getAddonSettings(addonId);
+    map[key] = value;
+    await _box.put('addon_settings_$addonId', jsonEncode(map));
+    notifyListeners();
+  }
+
+  String? getAddonDisplayName(String addonId) {
+    final v = _box.get('addon_name_$addonId');
+    return (v is String && v.trim().isNotEmpty) ? v.trim() : null;
+  }
+
+  Future<void> setAddonDisplayName(String addonId, String? name) async {
+    if (name == null || name.trim().isEmpty) {
+      await _box.delete('addon_name_$addonId');
+    } else {
+      await _box.put('addon_name_$addonId', name.trim());
+    }
+    notifyListeners();
+  }
+
+  bool getAddonNotificationsEnabled(String addonId) =>
+      _box.get('addon_notices_$addonId', defaultValue: true) == true;
+
+  Future<void> setAddonNotificationsEnabled(String addonId, bool enabled) async {
+    await _box.put('addon_notices_$addonId', enabled);
+    notifyListeners();
+  }
+
+  bool isAddonEnabled(String addonId) =>
+      _box.get('addon_enabled_$addonId', defaultValue: true) == true;
+
+  Future<void> setAddonEnabled(String addonId, bool enabled) async {
+    await _box.put('addon_enabled_$addonId', enabled);
+    notifyListeners();
+  }
+
+  bool hasSeenAddonNoticeId(String addonId, String noticeId) {
+    final list = _box.get('addon_seen_notices_$addonId');
+    return list is List && list.contains(noticeId);
+  }
+
+  Future<void> markAddonNoticeIdSeen(String addonId, String noticeId) async {
+    final list = List<String>.from(
+        (_box.get('addon_seen_notices_$addonId') as List?) ?? const []);
+    if (!list.contains(noticeId)) {
+      list.add(noticeId);
+      await _box.put('addon_seen_notices_$addonId', list);
+    }
+  }
+
   // ========== Removed Built-ins ==========
 
   List<String> getRemovedBuiltins() {
@@ -299,4 +671,331 @@ class SettingsService extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  // ========== New Playback & Last.fm Settings ==========
+
+  bool get useLastFmRecommendations => _box.get(_keyUseLastFmRecommendations, defaultValue: false);
+  Future<void> setUseLastFmRecommendations(bool value) async {
+    await _box.put(_keyUseLastFmRecommendations, value);
+    notifyListeners();
+  }
+
+  /// Value of [recProviderId] that switches every recommendation source off:
+  /// no personal recommendations, no autoplay, no radio.
+  static const String recSourceOff = 'off';
+
+  /// Which recommendation source is active (see `RecommendationProvider.id`),
+  /// or [recSourceOff].
+  String get recProviderId => _box.get(_keyRecProvider, defaultValue: 'lastfm');
+
+  /// A recommendation source is switched on (not [recSourceOff]).
+  bool get recSourceEnabled => recProviderId != recSourceOff;
+
+  /// Autoplay is effectively on: its own switch, and a source to ask.
+  bool get autoplayActive => autoplaySimilar && recSourceEnabled;
+  Future<void> setRecProviderId(String value) async {
+    await _box.put(_keyRecProvider, value);
+    notifyListeners();
+  }
+
+  /// Autoplay / radio source: `'auto'` (follow home source / fallback) or a
+  /// specific `RecommendationProvider.id`.
+  static const String autoplayAuto = 'auto';
+
+  String get autoplayProviderId =>
+      (_box.get(_keyAutoplayProvider, defaultValue: autoplayAuto) as String?) ??
+      autoplayAuto;
+
+  Future<void> setAutoplayProviderId(String value) async {
+    await _box.put(_keyAutoplayProvider, value);
+    notifyListeners();
+  }
+
+  /// Primary method used when resolving tracks on an addon:
+  /// `'isrc'` (prioritize `/resolve-isrc` when supported) or `'title_artist'`.
+  static const String resolveMethodIsrc = 'isrc';
+  static const String resolveMethodTitleArtist = 'title_artist';
+
+  String get primaryResolveMethod =>
+      (_box.get(_keyResolveMethod, defaultValue: resolveMethodIsrc)
+          as String?) ??
+      resolveMethodIsrc;
+
+  bool get preferIsrcResolving => primaryResolveMethod == resolveMethodIsrc;
+
+  Future<void> setPrimaryResolveMethod(String value) async {
+    await _box.put(_keyResolveMethod, value);
+    notifyListeners();
+  }
+
+  /// Show the active addon's own catalog (tracks, albums, playlists) on the
+  /// home screen. Off means the addon isn't asked for a catalog at all.
+  bool get useAddonCatalogRecommendations =>
+      _box.get(_keyUseAddonCatalogRecs, defaultValue: true);
+  Future<void> setUseAddonCatalogRecommendations(bool value) async {
+    await _box.put(_keyUseAddonCatalogRecs, value);
+    notifyListeners();
+  }
+
+  /// When the queue runs out, fill it with songs similar to the one playing.
+  /// This sends the song's title and artist to Last.fm, so it has a toggle.
+  bool get autoplaySimilar => _box.get(_keyAutoplaySimilar, defaultValue: true);
+  Future<void> setAutoplaySimilar(bool value) async {
+    await _box.put(_keyAutoplaySimilar, value);
+    notifyListeners();
+  }
+
+  bool get enablePrefetch => _box.get(_keyEnablePrefetch, defaultValue: true);
+  Future<void> setEnablePrefetch(bool value) async {
+    await _box.put(_keyEnablePrefetch, value);
+    notifyListeners();
+  }
+
+  int get prefetchDuration => _box.get(_keyPrefetchDuration, defaultValue: 30);
+  Future<void> setPrefetchDuration(int seconds) async {
+    await _box.put(_keyPrefetchDuration, seconds);
+    notifyListeners();
+  }
+
+  int get crossfadeDuration => _box.get(_keyCrossfadeDuration, defaultValue: 0);
+  Future<void> setCrossfadeDuration(int seconds) async {
+    await _box.put(_keyCrossfadeDuration, seconds);
+    notifyListeners();
+  }
+
+  // --- Font Family, Custom Fonts & Relative Size ---
+
+  static List<({String label, String? family})> get builtInFonts => [
+        (label: 'System Default', family: null),
+        (
+          label: 'Sans Serif',
+          family: PlatformHelper.isWindows ? 'Segoe UI' : 'sans-serif'
+        ),
+        (
+          label: 'Serif',
+          family: PlatformHelper.isWindows ? 'Georgia' : 'serif'
+        ),
+        (
+          label: 'Monospace',
+          family: PlatformHelper.isWindows ? 'Consolas' : 'monospace'
+        ),
+      ];
+
+  String? get fontFamily {
+    final raw = _box.get(_keyFontFamily) as String?;
+    if (raw == null || raw.trim().isEmpty) return null;
+    return raw;
+  }
+
+  Future<void> setFontFamily(String? family) async {
+    if (family == null || family.trim().isEmpty) {
+      await _box.delete(_keyFontFamily);
+    } else {
+      await _box.put(_keyFontFamily, family.trim());
+    }
+    notifyListeners();
+  }
+
+  double get fontScale =>
+      ((_box.get(_keyFontScale, defaultValue: 1.0) as num?)?.toDouble() ?? 1.0)
+          .clamp(0.80, 1.40);
+
+  Future<void> setFontScale(double scale) async {
+    await _box.put(_keyFontScale, scale.clamp(0.80, 1.40));
+    notifyListeners();
+  }
+
+  List<CustomFontEntry> get customFonts {
+    final raw = _box.get(_keyCustomFonts);
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => CustomFontEntry.fromJson(Map<String, dynamic>.from(m)))
+        .where((e) => e.family.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  Future<void> _loadSavedCustomFonts() async {
+    for (final font in customFonts) {
+      if (font.path.isNotEmpty) {
+        await loadCustomFontFromPath(font.family, font.path);
+      }
+    }
+  }
+
+  /// Persists and registers a custom `.ttf`/`.otf` font and activates it.
+  /// Returns the created entry, or null if loading/persisting failed.
+  Future<CustomFontEntry?> importCustomFont({
+    required String fileName,
+    String? sourcePath,
+    Uint8List? bytes,
+  }) async {
+    final displayName = _prettyFontName(fileName);
+    final family = 'CustomFont_${DateTime.now().millisecondsSinceEpoch}';
+    final persistedPath = await persistAndLoadCustomFont(
+      family: family,
+      fileName: fileName,
+      sourcePath: sourcePath,
+      bytes: bytes,
+    );
+    if (persistedPath == null) return null;
+
+    final entry = CustomFontEntry(
+      name: displayName,
+      family: family,
+      path: persistedPath,
+    );
+    final updated = [...customFonts, entry];
+    await _box.put(
+      _keyCustomFonts,
+      updated.map((e) => e.toJson()).toList(growable: false),
+    );
+    await _box.put(_keyFontFamily, family);
+    notifyListeners();
+    return entry;
+  }
+
+  Future<void> removeCustomFont(String family) async {
+    final existing = customFonts;
+    final target = existing.where((e) => e.family == family).toList();
+    for (final entry in target) {
+      await deleteCustomFontFile(entry.path);
+    }
+    final remaining = existing.where((e) => e.family != family).toList();
+    await _box.put(
+      _keyCustomFonts,
+      remaining.map((e) => e.toJson()).toList(growable: false),
+    );
+    if (fontFamily == family) {
+      await _box.delete(_keyFontFamily);
+    }
+    notifyListeners();
+  }
+
+  static String _prettyFontName(String fileName) {
+    final stripped = fileName.replaceAll(RegExp(r'\.(ttf|otf)$', caseSensitive: false), '');
+    final spaced = stripped.replaceAll(RegExp(r'[_-]+'), ' ').trim();
+    return spaced.isEmpty ? 'Custom Font' : spaced;
+  }
+
+  // ========== AUDIO ENGINE: BIT-PERFECT & EQUALIZER ==========
+
+  static const List<double> equalizerFrequencies = [
+    31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
+  ];
+
+  static const Map<String, List<double>> equalizerPresets = {
+    'Flat': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    'Bass Boost': [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
+    'Treble Boost': [0, 0, 0, 0, 0, 1, 2, 4, 5, 6],
+    'Vocal': [-2, -1, 0, 2, 4, 4, 3, 1, 0, -1],
+    'Rock': [4, 3, 1, -1, -2, 0, 2, 3, 4, 4],
+    'Pop': [-1, 1, 3, 4, 3, 0, -1, -1, 1, 2],
+    'Electronic': [5, 4, 2, 0, -2, 1, 0, 2, 4, 5],
+    'Jazz': [3, 2, 1, 2, -1, -1, 0, 1, 2, 3],
+    'Classical': [4, 3, 2, 1, -1, -1, 0, 2, 3, 4],
+  };
+
+  bool get bitPerfectMode =>
+      (_box.get(_keyBitPerfectMode, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setBitPerfectMode(bool value) async {
+    await _box.put(_keyBitPerfectMode, value);
+    notifyListeners();
+  }
+
+  String get audioDriver =>
+      (_box.get(_keyAudioDriver, defaultValue: 'auto') as String?) ?? 'auto';
+
+  Future<void> setAudioDriver(String driver) async {
+    await _box.put(_keyAudioDriver, driver);
+    notifyListeners();
+  }
+
+  bool get equalizerEnabled =>
+      (_box.get(_keyEqualizerEnabled, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setEqualizerEnabled(bool value) async {
+    await _box.put(_keyEqualizerEnabled, value);
+    notifyListeners();
+  }
+
+  String get equalizerPreset =>
+      (_box.get(_keyEqualizerPreset, defaultValue: 'Flat') as String?) ?? 'Flat';
+
+  List<double> get equalizerBands {
+    final raw = _box.get(_keyEqualizerBands);
+    if (raw is List && raw.length == equalizerFrequencies.length) {
+      return raw.map((e) => (e as num).toDouble().clamp(-12.0, 12.0)).toList();
+    }
+    return List<double>.filled(equalizerFrequencies.length, 0.0);
+  }
+
+  Future<void> setEqualizerBands(List<double> bands, {String preset = 'Custom'}) async {
+    final clamped = bands
+        .take(equalizerFrequencies.length)
+        .map((e) => e.clamp(-12.0, 12.0))
+        .toList();
+    while (clamped.length < equalizerFrequencies.length) {
+      clamped.add(0.0);
+    }
+    await _box.put(_keyEqualizerBands, clamped);
+    await _box.put(_keyEqualizerPreset, preset);
+    notifyListeners();
+  }
+
+  Future<void> applyEqualizerPreset(String presetName) async {
+    final values = equalizerPresets[presetName];
+    if (values == null) return;
+    await setEqualizerBands(values, preset: presetName);
+  }
+
+  // ========== PODCAST SKIP INTERVALS ==========
+
+  int get podcastForwardSeconds =>
+      (_box.get(_keyPodcastForwardSeconds, defaultValue: 30) as num?)
+          ?.toInt()
+          .clamp(5, 120) ??
+      30;
+
+  Future<void> setPodcastForwardSeconds(int seconds) async {
+    await _box.put(_keyPodcastForwardSeconds, seconds.clamp(5, 120));
+    notifyListeners();
+  }
+
+  int get podcastBackwardSeconds =>
+      (_box.get(_keyPodcastBackwardSeconds, defaultValue: 10) as num?)
+          ?.toInt()
+          .clamp(5, 120) ??
+      10;
+
+  Future<void> setPodcastBackwardSeconds(int seconds) async {
+    await _box.put(_keyPodcastBackwardSeconds, seconds.clamp(5, 120));
+    notifyListeners();
+  }
+}
+
+class CustomFontEntry {
+  final String name;
+  final String family;
+  final String path;
+
+  const CustomFontEntry({
+    required this.name,
+    required this.family,
+    required this.path,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'family': family,
+        'path': path,
+      };
+
+  factory CustomFontEntry.fromJson(Map<String, dynamic> json) =>
+      CustomFontEntry(
+        name: (json['name'] as String?) ?? 'Custom Font',
+        family: (json['family'] as String?) ?? '',
+        path: (json['path'] as String?) ?? '',
+      );
 }

@@ -2,11 +2,13 @@
 // and DASH code. This file is ONLY compiled when dart.library.html is NOT present (native).
 // dart2js will NEVER compile this file.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:audiotags/audiotags.dart';
 
@@ -32,7 +34,9 @@ Future<void> requestNativePermissions({
       await Permission.manageExternalStorage.request();
     }
   } else if (isIOS) {
-    await Permission.storage.request();
+    // App sandbox Documents directory is always writable on iOS without
+    // requesting Permission.storage.
+    return;
   }
 }
 
@@ -145,6 +149,163 @@ Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {
 
 
 
+/// Downloads [url] to [tempPath] with automatic Range-resume retries (up to 4
+/// attempts), inactivity/receive timeouts, and Content-Length verification.
+/// Returns the server's `Content-Type` header if present.
+Future<String?> downloadNativeFileWithResume({
+  required Dio dio,
+  required String url,
+  required String tempPath,
+  required CancelToken cancelToken,
+  required void Function(int received, int total) onProgress,
+}) async {
+  const maxAttempts = 4;
+  final file = File(tempPath);
+  if (await file.exists()) {
+    await file.delete();
+  }
+
+  int? expectedTotal;
+  String? contentType;
+  Object? lastError;
+
+  for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (cancelToken.isCancelled) {
+      throw DioException.requestCancelled(
+        requestOptions: RequestOptions(path: url),
+        reason: cancelToken.cancelError?.error ?? 'Cancelled',
+      );
+    }
+
+    final existingBytes = await file.exists() ? await file.length() : 0;
+    final headers = <String, dynamic>{
+      'User-Agent': 'BeatBoss/1.0 (Flutter)',
+      if (existingBytes > 0) 'Range': 'bytes=$existingBytes-',
+    };
+
+    IOSink? sink;
+    try {
+      final response = await dio.get<ResponseBody>(
+        url,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: headers,
+          connectTimeout: const Duration(seconds: 20),
+          receiveTimeout: const Duration(seconds: 30),
+          validateStatus: (status) =>
+              status != null && (status == 200 || status == 206),
+        ),
+      );
+
+      final status = response.statusCode ?? 200;
+      contentType ??= response.headers.value('content-type');
+
+      final isPartial = status == 206 && existingBytes > 0;
+      int baseOffset = isPartial ? existingBytes : 0;
+      if (!isPartial && existingBytes > 0) {
+        // Server ignored Range and sent full 200 OK; restart cleanly.
+        await file.delete();
+      }
+
+      if (expectedTotal == null) {
+        final cr = response.headers.value('content-range');
+        if (cr != null && cr.contains('/')) {
+          expectedTotal = int.tryParse(cr.split('/').last.trim());
+        }
+        if (expectedTotal == null) {
+          final cl = int.tryParse(
+            response.headers.value('content-length') ?? '',
+          );
+          if (cl != null && cl > 0) {
+            expectedTotal = baseOffset + cl;
+          }
+        }
+      }
+
+      sink = file.openWrite(
+        mode: isPartial ? FileMode.append : FileMode.write,
+      );
+      int writtenThisAttempt = 0;
+
+      final stream = response.data?.stream;
+      if (stream == null) {
+        throw const HttpException('Empty response stream from server');
+      }
+
+      await for (final chunk in stream.timeout(
+        const Duration(seconds: 30),
+        onTimeout: (sinkCtrl) {
+          sinkCtrl.addError(
+            TimeoutException('Stream stalled for 30s during download'),
+          );
+          sinkCtrl.close();
+        },
+      )) {
+        if (cancelToken.isCancelled) {
+          throw DioException.requestCancelled(
+            requestOptions: RequestOptions(path: url),
+            reason: cancelToken.cancelError?.error ?? 'Cancelled',
+          );
+        }
+        sink.add(chunk);
+        writtenThisAttempt += chunk.length;
+        final totalWritten = baseOffset + writtenThisAttempt;
+        onProgress(totalWritten, expectedTotal ?? -1);
+      }
+
+      await sink.flush();
+      await sink.close();
+      sink = null;
+
+      final finalSize = await file.exists() ? await file.length() : 0;
+      if (expectedTotal != null && finalSize < expectedTotal) {
+        throw HttpException(
+          'Connection dropped early ($finalSize / $expectedTotal bytes received)',
+        );
+      }
+      if (finalSize == 0) {
+        throw const HttpException('Downloaded file is 0 bytes');
+      }
+
+      return contentType;
+    } catch (e, st) {
+      if (sink != null) {
+        try {
+          await sink.flush();
+          await sink.close();
+        } catch (_) {}
+      }
+
+      if (e is DioException && CancelToken.isCancel(e)) {
+        if (await file.exists()) {
+          try {
+            await file.delete();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+
+      lastError = e;
+      debugPrint(
+        '[Download] Attempt $attempt/$maxAttempts failed for $url: $e\n$st',
+      );
+
+      if (attempt < maxAttempts) {
+        final delayMs = 600 * (1 << (attempt - 1));
+        await Future.delayed(Duration(milliseconds: delayMs));
+      }
+    }
+  }
+
+  if (await file.exists()) {
+    try {
+      await file.delete();
+    } catch (_) {}
+  }
+  throw lastError ?? const HttpException('Download failed after retries');
+}
+
 /// Download a DASH manifest (segmented audio).
 Future<bool> downloadDashTrack({
   required Track track,
@@ -202,8 +363,28 @@ Future<bool> downloadDashTrack({
       final results = await Future.wait(batch.asMap().entries.map((entry) async {
         final batchIndex = entry.key;
         final url = entry.value;
-        final response = await dio.get<List<int>>(url, options: Options(responseType: ResponseType.bytes));
-        return MapEntry(batchIndex + i, response.data!); // Keep original index
+        Object? segErr;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+          try {
+            final response = await dio.get<List<int>>(
+              url,
+              options: Options(
+                responseType: ResponseType.bytes,
+                receiveTimeout: const Duration(seconds: 25),
+              ),
+            );
+            if (response.data != null && response.data!.isNotEmpty) {
+              return MapEntry(batchIndex + i, response.data!);
+            }
+            segErr = const HttpException('Empty DASH segment');
+          } catch (e) {
+            segErr = e;
+            if (attempt < 3) {
+              await Future.delayed(Duration(milliseconds: 400 * attempt));
+            }
+          }
+        }
+        throw segErr ?? const HttpException('Failed to fetch DASH segment');
       }));
 
       for (final entry in results) {

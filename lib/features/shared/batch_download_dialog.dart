@@ -211,6 +211,7 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
             // Running state
             TextButton(
               onPressed: () {
+                context.read<DownloadManagerService>().cancelAllDownloads();
                 setState(() => _stopRequested = true);
               },
               style: TextButton.styleFrom(foregroundColor: Colors.red),

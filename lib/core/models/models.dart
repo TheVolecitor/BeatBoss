@@ -14,6 +14,9 @@ class Track {
   final String? addonId;
   final String? addonTrackId; // Original track ID within the addon
   final String? streamURL; // Pre-resolved stream URL (Eclipse spec optional field)
+  final String? isrc; // ISRC code for cross-addon matching & metadata
+  final String? infoText; // Extra info text to display next to artist
+  final bool isPodcast;
 
   Track({
     required this.id,
@@ -29,6 +32,9 @@ class Track {
     this.addonId,
     this.addonTrackId,
     this.streamURL,
+    this.isrc,
+    this.infoText,
+    this.isPodcast = false,
   });
 
   factory Track.fromJson(Map<String, dynamic> json) {
@@ -54,6 +60,11 @@ class Track {
       addonId: json['addonId'],
       addonTrackId: json['addonTrackId'],
       streamURL: json['streamURL'] ?? json['url'],
+      isrc: (json['isrc'] is String && (json['isrc'] as String).trim().isNotEmpty)
+          ? (json['isrc'] as String).trim()
+          : null,
+      infoText: json['infoText'] ?? json['infotext'],
+      isPodcast: json['isPodcast'] == true || json['is_podcast'] == true,
     );
   }
 
@@ -71,11 +82,23 @@ class Track {
       'addonId': addonId,
       'addonTrackId': addonTrackId,
       'streamURL': streamURL,
+      if (isrc != null) 'isrc': isrc,
+      if (isPodcast) 'isPodcast': true,
     };
   }
 
   // Helpers for UI which likely expects 'album' and 'image'
-  String get displayImage => albumCover ?? '';
+  String get displayImage {
+    final url = albumCover ?? '';
+    if (url.contains('lh3.googleusercontent.com') ||
+        url.contains('yt3.ggpht.com')) {
+      final resized = url.replaceFirst(
+          RegExp(r'=w\d+-h\d+[^?&#]*'), '=w1200-h1200-l90-rj');
+      if (resized != url) return resized;
+      return url.replaceFirst(RegExp(r'=s\d+[^?&#]*'), '=s1200');
+    }
+    return url;
+  }
   bool get isHiRes => audioQuality?.isHiRes ?? false;
   String? get album => albumTitle;
   String? get image => albumCover;
@@ -267,10 +290,32 @@ class YouTubePlaylistItem {
   });
 }
 
+/// Word-level timing inside a [LyricLine] (for karaoke / word-synced lyrics).
+class LyricWord {
+  final Duration start;
+  final Duration? end;
+  final String text;
+
+  const LyricWord({
+    required this.start,
+    this.end,
+    required this.text,
+  });
+}
+
 /// Lyrics line model
 class LyricLine {
   final Duration timestamp;
+  final Duration? endTimestamp;
   final String text;
+  final List<LyricWord> words;
 
-  LyricLine({required this.timestamp, required this.text});
+  LyricLine({
+    required this.timestamp,
+    this.endTimestamp,
+    required this.text,
+    this.words = const [],
+  });
+
+  bool get hasWordSync => words.isNotEmpty;
 }

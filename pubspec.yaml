@@ -1,7 +1,7 @@
 name: beatboss
 description: BeatBoss Music Player - A beautiful music streaming and download app.
 publish_to: 'none'
-version: 1.9.0
+version: 2.0.0
 
 environment:
   sdk: '>=3.1.0 <4.0.0'
@@ -19,14 +19,11 @@ dependencies:
   # Networking
   dio: ^5.4.1
 
-  # Audio Playback — using media_kit Player directly (no just_audio shim)
-  media_kit: ^1.2.6
-  media_kit_libs_audio: ^1.0.7
+  # Audio Playback — mpv_audio_kit (libmpv + FFmpeg DSP + native OS media session)
+  mpv_audio_kit: ^0.5.3
+  video_player: ^2.9.2
+  video_player_win: ^3.1.2
 
-
-  # System Media Controls (SMTC on Windows, lock-screen on Android, Bluetooth)
-  audio_service: ^0.18.18
-  audio_service_win: ^0.0.2
   wakelock_plus: ^1.2.8
 
 
@@ -48,6 +45,7 @@ dependencies:
   # UI Utilities
   cached_network_image: ^3.3.1
   shimmer: ^3.0.0
+  flutter_staggered_animations: ^1.1.1
 
   # Utilities
   url_launcher: ^6.2.4
@@ -58,15 +56,17 @@ dependencies:
 
   audiotags: ^1.4.5
   image: ^4.1.7
-  appwrite: ^22.0.0
-  pocketbase: ^0.23.2
   ffi: ^2.2.0
   file_picker: ^8.1.4
-  just_audio: ^0.10.5
   xml: ^6.6.1
-  just_audio_windows: ^0.2.3
-  just_audio_media_kit: ^2.1.0
+  yaml: ^3.1.3
+  darttubefix: ^1.0.8
   # metadata_god: ^1.1.0
+
+dependency_overrides:
+  # video_player_avfoundation 2.12.5 requires a newer Swift/Xcode SDK (`isolation:` param)
+  # than GitHub Actions macos-15's default Xcode.
+  video_player_avfoundation: 2.12.0
 
 dev_dependencies:
   flutter_test:
@@ -94,3 +94,6 @@ flutter_icons:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icon.png
+    - assets/yt_music_icon.png

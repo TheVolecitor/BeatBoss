@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -12,6 +11,8 @@ import '../../core/services/settings_service.dart';
 import '../../core/services/download_manager_service.dart';
 import '../../core/models/models.dart';
 import '../../core/utils/app_toast.dart';
+import 'marquee_text.dart';
+import 'track_menu.dart';
 
 /// Reusable Track List Tile - used across search, library, favourites
 class TrackListTile extends StatelessWidget {
@@ -21,6 +22,10 @@ class TrackListTile extends StatelessWidget {
   final String? libraryId;
   final VoidCallback? onRemove;
 
+  /// Replaces what tapping the row (or its play button) does when this track
+  /// isn't the current one. By default it plays just this track.
+  final VoidCallback? onPlay;
+
   const TrackListTile({
     super.key,
     required this.track,
@@ -28,65 +33,146 @@ class TrackListTile extends StatelessWidget {
     required this.index,
     this.libraryId,
     this.onRemove,
+    this.onPlay,
     this.removeLabel = 'Remove from Library',
+    this.showInfoText = false,
+    this.isSelectionMode = false,
+    this.isSelected = false,
+    this.onToggleSelect,
   });
 
   final String removeLabel;
+  final bool showInfoText;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final VoidCallback? onToggleSelect;
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
-    final settings = context.watch<SettingsService>();
-    final localLibrary = context.watch<LocalLibraryService>();
-    final isDark = settings.isDarkMode;
-    
-    final isCurrentTrack = player.currentTrack?.id == track.id;
-    final isPlaying = isCurrentTrack && player.isPlaying;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      decoration: BoxDecoration(
-        color: isCurrentTrack 
-          ? (isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.05))
-          : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
-        borderRadius: BorderRadius.circular(12),
-        border: isCurrentTrack 
-          ? Border.all(color: AppTheme.primaryGreen.withOpacity(0.3), width: 1)
-          : null,
+    final player = context.read<AudioPlayerService>();
+    final playerState =
+        context.select<AudioPlayerService, ({bool isCurrent, bool isPlaying})>(
+      (p) {
+        final isCur = p.currentTrack?.id == track.id;
+        return (isCurrent: isCur, isPlaying: isCur && p.isPlaying);
+      },
+    );
+    final uiSettings = context.select<
+        SettingsService,
+        ({
+          bool isDark,
+          bool compact,
+          double cardRadius,
+          bool showArt,
+          bool showBadges,
+        })>(
+      (s) => (
+        isDark: s.isDarkMode,
+        compact: s.compactTrackList,
+        cardRadius: s.cardRadius,
+        showArt: s.showTrackArtInLists,
+        showBadges: s.showQualityBadges,
       ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        leading: Stack(
-          children: [
-            _buildLeading(track),
-            if (isPlaying)
-              Positioned.fill(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.black38,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Center(
-                    child: _MusicVisualizer(color: Colors.white, size: 20),
-                  ),
-                ),
-              ),
-          ],
+    );
+    final localLibrary = context.read<LocalLibraryService>();
+    final isDark = uiSettings.isDark;
+
+    final isCurrentTrack = playerState.isCurrent;
+    final isPlaying = playerState.isPlaying;
+    final isCompact = uiSettings.compact;
+    final isFirst = index == 0;
+    final isLast = tracks.isEmpty || index >= tracks.length - 1;
+    final r = Radius.circular(uiSettings.cardRadius);
+    final tileRadius = isCompact
+        ? BorderRadius.vertical(
+            top: isFirst ? r : Radius.zero,
+            bottom: isLast ? r : Radius.zero,
+          )
+        : BorderRadius.circular(uiSettings.cardRadius);
+
+    return RepaintBoundary(
+      child: GestureDetector(
+        onSecondaryTapUp: (details) =>
+            _showContextMenu(context, details.globalPosition, localLibrary),
+      child: Container(
+        margin: EdgeInsets.symmetric(vertical: isCompact ? 0 : 4),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppTheme.primaryGreen.withValues(alpha: 0.14)
+              : isCurrentTrack
+                  ? (isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.black.withValues(alpha: 0.05))
+                  : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
+          borderRadius: tileRadius,
+          border: isSelected
+              ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
+              : isCurrentTrack
+                  ? Border.all(
+                      color: AppTheme.primaryGreen.withValues(alpha: 0.3),
+                      width: 1)
+                  : null,
         ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                dense: isCompact,
+                visualDensity:
+                    isCompact ? const VisualDensity(vertical: -2) : null,
+                contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12, vertical: isCompact ? 0 : 4),
+                leading: isSelectionMode
+                ? Checkbox(
+                    value: isSelected,
+                    activeColor: AppTheme.primaryGreen,
+                    checkColor: Colors.black,
+                    onChanged: (_) => onToggleSelect?.call(),
+                  )
+                : (uiSettings.showArt
+            ? Stack(
+                children: [
+                  _buildLeading(track, size: isCompact ? 38 : 50),
+                  if (isPlaying)
+                    Positioned.fill(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.black38,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Center(
+                          child: _MusicVisualizer(
+                            color: Colors.white,
+                            size: isCompact ? 16 : 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              )
+            : (isPlaying
+                ? const SizedBox(
+                    width: 28,
+                    child: Center(
+                      child: _MusicVisualizer(
+                          color: Colors.white, size: 20),
+                    ),
+                  )
+                : null)),
         title: Row(
           children: [
             Expanded(
-              child: Text(
+              child: MarqueeText(
                 track.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontWeight: isCurrentTrack ? FontWeight.bold : FontWeight.w600,
                   color: isCurrentTrack ? AppTheme.primaryGreen : (isDark ? Colors.white : Colors.black87),
                 ),
               ),
             ),
-            if (track.isHiRes) ...[
+            if (uiSettings.showBadges && track.isHiRes) ...[
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
@@ -104,13 +190,40 @@ class TrackListTile extends StatelessWidget {
             ],
           ],
         ),
-        subtitle: Text(
-          track.artist,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: isCurrentTrack ? AppTheme.primaryGreen.withOpacity(0.7) : (isDark ? Colors.white54 : Colors.black54),
-          ),
+        subtitle: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(
+              child: MarqueeText(
+                track.artist,
+                style: TextStyle(
+                  color: isCurrentTrack ? AppTheme.primaryGreen.withOpacity(0.7) : (isDark ? Colors.white54 : Colors.black54),
+                ),
+              ),
+            ),
+            if (showInfoText && track.infoText != null && track.infoText!.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.white10 : Colors.black12,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    track.infoText!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? Colors.white54 : Colors.black54,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -121,28 +234,32 @@ class TrackListTile extends StatelessWidget {
                 isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
                 color: AppTheme.primaryGreen,
               ),
+              iconSize: 24,
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
               onPressed: () {
                 if (isCurrentTrack) {
                   player.togglePlayPause();
                 } else {
-                  player.playSingleTrack(track);
+                  (onPlay ?? () => player.playSingleTrack(track))();
                 }
               },
               tooltip: isPlaying ? 'Pause' : 'Play',
             ),
             _buildDownloadButton(context, track),
             // More menu
-            PopupMenuButton<String>(
-              icon: Icon(Icons.more_vert,
-                  color: isDark ? Colors.white54 : Colors.black45),
-              onSelected: (value) => _handleMenuAction(context, value),
+            SizedBox(
+              width: 28,
+              height: 32,
+              child: PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                iconSize: 20,
+                icon: Icon(Icons.more_vert,
+                    color: isDark ? Colors.white54 : Colors.black45),
+                onSelected: (value) => _handleMenuAction(context, value),
               itemBuilder: (context) => [
-                const PopupMenuItem(
-                    value: 'add_library', child: Text('Add to Library')),
-                const PopupMenuItem(
-                    value: 'play_next', child: Text('Play Next')),
-                const PopupMenuItem(
-                    value: 'add_queue', child: Text('Add to Queue')),
+                ...trackMenuItems(includeDownload: false),
                 PopupMenuItem(
                     value: localLibrary.isFavourite(track.id) ? 'unlike' : 'like',
                     child: Text(localLibrary.isFavourite(track.id) ? 'Unlike (Remove)' : 'Like')),
@@ -153,25 +270,76 @@ class TrackListTile extends StatelessWidget {
                         style: const TextStyle(color: Colors.red)),
                   ),
               ],
+              ),
             ),
           ],
         ),
         onTap: () {
+          if (isSelectionMode) {
+            onToggleSelect?.call();
+            return;
+          }
           if (isCurrentTrack) {
             player.togglePlayPause();
           } else {
-            player.playSingleTrack(track);
+            (onPlay ?? () => player.playSingleTrack(track))();
           }
         },
+      ),
+              if (isCompact && !isLast)
+                Divider(
+                  height: 0.5,
+                  thickness: 0.5,
+                  indent: 12,
+                  endIndent: 12,
+                  color: (isDark ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.06),
+                ),
+            ],
+          ),
+      ),
+      ),
       ),
     );
   }
 
+  Future<void> _showContextMenu(BuildContext context, Offset globalPosition,
+      LocalLibraryService localLibrary) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final position = RelativeRect.fromRect(
+      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+      Offset.zero & overlay.size,
+    );
+    final selected = await showMenu<String>(
+      context: context,
+      position: position,
+      items: [
+        ...trackMenuItems(includeDownload: true),
+        PopupMenuItem(
+          value: localLibrary.isFavourite(track.id) ? 'unlike' : 'like',
+          child: Text(localLibrary.isFavourite(track.id)
+              ? 'Unlike (Remove)'
+              : 'Like'),
+        ),
+        if (onRemove != null)
+          PopupMenuItem(
+            value: 'remove',
+            child: Text(removeLabel, style: const TextStyle(color: Colors.red)),
+          ),
+      ],
+    );
+    if (selected != null && context.mounted) {
+      _handleMenuAction(context, selected);
+    }
+  }
+
   // ... (existing helper methods remain the same)
-  Widget _buildLeading(Track track) {
+  Widget _buildLeading(Track track, {double size = 50}) {
     return Container(
-      width: 50,
-      height: 50,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
         color: Colors.grey[800],
@@ -182,32 +350,53 @@ class TrackListTile extends StatelessWidget {
             ? CachedNetworkImage(
                 imageUrl: track.albumCover!,
                 fit: BoxFit.cover,
+                memCacheWidth: size <= 40 ? 120 : 200,
                 errorWidget: (_, __, ___) => const Icon(Icons.music_note),
               )
-            : const Icon(Icons.music_note, color: Colors.white54),
+            : Icon(
+                Icons.music_note,
+                color: Colors.white54,
+                size: size <= 40 ? 18 : 24,
+              ),
       ),
     );
   }
 
   Widget _buildDownloadButton(BuildContext context, Track track) {
-    final downloadManager = context.watch<DownloadManagerService>();
-    final isDownloaded = downloadManager.isDownloaded(track.id.toString());
-    final isDownloading = downloadManager.isDownloading(track.id.toString());
-    final settings = context.watch<SettingsService>();
-    final isDark = settings.isDarkMode;
+    final downloadManager = context.read<DownloadManagerService>();
+    final trackId = track.id.toString();
+    final dlState = context.select<
+        DownloadManagerService,
+        ({bool isDownloaded, bool isDownloading, double? progress})>(
+      (dm) {
+        final downloading = dm.isDownloading(trackId);
+        return (
+          isDownloaded: dm.isDownloaded(trackId),
+          isDownloading: downloading,
+          progress: downloading ? dm.getProgress(trackId) : null,
+        );
+      },
+    );
+    final isDownloaded = dlState.isDownloaded;
+    final isDownloading = dlState.isDownloading;
+    final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
 
     if (isDownloaded) {
       return IconButton(
-        icon: const Icon(Icons.check_circle, color: AppTheme.primaryGreen),
+        icon: Icon(Icons.check_circle, color: AppTheme.primaryGreen),
+        iconSize: 20,
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
         onPressed: () {}, // Already downloaded
         tooltip: 'Downloaded',
       );
     } else if (isDownloading) {
-      final progress = downloadManager.getProgress(track.id.toString());
+      final progress = dlState.progress;
       return Container(
-        width: 24,
-        height: 24,
-        margin: const EdgeInsets.only(right: 12),
+        width: 22,
+        height: 22,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -216,7 +405,7 @@ class TrackListTile extends StatelessWidget {
               strokeWidth: 3,
               backgroundColor: isDark ? Colors.white10 : Colors.black12,
               valueColor:
-                  const AlwaysStoppedAnimation<Color>(AppTheme.primaryGreen),
+                  AlwaysStoppedAnimation<Color>(AppTheme.primaryGreen),
             ),
             if (progress != null)
               Text(
@@ -234,6 +423,10 @@ class TrackListTile extends StatelessWidget {
       return IconButton(
         icon: Icon(Icons.download_rounded,
             color: isDark ? Colors.white54 : Colors.black45),
+        iconSize: 20,
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
         onPressed: () async {
           final addonService = context.read<AddonService>();
 
@@ -257,21 +450,10 @@ class TrackListTile extends StatelessWidget {
   }
 
   void _handleMenuAction(BuildContext context, String action) {
-    final player = context.read<AudioPlayerService>();
+    if (handleTrackMenuAction(context, track, action)) return;
     final localLibrary = context.read<LocalLibraryService>();
 
     switch (action) {
-      case 'add_library':
-        _showLibraryPicker(context);
-        break;
-      case 'add_queue':
-        player.addToQueue(track);
-        AppToast.show(context, 'Added "${track.title}" to queue');
-        break;
-      case 'play_next':
-        player.playNext(track);
-        AppToast.show(context, 'Will play "${track.title}" next');
-        break;
       case 'like':
       case 'unlike':
         localLibrary.toggleFavourite(track).then((_) {
@@ -288,100 +470,6 @@ class TrackListTile extends StatelessWidget {
         onRemove?.call();
         break;
     }
-  }
-
-  void _showLibraryPicker(BuildContext context) async {
-    final addonService = context.read<AddonService>();
-    final localService = context.read<LocalLibraryService>();
-
-    final cloudLibraries = await addonService.getLibraries();
-    final localLibraries = localService.getLibraries();
-
-    if (!context.mounted) return;
-
-    showModalBottomSheet(
-      context: context,
-      builder: (_) => Container(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Add to Library',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 15),
-            if (cloudLibraries.isEmpty && localLibraries.isEmpty)
-              const Text('No libraries found. Create one first!')
-            else
-              Expanded(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    if (localLibraries.isNotEmpty) ...[
-                      const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8.0),
-                          child: Text('LOCAL LIBRARIES',
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.grey))),
-                      ...localLibraries.map((lib) => ListTile(
-                            leading: const Icon(Icons.folder,
-                                color: AppTheme.primaryGreen),
-                            title: Text(lib.name),
-                            onTap: () async {
-                              final success = await localService
-                                  .addTrackToLibrary(lib.id, track);
-                              if (context.mounted) {
-                                Navigator.pop(context);
-                                AppToast.show(
-                                  context,
-                                  success
-                                      ? 'Added to ${lib.name}'
-                                      : 'Failed to add',
-                                  isError: !success,
-                                );
-                              }
-                            },
-                          )),
-                    ],
-                    if (cloudLibraries.isNotEmpty) ...[
-                      const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8.0),
-                          child: Text('CLOUD LIBRARIES',
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.grey))),
-                      ...cloudLibraries.map((lib) => ListTile(
-                            leading: const Icon(Icons.cloud,
-                                color: AppTheme.primaryGreen),
-                            title: Text(lib.name),
-                            onTap: () async {
-                              final success = await addonService
-                                  .addTracksToLibrary(lib.id, [track]);
-                              if (context.mounted) {
-                                Navigator.pop(context);
-                                AppToast.show(
-                                  context,
-                                  success
-                                      ? 'Added to ${lib.name}'
-                                      : 'Failed to add',
-                                  isError: !success,
-                                );
-                              }
-                            },
-                          )),
-                    ],
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
   }
 }
 

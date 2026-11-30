@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'dart:async';
 
 import 'settings_service.dart';
+import 'stream_cache_service.dart';
 import '../models/models.dart';
 import '../utils/platform_helper.dart'; // compile-time conditional
 
@@ -12,16 +13,54 @@ import 'download_manager_native.dart'
 
 class DownloadManagerService extends ChangeNotifier {
   final SettingsService _settingsService;
-  final Dio _dio = Dio();
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 30),
+    ),
+  );
 
   // Active downloads: trackId -> progress (0-100)
   final Map<String, double> _activeDownloads = {};
+  final Map<String, CancelToken> _cancelTokens = {};
+  final Map<String, String> _lastErrors = {};
 
   Map<String, double> get activeDownloads => Map.unmodifiable(_activeDownloads);
   bool get hasActiveDownloads => _activeDownloads.isNotEmpty;
+  String? getError(String trackId) => _lastErrors[trackId];
+
+  /// Cancels an active download by [trackId], if running.
+  void cancelDownload(String trackId) {
+    final token = _cancelTokens.remove(trackId);
+    if (token != null && !token.isCancelled) {
+      token.cancel('Download cancelled by user');
+    }
+    if (_activeDownloads.remove(trackId) != null) {
+      notifyListeners();
+    }
+  }
+
+  /// Cancels all active downloads immediately.
+  void cancelAllDownloads() {
+    final tokens = Map<String, CancelToken>.from(_cancelTokens);
+    _cancelTokens.clear();
+    for (final token in tokens.values) {
+      if (!token.isCancelled) {
+        token.cancel('All downloads stopped by user');
+      }
+    }
+    if (_activeDownloads.isNotEmpty) {
+      _activeDownloads.clear();
+      notifyListeners();
+    }
+  }
 
   DownloadManagerService({required SettingsService settingsService})
       : _settingsService = settingsService;
+
+  // Set after construction; lets a download reuse a file from the stream cache.
+  StreamCacheService? _streamCache;
+  void attachStreamCache(StreamCacheService cache) => _streamCache = cache;
 
   /// Sanitize filename for safe filesystem storage
   String _sanitizeFilename(String filename) {
@@ -73,7 +112,15 @@ class DownloadManagerService extends ChangeNotifier {
     final title = track.title;
     final artist = track.artist;
     if (_activeDownloads.containsKey(trackId)) {
-      print('[Download] Track $trackId already downloading');
+      debugPrint('[Download] Track $trackId already downloading');
+      return false;
+    }
+    _lastErrors.remove(trackId);
+    if (streamUrl.trim().isEmpty) {
+      const msg = 'Empty stream URL returned by provider';
+      _lastErrors[trackId] = msg;
+      debugPrint('[Download] Error ($title): $msg');
+      onComplete?.call(false, msg);
       return false;
     }
 
@@ -115,6 +162,31 @@ class DownloadManagerService extends ChangeNotifier {
       }
     }
 
+    // ── NATIVE: a cached copy is moved into the downloads folder instead ────
+    final cache = _streamCache;
+    if (cache != null) {
+      try {
+        final downloadDir = await _settingsService.getDownloadLocation();
+        final promoted = await cache.promote(track,
+            destDir: downloadDir, safeName: safeName);
+        if (promoted != null) {
+          print('[Download] Reused cached file: $promoted');
+          try {
+            await _writeMetadata(promoted, track);
+          } catch (e) {
+            print('[Download] Metadata error (ignored): $e');
+          }
+          await _settingsService.registerDownload(trackId, promoted,
+              track: track);
+          notifyListeners();
+          onComplete?.call(true, null);
+          return true;
+        }
+      } catch (e) {
+        print('[Download] Cache reuse failed, downloading instead: $e');
+      }
+    }
+
     // ── NATIVE: standard file download ──────────────────────────────────────
     await _nativeRequestPermissions();
     _activeDownloads[trackId] = 0;
@@ -128,10 +200,15 @@ class DownloadManagerService extends ChangeNotifier {
 
       print('[Download] Starting: $tempPath');
 
-      final response = await _dio.download(
-        streamUrl,
-        tempPath,
-        onReceiveProgress: (received, total) {
+      final cancelToken = CancelToken();
+      _cancelTokens[trackId] = cancelToken;
+
+      final contentType = await _dm.downloadNativeFileWithResume(
+        dio: _dio,
+        url: streamUrl,
+        tempPath: tempPath,
+        cancelToken: cancelToken,
+        onProgress: (received, total) {
           if (total > 0) {
             final progress = (received / total) * 100;
             _activeDownloads[trackId] = progress;
@@ -147,7 +224,6 @@ class DownloadManagerService extends ChangeNotifier {
       }
 
       // Determine extension from Content-Type
-      final contentType = response.headers.value('content-type');
       String extension = _detectExtension(contentType);
 
       print('[Download] Detected format: $extension (ContentType: $contentType)');
@@ -166,17 +242,28 @@ class DownloadManagerService extends ChangeNotifier {
       // Register download in settings (with metadata)
       await _settingsService.registerDownload(trackId, finalPath, track: track);
 
+      _cancelTokens.remove(trackId);
       _activeDownloads.remove(trackId);
       notifyListeners();
 
       print('[Download] Complete: $finalPath');
       onComplete?.call(true, null);
       return true;
-    } catch (e) {
-      print('[Download] Error: $e');
+    } catch (e, st) {
+      final isCancelled = e is DioException && CancelToken.isCancel(e);
+      final errText = isCancelled
+          ? 'Download cancelled'
+          : (e is DioException
+              ? '${e.type.name}${e.response?.statusCode != null ? ' (HTTP ${e.response!.statusCode})' : ''}: ${e.message ?? e.error ?? e}'
+              : e.toString());
+      if (!isCancelled) {
+        _lastErrors[trackId] = errText;
+      }
+      debugPrint('[Download] FAILED "$title" ($trackId): $errText\n$st');
+      _cancelTokens.remove(trackId);
       _activeDownloads.remove(trackId);
       notifyListeners();
-      onComplete?.call(false, e.toString());
+      onComplete?.call(false, errText);
       return false;
     }
   }
@@ -276,11 +363,5 @@ class DownloadManagerService extends ChangeNotifier {
       print('[Download] Delete error: $e');
       return false;
     }
-  }
-
-  /// Cancel an active download
-  void cancelDownload(String trackId) {
-    _activeDownloads.remove(trackId);
-    notifyListeners();
   }
 }

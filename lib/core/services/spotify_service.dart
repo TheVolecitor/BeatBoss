@@ -13,44 +13,76 @@ class SpotifyService {
   }
 
   bool isValidPlaylistUrl(String url) {
-    return url.contains('open.spotify.com/playlist/');
+    final trimmed = url.trim().toLowerCase();
+    return trimmed.contains('open.spotify.com/playlist/') ||
+        (trimmed.contains('tidal.com/') && trimmed.contains('/playlist/')) ||
+        (trimmed.contains('music.apple.com/') &&
+            trimmed.contains('/playlist/'));
   }
 
   Future<List<SpotifyPlaylistItem>> getPlaylistTracks(String url) async {
     final List<SpotifyPlaylistItem> results = [];
     try {
-      String? playlistId;
+      final trimmed = url.trim();
+      final lower = trimmed.toLowerCase();
+      String? param;
 
-      // Extract ID from URL
-      if (url.contains('playlist/')) {
+      if (lower.contains('open.spotify.com/playlist/')) {
         // Handle https://open.spotify.com/playlist/ID?si=...
         final RegExp regex = RegExp(r'playlist/([a-zA-Z0-9]+)');
-        final match = regex.firstMatch(url);
+        final match = regex.firstMatch(trimmed);
         if (match != null) {
-          playlistId = match.group(1);
+          param = match.group(1);
         }
+      } else if ((lower.contains('tidal.com/') ||
+              lower.contains('music.apple.com/')) &&
+          lower.contains('/playlist/')) {
+        param = Uri.encodeQueryComponent(trimmed);
       }
 
-      if (playlistId == null) {
-        print('[Spotify] Could not extract playlist ID');
+      if (param == null || param.isEmpty) {
+        print('[Spotify] Could not extract playlist ID/URL');
         return [];
       }
 
       final workerUrl =
-          'https://beatboss-spotify.thevolecitor.workers.dev/?playlist=$playlistId';
+          'https://beatboss-spotify.thevolecitor.workers.dev/?playlist=$param';
       print('[Spotify] Fetching from: $workerUrl');
 
       final response = await _dio.get(workerUrl);
 
       if (response.statusCode == 200 && response.data is List) {
         for (var item in response.data) {
-          final name = item['name'] as String?;
-          final artist = item['artist'] as String?;
+          if (item is! Map) continue;
+          final name = (item['name'] ?? item['title'])?.toString();
+          final artist = item['artist']?.toString();
+          final album = (item['album'] ?? item['albumTitle'])?.toString();
+          final artworkUrl = (item['artworkURL'] ??
+                  item['artworkUrl'] ??
+                  item['image'] ??
+                  item['cover'])
+              ?.toString();
+          final rawDur = item['duration'] ?? item['durationSeconds'];
+          int? durationSec;
+          if (rawDur is num) {
+            durationSec = rawDur.round();
+          } else if (rawDur != null) {
+            durationSec = int.tryParse(rawDur.toString());
+          } else if (item['durationMs'] is num) {
+            durationSec = ((item['durationMs'] as num) / 1000).round();
+          }
+          final isrc = item['isrc']?.toString().trim();
 
           if (name != null && artist != null) {
             results.add(SpotifyPlaylistItem(
               title: name,
               artist: artist,
+              album: (album != null && album.isNotEmpty) ? album : null,
+              artworkUrl: (artworkUrl != null && artworkUrl.isNotEmpty)
+                  ? artworkUrl
+                  : null,
+              durationSeconds: durationSec,
+              isrc: (isrc != null && isrc.isNotEmpty) ? isrc : null,
             ));
           }
         }
@@ -65,5 +97,17 @@ class SpotifyService {
 class SpotifyPlaylistItem {
   final String title;
   final String artist;
-  SpotifyPlaylistItem({required this.title, required this.artist});
+  final String? album;
+  final String? artworkUrl;
+  final int? durationSeconds;
+  final String? isrc;
+
+  SpotifyPlaylistItem({
+    required this.title,
+    required this.artist,
+    this.album,
+    this.artworkUrl,
+    this.durationSeconds,
+    this.isrc,
+  });
 }

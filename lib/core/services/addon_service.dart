@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:dio/dio.dart';
 
 import '../models/addon_models.dart';
 import '../models/models.dart';
+import '../recommendations/rec_models.dart';
+import '../utils/platform_helper.dart';
 import 'settings_service.dart';
 
 
@@ -30,38 +34,146 @@ class AddonService extends ChangeNotifier {
   // Currently active addon ID for search
   String? _activeAddonId;
 
+  // Broadcast stream of addon notices (manifest, stream 503/429, etc.)
+  final StreamController<({AddonManifest addon, AddonNotice notice})>
+      _noticeController = StreamController.broadcast();
+  Stream<({AddonManifest addon, AddonNotice notice})> get onNotice =>
+      _noticeController.stream;
+
+  final Map<String, DateTime> _recentNotices = {};
+
   final Dio _dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 10),
-    receiveTimeout: const Duration(seconds: 20),
+    receiveTimeout: const Duration(minutes: 1),
     headers: {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
     },
   ));
 
+  static const MethodChannel _networkChannel =
+      MethodChannel('com.beatboss.app/network');
+  bool _isCellular = false;
+
   AddonService({required SettingsService settingsService})
-      : _settings = settingsService;
+      : _settings = settingsService {
+    _initNetworkMonitor();
+  }
+
+  void _initNetworkMonitor() {
+    if (kIsWeb || !PlatformHelper.isAndroid) return;
+    try {
+      _networkChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onNetworkChanged' && call.arguments is bool) {
+          _isCellular = call.arguments as bool;
+        }
+      });
+      _networkChannel.invokeMethod<bool>('isCellular').then((val) {
+        if (val != null) _isCellular = val;
+      }).catchError((_) {});
+    } catch (_) {}
+  }
+
+  /// Query parameters for declared addon settings (sent verbatim on every request).
+  @visibleForTesting
+  Map<String, dynamic> settingsQueryFor(AddonManifest manifest,
+          {bool? isCellularOverride}) =>
+      _settingsQuery(manifest, isCellularOverride: isCellularOverride);
 
   // ========== Getters ==========
 
   List<AddonManifest> get installedAddons => List.unmodifiable(_installedAddons);
 
+  bool isAddonEnabled(String addonId) => _settings.isAddonEnabled(addonId);
+
+  Future<void> setAddonEnabled(String addonId, bool enabled) async {
+    await _settings.setAddonEnabled(addonId, enabled);
+    if (!enabled && _activeAddonId == addonId) {
+      final fallback = _installedAddons
+          .where((a) => a.id != addonId && isAddonEnabled(a.id) && a.supportsSearch)
+          .firstOrNull;
+      _activeAddonId = fallback?.id;
+      if (_activeAddonId != null) {
+        await _settings.setActiveAddonId(_activeAddonId!);
+      }
+    } else if (enabled && _activeAddonId == null) {
+      final target = _getManifest(addonId);
+      if (target != null && target.supportsSearch) {
+        _activeAddonId = addonId;
+        await _settings.setActiveAddonId(addonId);
+      }
+    }
+    notifyListeners();
+  }
+
   String? get activeAddonId => _activeAddonId;
 
   AddonManifest? get activeAddon {
-    if (_activeAddonId == null) return null;
-    try {
-      return _installedAddons.firstWhere((a) => a.id == _activeAddonId);
-    } catch (_) {
-      return _installedAddons.isNotEmpty ? _installedAddons.first : null;
+    if (_activeAddonId != null) {
+      final match = _installedAddons
+          .where((a) => a.id == _activeAddonId && isAddonEnabled(a.id))
+          .firstOrNull;
+      if (match != null) return match;
     }
+    return _installedAddons.where((a) => isAddonEnabled(a.id)).firstOrNull;
   }
 
   bool get hasSearchCapableAddon =>
-      _installedAddons.any((a) => a.supportsSearch);
+      _installedAddons.any((a) => isAddonEnabled(a.id) && a.supportsSearch);
+
+  String displayNameFor(AddonManifest manifest) =>
+      _settings.getAddonDisplayName(manifest.id) ?? manifest.name;
 
   List<AddonManifest> getAddonsForResource(String resource) {
     return _installedAddons.where((a) => a.resources.contains(resource)).toList();
+  }
+
+  /// Query parameters for declared addon settings (sent verbatim on every request).
+  Map<String, dynamic> _settingsQuery(AddonManifest manifest,
+      {bool? isCellularOverride}) {
+    if (manifest.settings.isEmpty) return const {};
+    final stored = _settings.getAddonSettings(manifest.id);
+    final useCellular = isCellularOverride ?? _isCellular;
+    final onAndroid = isCellularOverride != null ||
+        (!kIsWeb && PlatformHelper.isAndroid);
+    final params = <String, dynamic>{};
+    for (final field in manifest.settings) {
+      final networkKey = onAndroid
+          ? (useCellular ? '${field.key}_cellular' : '${field.key}_wifi')
+          : '${field.key}_wifi';
+      final val = field.perNetwork
+          ? (stored[networkKey] ?? stored[field.key] ?? field.defaultValue)
+          : (stored[field.key] ?? field.defaultValue);
+      if (val != null) params[field.key] = val.toString();
+    }
+    return params;
+  }
+
+  void _emitNoticeFromData(AddonManifest manifest, dynamic rawData,
+      {bool isManifest = false}) {
+    if (!manifest.supportsNotifications ||
+        !_settings.getAddonNotificationsEnabled(manifest.id)) {
+      return;
+    }
+    final map = _toMap(rawData);
+    if (map['notice'] is! Map) return;
+    final notice = AddonNotice.fromJson(
+        Map<String, dynamic>.from(map['notice'] as Map));
+    if (notice.message.isEmpty) return;
+
+    if (isManifest && notice.id != null) {
+      if (_settings.hasSeenAddonNoticeId(manifest.id, notice.id!)) return;
+      _settings.markAddonNoticeIdSeen(manifest.id, notice.id!);
+    } else {
+      final dedupeKey = '${manifest.id}:${notice.message}';
+      final last = _recentNotices[dedupeKey];
+      final now = DateTime.now();
+      if (last != null && now.difference(last) < const Duration(seconds: 60)) {
+        return;
+      }
+      _recentNotices[dedupeKey] = now;
+    }
+    _noticeController.add((addon: manifest, notice: notice));
   }
 
   // ========== Init ==========
@@ -111,6 +223,17 @@ class AddonService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> reorderAddons(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= _installedAddons.length) return;
+    if (newIndex < 0 || newIndex > _installedAddons.length) return;
+    
+    final item = _installedAddons.removeAt(oldIndex);
+    _installedAddons.insert(newIndex, item);
+    
+    await _settings.saveAddons(_installedAddons);
+    notifyListeners();
+  }
+
   // ========== Install / Uninstall ==========
 
   /// Install an addon by URL. Fetches the manifest, validates it, and stores.
@@ -151,6 +274,7 @@ class AddonService extends ChangeNotifier {
 
     _installedAddons.add(manifest);
     await _settings.saveAddons(_installedAddons);
+    _emitNoticeFromData(manifest, data, isManifest: true);
 
     // Auto-activate if first search-capable addon
     if (_activeAddonId == null && manifest.supportsSearch) {
@@ -160,6 +284,47 @@ class AddonService extends ChangeNotifier {
 
     notifyListeners();
     return manifest;
+  }
+
+  /// Re-fetch and reinstall an existing addon's manifest in place (preserving
+  /// its priority order and user settings).
+  Future<AddonManifest> reloadAddon(String addonId) async {
+    final index = _installedAddons.indexWhere((a) => a.id == addonId);
+    if (index < 0) throw Exception('Addon not found');
+    final existing = _installedAddons[index];
+
+    if (existing.addonType == AddonType.user) {
+      final handler = _userHandlers[addonId];
+      if (handler == null) return existing;
+      final fresh = handler.manifest;
+      _installedAddons[index] = fresh;
+      await _settings.saveAddons(_installedAddons);
+      notifyListeners();
+      return fresh;
+    }
+
+    final baseUrl = existing.baseUrl;
+    if (baseUrl == null || baseUrl.isEmpty) {
+      throw Exception('Addon has no URL to reload');
+    }
+
+    final manifestUrl = '$baseUrl/manifest.json';
+    final response = await _dio.get(manifestUrl);
+    if (response.statusCode != 200 || response.data == null) {
+      throw Exception('Failed to fetch manifest from $manifestUrl');
+    }
+
+    final data = _toMap(response.data);
+    if (data.isEmpty) {
+      throw Exception('Failed to parse manifest: Invalid format or empty response');
+    }
+
+    final fresh = AddonManifest.fromEclipseJson(data, baseUrl: baseUrl);
+    _installedAddons[index] = fresh;
+    await _settings.saveAddons(_installedAddons);
+    _emitNoticeFromData(fresh, data, isManifest: true);
+    notifyListeners();
+    return fresh;
   }
 
   /// Preview a manifest from a URL without installing it.
@@ -214,6 +379,7 @@ class AddonService extends ChangeNotifier {
       (a) => a.id == id,
       orElse: () => throw Exception('Addon $id not found'),
     );
+    if (!isAddonEnabled(manifest.id)) return null;
 
     if (manifest.addonType == AddonType.user) {
       return _userHandlers[id]?.search(query); // User handlers handle limit internally if they want
@@ -228,20 +394,162 @@ class AddonService extends ChangeNotifier {
       final response = await _dio.get(
         '${manifest.baseUrl}/search',
         queryParameters: {
+          ..._settingsQuery(manifest),
           'q': query,
           if (limit != null) 'limit': limit,
         },
       );
       if (response.statusCode == 200 && response.data != null) {
+        _emitNoticeFromData(manifest, response.data);
         final data = _toMap(response.data);
         if (data.isNotEmpty) {
           return AddonSearchResult.fromJson(data, addonId: manifest.id);
         }
       }
+    } on DioException catch (e) {
+      if (e.response?.data != null) {
+        _emitNoticeFromData(manifest, e.response!.data);
+      }
+      print('[AddonService] Server search error for ${manifest.id}: $e');
     } catch (e) {
       print('[AddonService] Server search error for ${manifest.id}: $e');
     }
     return null;
+  }
+
+  // ========== ISRC & Exact Resolve ==========
+
+  bool supportsIsrcFor([String? addonId]) {
+    final id = addonId ?? _activeAddonId;
+    if (id == null) return false;
+    final manifest = _getManifest(id);
+    return manifest != null &&
+        isAddonEnabled(manifest.id) &&
+        manifest.addonType == AddonType.server &&
+        manifest.supportsIsrc;
+  }
+
+  bool supportsResolveFor([String? addonId]) {
+    final id = addonId ?? _activeAddonId;
+    if (id == null) return false;
+    final manifest = _getManifest(id);
+    return manifest != null &&
+        isAddonEnabled(manifest.id) &&
+        manifest.addonType == AddonType.server &&
+        manifest.supportsResolve;
+  }
+
+  /// Calls GET /resolve-isrc?isrc={isrc} on [addonId] (or active addon).
+  /// Returns the addon trackId if found, or null if unsupported / not found.
+  /// Resolves an ISRC on [addonId] (or active addon) via `GET /resolve-isrc?isrc=...`.
+  /// Returns full [AddonTrack] metadata when the addon provides it, or an
+  /// [AddonTrack] with only [id] populated when the addon returns just `trackId`.
+  Future<AddonTrack?> resolveIsrcTrack(String isrc, {String? addonId}) async {
+    final clean = isrc.trim();
+    if (clean.isEmpty) return null;
+    final id = addonId ?? _activeAddonId;
+    if (id == null) return null;
+    final manifest = _getManifest(id);
+    if (manifest == null ||
+        !isAddonEnabled(manifest.id) ||
+        manifest.addonType != AddonType.server ||
+        !manifest.supportsIsrc) {
+      return null;
+    }
+    try {
+      final response = await _dio.get(
+        '${manifest.baseUrl}/resolve-isrc',
+        queryParameters: {
+          ..._settingsQuery(manifest),
+          'isrc': clean,
+        },
+        options: Options(validateStatus: (s) => s != null && s < 500),
+      );
+      if (response.data != null) _emitNoticeFromData(manifest, response.data);
+      if (response.statusCode == 200 && response.data != null) {
+        final data = _toMap(response.data);
+        final rawTrack = data['track'] is Map
+            ? Map<String, dynamic>.from(data['track'] as Map)
+            : (data['tracks'] is List && (data['tracks'] as List).isNotEmpty &&
+                    (data['tracks'] as List).first is Map)
+                ? Map<String, dynamic>.from((data['tracks'] as List).first as Map)
+                : data;
+        final trackId =
+            (rawTrack['id'] ?? rawTrack['trackId'])?.toString().trim();
+        if (trackId == null || trackId.isEmpty) return null;
+        if (rawTrack['title'] != null) {
+          return AddonTrack.fromJson(
+            {...rawTrack, 'id': trackId, 'isrc': rawTrack['isrc'] ?? clean},
+            addonId: manifest.id,
+          );
+        }
+        return AddonTrack(
+          id: trackId,
+          title: '',
+          artist: '',
+          isrc: clean,
+          addonId: manifest.id,
+        );
+      }
+    } catch (e) {
+      print('[AddonService] resolve-isrc error for ${manifest.id}: $e');
+    }
+    return null;
+  }
+
+  /// Resolves an ISRC to a track ID on [addonId] (or active addon).
+  Future<String?> resolveIsrc(String isrc, {String? addonId}) async {
+    final track = await resolveIsrcTrack(isrc, addonId: addonId);
+    return track?.id;
+  }
+
+  /// Calls GET /resolve on [addonId] (or active addon) if it declares "resolve".
+  /// Returns `(handled: true, track: ...)` when the addon implements /resolve
+  /// (even when track is null because the addon confirmed it doesn't have it).
+  Future<({bool handled, AddonTrack? track})> resolveTrack(
+    RecTrack rec, {
+    String? addonId,
+  }) async {
+    final id = addonId ?? _activeAddonId;
+    if (id == null) return (handled: false, track: null);
+    final manifest = _getManifest(id);
+    if (manifest == null ||
+        !isAddonEnabled(manifest.id) ||
+        manifest.addonType != AddonType.server ||
+        !manifest.supportsResolve) {
+      return (handled: false, track: null);
+    }
+    try {
+      final response = await _dio.get(
+        '${manifest.baseUrl}/resolve',
+        queryParameters: {
+          ..._settingsQuery(manifest),
+          if (rec.isrc != null && rec.isrc!.isNotEmpty) 'isrc': rec.isrc,
+          'title': rec.title,
+          'artist': rec.artist,
+          if (rec.durationMs != null) 'durationMs': rec.durationMs,
+        },
+        options: Options(validateStatus: (s) => s != null && s < 500),
+      );
+      if (response.data != null) _emitNoticeFromData(manifest, response.data);
+      if (response.statusCode == 200 && response.data != null) {
+        final data = _toMap(response.data);
+        final item = data['item'];
+        if (item is Map) {
+          return (
+            handled: true,
+            track: AddonTrack.fromJson(
+              Map<String, dynamic>.from(item),
+              addonId: manifest.id,
+            ),
+          );
+        }
+        return (handled: true, track: null);
+      }
+    } catch (e) {
+      print('[AddonService] resolve error for ${manifest.id}: $e');
+    }
+    return (handled: false, track: null);
   }
 
   // ========== Stream Resolution ==========
@@ -258,37 +566,187 @@ class AddonService extends ChangeNotifier {
   }
 
   /// Resolve a full stream result (url + metadata) for a track.
-  Future<AddonStreamResult?> getStreamResult(String trackId, {String? addonId}) async {
-    final id = addonId ?? _activeAddonId;
-    if (id == null) return null;
+  /// When [isrc] is provided, fallback addons that support ISRC lookup resolve
+  /// by ISRC before attempting to stream.
+  Future<AddonStreamResult?> getStreamResult(
+    String trackId, {
+    String? addonId,
+    String? isrc,
+    String? title,
+    String? artist,
+  }) async {
+    final isImported = addonId == 'imported' || trackId.startsWith('imp_');
 
-    final manifest = _getManifest(id);
-    if (manifest == null) return null;
-
-    if (manifest.addonType == AddonType.user) {
-      return await _userHandlers[id]?.getStreamResult(trackId);
-    } else {
-      return _serverGetStreamResult(manifest, trackId);
+    // 1. If explicit addon provided, try it first
+    if (addonId != null && !isImported) {
+      final manifest = _getManifest(addonId);
+      if (manifest != null && isAddonEnabled(manifest.id) && manifest.supportsStream) {
+        final res = await _tryStreamResult(manifest, trackId);
+        if (res != null) return res;
+      }
     }
+
+    // 2. Otherwise iterate top-to-bottom prioritizing based on reorderable list
+    for (final manifest in _installedAddons) {
+      if (addonId != null && !isImported && manifest.id == addonId) continue;
+      if (isAddonEnabled(manifest.id) && manifest.supportsStream) {
+        var targetId = trackId;
+        if (addonId != null || isImported) {
+          final resolved = await _resolveFallbackTrackId(
+            manifest,
+            isrc: isrc,
+            title: title,
+            artist: artist,
+          );
+          if (resolved == null || resolved.isEmpty) continue;
+          targetId = resolved;
+        }
+        final res = await _tryStreamResult(manifest, targetId);
+        if (res != null) return res;
+      }
+    }
+
+    return null;
+  }
+
+  /// Resolves a foreign track onto [manifest] using ISRC -> /resolve -> search,
+  /// never reusing another addon's trackId.
+  Future<String?> _resolveFallbackTrackId(
+    AddonManifest manifest, {
+    String? isrc,
+    String? title,
+    String? artist,
+  }) async {
+    if (isrc != null && isrc.trim().isNotEmpty && manifest.supportsIsrc) {
+      final byIsrc = await resolveIsrc(isrc, addonId: manifest.id);
+      if (byIsrc != null && byIsrc.isNotEmpty) return byIsrc;
+    }
+
+    final cleanTitle = title?.trim() ?? '';
+    if (cleanTitle.isEmpty) return null;
+
+    if (manifest.supportsResolve) {
+      final hit = await resolveTrack(
+        RecTrack(title: cleanTitle, artist: artist?.trim() ?? '', isrc: isrc),
+        addonId: manifest.id,
+      );
+      if (hit.handled) return hit.track?.id;
+    }
+
+    if (manifest.supportsSearch) {
+      final q = '${artist?.trim() ?? ''} $cleanTitle'.trim();
+      final res = await search(q, addonId: manifest.id, limit: 5);
+      if (res != null && res.tracks.isNotEmpty) {
+        return res.tracks.first.id;
+      }
+    }
+
+    return null;
+  }
+
+  Future<AddonStreamResult?> _tryStreamResult(AddonManifest manifest, String trackId) async {
+    final res = manifest.addonType == AddonType.user
+        ? await _userHandlers[manifest.id]?.getStreamResult(trackId)
+        : await _serverGetStreamResult(manifest, trackId);
+    return res?.withProviderAddon(manifest.id);
   }
 
   Future<AddonStreamResult?> _serverGetStreamResult(
       AddonManifest manifest, String trackId) async {
-    try {
-      final response =
-          await _dio.get('${manifest.baseUrl}/stream/$trackId');
-      if (response.statusCode == 200 && response.data != null) {
-        final data = _toMap(response.data);
-        return AddonStreamResult.fromJson(data);
+    const maxAttempts = 4;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        final response = await _dio.get(
+          '${manifest.baseUrl}/stream/$trackId',
+          queryParameters: _settingsQuery(manifest),
+          options: Options(
+            validateStatus: (s) =>
+                s != null && (s == 200 || s == 503 || (s >= 400 && s < 500)),
+          ),
+        );
+        if (response.data != null) _emitNoticeFromData(manifest, response.data);
+
+        if (response.statusCode == 200 && response.data != null) {
+          final data = _toMap(response.data);
+          return AddonStreamResult.fromJson(data);
+        }
+        if (response.statusCode == 503 && attempt < maxAttempts - 1) {
+          final retryRaw = response.headers.value('retry-after');
+          final retrySecs =
+              (int.tryParse(retryRaw ?? '') ?? 5).clamp(1, 30);
+          await Future.delayed(Duration(seconds: retrySecs));
+          continue;
+        }
+        return null;
+      } catch (e) {
+        print('[AddonService] Server stream error for ${manifest.id}/$trackId: $e');
+        return null;
       }
-    } catch (e) {
-      print('[AddonService] Server stream error for ${manifest.id}/$trackId: $e');
     }
     return null;
   }
 
 
   // ========== Catalog Endpoints ==========
+
+  /// Fetch catalog (tracks/albums/artists/playlists) to populate the home screen
+  Future<AddonSearchResult?> getCatalog({String? addonId}) async {
+    for (final manifest in _installedAddons) {
+      if (addonId != null && manifest.id != addonId) continue;
+      if (!isAddonEnabled(manifest.id)) continue;
+
+      if (manifest.supportsCatalog &&
+          manifest.addonType == AddonType.server &&
+          manifest.catalogs.isNotEmpty) {
+        // Eclipse spec: manifest declares `catalogs` rows -> GET /catalog/{id}?skip=0
+        final tracks = <AddonTrack>[];
+        final albums = <AddonAlbum>[];
+        final artists = <AddonArtist>[];
+        final playlists = <AddonPlaylist>[];
+        for (final cat in manifest.catalogs) {
+          try {
+            final response = await _dio.get(
+              '${manifest.baseUrl}/catalog/${cat.id}',
+              queryParameters: {
+                ..._settingsQuery(manifest),
+                'skip': 0,
+              },
+            );
+            if (response.statusCode == 200 && response.data != null) {
+              _emitNoticeFromData(manifest, response.data);
+              final data = _toMap(response.data);
+              final items = (data['items'] as List<dynamic>?) ?? const [];
+              for (final raw in items.whereType<Map>()) {
+                final map = Map<String, dynamic>.from(raw);
+                final itemType = map['type']?.toString() ?? cat.type;
+                switch (itemType) {
+                  case 'album':
+                    albums.add(AddonAlbum.fromJson(map, addonId: manifest.id));
+                  case 'artist':
+                    artists.add(AddonArtist.fromJson(map, addonId: manifest.id));
+                  case 'playlist':
+                    playlists.add(
+                        AddonPlaylist.fromJson(map, addonId: manifest.id));
+                  default:
+                    tracks.add(AddonTrack.fromJson(map, addonId: manifest.id));
+                }
+              }
+            }
+          } catch (e) {
+            print('[AddonService] Catalog ${cat.id} error for ${manifest.id}: $e');
+          }
+        }
+        final result = AddonSearchResult(
+          tracks: tracks,
+          albums: albums,
+          artists: artists,
+          playlists: playlists,
+        );
+        if (!result.isEmpty) return result;
+      }
+    }
+    return null;
+  }
 
   Future<AddonAlbum?> getAlbumDetail(String albumId, {String? addonId}) async {
     final id = addonId ?? _activeAddonId;
@@ -300,8 +758,12 @@ class AddonService extends ChangeNotifier {
       return _userHandlers[id]?.getAlbumDetail(albumId);
     }
     try {
-      final response = await _dio.get('${manifest.baseUrl}/album/$albumId');
+      final response = await _dio.get(
+        '${manifest.baseUrl}/album/$albumId',
+        queryParameters: _settingsQuery(manifest),
+      );
       if (response.statusCode == 200 && response.data != null) {
+        _emitNoticeFromData(manifest, response.data);
         final data = _toMap(response.data);
         final albumData = data['album'] ?? data;
         return AddonAlbum.fromJson(albumData, addonId: id);
@@ -322,8 +784,12 @@ class AddonService extends ChangeNotifier {
       return _userHandlers[id]?.getArtistDetail(artistId);
     }
     try {
-      final response = await _dio.get('${manifest.baseUrl}/artist/$artistId');
+      final response = await _dio.get(
+        '${manifest.baseUrl}/artist/$artistId',
+        queryParameters: _settingsQuery(manifest),
+      );
       if (response.statusCode == 200 && response.data != null) {
+        _emitNoticeFromData(manifest, response.data);
         final data = _toMap(response.data);
         final artistData = data['artist'] ?? data;
         return AddonArtist.fromJson(artistData, addonId: id);
@@ -344,8 +810,12 @@ class AddonService extends ChangeNotifier {
       return _userHandlers[id]?.getPlaylistDetail(playlistId);
     }
     try {
-      final response = await _dio.get('${manifest.baseUrl}/playlist/$playlistId');
+      final response = await _dio.get(
+        '${manifest.baseUrl}/playlist/$playlistId',
+        queryParameters: _settingsQuery(manifest),
+      );
       if (response.statusCode == 200 && response.data != null) {
+        _emitNoticeFromData(manifest, response.data);
         final data = _toMap(response.data);
         final playlistData = data['playlist'] ?? data;
         return AddonPlaylist.fromJson(playlistData, addonId: id);
@@ -359,47 +829,45 @@ class AddonService extends ChangeNotifier {
 
   // ========== Lyrics ==========
 
-  /// Fetch lyrics using the active addon (or a specific one).
-  /// Falls back to other addons if the primary one fails.
+  /// Fetch lyrics prioritizing the top-to-bottom order of installed addons.
   Future<String?> getLyrics(String artist, String title,
-      {String? addonId, String? album, int? duration}) async {
-    // 1. Try LRCLIB first (as it is the new built-in lyrics provider)
-    final lrcLibLyrics = await _fetchLyricsFromAddon('net.lrclib', artist, title,
-        album: album, duration: duration);
-    if (lrcLibLyrics != null && lrcLibLyrics.isNotEmpty) return lrcLibLyrics;
+      {String? addonId, String? album, int? duration, String? trackId}) async {
+    final syncedRe = RegExp(r'\[\d+:\d+\.?\d*\]');
+    String? plainFallback;
 
-    // 2. Try specified or active addon
-    final primaryId = addonId ?? _activeAddonId;
-    if (primaryId != null && primaryId != 'net.lrclib') {
-      final lyrics = await _fetchLyricsFromAddon(primaryId, artist, title,
-          album: album, duration: duration);
-      if (lyrics != null && lyrics.isNotEmpty) return lyrics;
+    // 1. If explicit addon provided, try it first (prefer synced; keep plain as fallback).
+    if (addonId != null) {
+      final lyrics = await _fetchLyricsFromAddon(addonId, artist, title,
+          album: album, duration: duration, trackId: trackId);
+      if (lyrics != null && lyrics.isNotEmpty) {
+        if (syncedRe.hasMatch(lyrics)) return lyrics;
+        plainFallback ??= lyrics;
+      }
     }
 
-    // 3. Fallback: Try all other addons that support lyrics
+    // 2. Iterate top-to-bottom over installed addons supporting lyrics
     for (final addon in _installedAddons) {
-      if (addon.id == 'net.lrclib' || addon.id == primaryId) continue;
-      if (addon.supportsLyrics) {
+      if (addonId != null && addon.id == addonId) continue;
+      if (isAddonEnabled(addon.id) && addon.supportsLyrics) {
         final lyrics = await _fetchLyricsFromAddon(addon.id, artist, title,
-            album: album, duration: duration);
+            album: album, duration: duration, trackId: trackId);
         if (lyrics != null && lyrics.isNotEmpty) {
-          print('[AddonService] Lyrics fallback: found in ${addon.name}');
-          return lyrics;
+          if (syncedRe.hasMatch(lyrics)) return lyrics;
+          plainFallback ??= lyrics;
         }
       }
     }
 
-
-    return null;
+    return plainFallback;
   }
 
   Future<String?> _fetchLyricsFromAddon(
       String addonId, String artist, String title,
-      {String? album, int? duration}) async {
+      {String? album, int? duration, String? trackId}) async {
     final handler = _userHandlers[addonId];
     if (handler != null) {
       return handler.getLyrics(artist, title,
-          album: album, duration: duration);
+          album: album, duration: duration, trackId: trackId);
     }
 
 
@@ -520,14 +988,20 @@ class AddonService extends ChangeNotifier {
     if (manifest == null) return false;
 
     if (manifest.addonType == AddonType.user) {
-      return await _userHandlers[manifest.id]?.createLibrary(name) ?? false;
+      final created =
+          await _userHandlers[manifest.id]?.createLibrary(name) ?? false;
+      if (created) notifyListeners();
+      return created;
     } else {
       try {
         final response = await _dio.post(
           '${manifest.baseUrl}/libraries',
           data: {'name': name},
         );
-        return response.statusCode == 200 || response.statusCode == 201;
+        final created =
+            response.statusCode == 200 || response.statusCode == 201;
+        if (created) notifyListeners();
+        return created;
       } catch (e) {
         print('[AddonService] Server createLibrary error for ${manifest.id}: $e');
         return false;
