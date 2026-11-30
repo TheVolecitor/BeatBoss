@@ -33,13 +33,16 @@ jobs:
           echo "$PODSPECS"
           for PODSPEC in $PODSPECS; do
             AUDIOTAGS_MACOS_DIR=$(dirname "$PODSPEC")
+            # Avoid re-downloading during pod install when libaudiotags.a is already unpacked
+            sed -i '' 's/if \[ ! -f macos.zip \]/if [ ! -f libaudiotags.a ]/' "$PODSPEC"
             rm -rf "$AUDIOTAGS_MACOS_DIR/Libs"
             mkdir -p "$AUDIOTAGS_MACOS_DIR/Libs"
             TMP_DIR=$(mktemp -d)
             curl -fL "https://github.com/erikas-taroza/audiotags/releases/download/v1.4.5/macos.zip" -o "$TMP_DIR/macos.zip"
             unzip -q -o "$TMP_DIR/macos.zip" -d "$AUDIOTAGS_MACOS_DIR/Libs"
-            cp "$TMP_DIR/macos.zip" "$AUDIOTAGS_MACOS_DIR/Libs/macos.zip"
             rm -rf "$TMP_DIR"
+            echo "Contents of $AUDIOTAGS_MACOS_DIR/Libs:"
+            ls -la "$AUDIOTAGS_MACOS_DIR/Libs"
             bash "$GITHUB_WORKSPACE/scripts/patch_audiotags_ios.sh" "$AUDIOTAGS_MACOS_DIR"
           done
 
