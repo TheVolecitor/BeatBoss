@@ -18,8 +18,23 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Disable Swift Package Manager (use CocoaPods)
+        run: flutter config --no-enable-swift-package-manager
+
       - name: Get dependencies
         run: flutter pub get
+
+      - name: Download audiotags iOS xcframework
+        run: |
+          PODSPEC=$(find "${PUB_CACHE:-$HOME/.pub-cache}" -name "audiotags.podspec" | head -n 1)
+          if [ -n "$PODSPEC" ]; then
+            AUDIOTAGS_IOS_DIR=$(dirname "$PODSPEC")
+            mkdir -p "$AUDIOTAGS_IOS_DIR/Frameworks"
+            if [ ! -d "$AUDIOTAGS_IOS_DIR/Frameworks/audiotags.xcframework" ]; then
+              curl -fL "https://github.com/erikas-taroza/audiotags/releases/download/v1.4.5/ios.zip" -o "$AUDIOTAGS_IOS_DIR/Frameworks/ios.zip"
+              unzip -o "$AUDIOTAGS_IOS_DIR/Frameworks/ios.zip" -d "$AUDIOTAGS_IOS_DIR/Frameworks/audiotags.xcframework"
+            fi
+          fi
 
       - name: Install CocoaPods dependencies
         run: |
@@ -42,4 +57,3 @@ jobs:
           name: BeatBoss-iOS-Unsigned-IPA
           path: BeatBoss-iOS-Unsigned.ipa
           retention-days: 7
-
