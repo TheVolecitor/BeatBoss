@@ -43,6 +43,8 @@ class UniversalImage extends StatelessWidget {
         fit: fit,
         width: width,
         height: height,
+        memCacheWidth:
+            width != null ? (width! * 2).round().clamp(120, 600) : 400,
         errorWidget: errorWidget,
       );
     }
@@ -54,6 +56,6 @@ ImageProvider getUniversalImageProvider(String imageUrl) {
   if (kIsWeb) {
     return NetworkImage(_getProxiedUrl(imageUrl));
   } else {
-    return CachedNetworkImageProvider(imageUrl);
+    return CachedNetworkImageProvider(imageUrl, maxWidth: 400);
   }
 }

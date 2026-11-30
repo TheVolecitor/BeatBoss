@@ -44,7 +44,8 @@ class _MixScreenState extends State<MixScreen> {
       eagerResolve: false,
       onCoverResolved: (url) {
         try {
-          CachedNetworkImageProvider(url).resolve(ImageConfiguration.empty);
+          CachedNetworkImageProvider(url, maxWidth: 300)
+              .resolve(ImageConfiguration.empty);
         } catch (_) {}
       },
     )..setShelf(widget.shelf);

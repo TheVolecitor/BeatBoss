@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:yaml/yaml.dart';
 import '../models/addon_models.dart';
 import 'user_addon_handler.dart';
 
@@ -68,8 +69,7 @@ class LrcLibAddonHandler extends UserAddonHandler {
       });
 
       if (response.statusCode == 200 && response.data != null) {
-        final data = response.data;
-        final text = (data['syncedLyrics'] ?? data['plainLyrics'])?.toString();
+        final text = _extractLyrics(response.data);
         if (text != null && text.trim().isNotEmpty) return text;
       }
     } catch (e) {
@@ -78,6 +78,102 @@ class LrcLibAddonHandler extends UserAddonHandler {
       }
     }
     return _searchFallback(artist, title);
+  }
+
+  /// Extracts Enhanced LRC from `lyricsfile` when `hasWordSync` is true,
+  /// otherwise falls back to `syncedLyrics` or `plainLyrics`.
+  String? _extractLyrics(dynamic data) {
+    if (data is! Map) return null;
+    if (data['hasWordSync'] == true && data['lyricsfile'] != null) {
+      final enhanced = lyricsfileToEnhancedLrc(data['lyricsfile'].toString());
+      if (enhanced != null && enhanced.trim().isNotEmpty) {
+        return enhanced;
+      }
+    }
+    final text = (data['syncedLyrics'] ?? data['plainLyrics'])?.toString();
+    if (text != null && text.trim().isNotEmpty) return text;
+    return null;
+  }
+
+  /// Converts LRCLIB `lyricsfile` YAML (with `lines[].words[]`) to Enhanced LRC
+  /// format: `[mm:ss.mmm] <mm:ss.mmm>word1 <mm:ss.mmm>word2`.
+  @visibleForTesting
+  static String? lyricsfileToEnhancedLrc(String yamlText) {
+    try {
+      final doc = loadYaml(yamlText);
+      if (doc is! YamlMap) return null;
+      final lines = doc['lines'];
+      if (lines is! YamlList || lines.isEmpty) return null;
+
+      final buffer = StringBuffer();
+      var hasAnyWord = false;
+
+      for (final line in lines) {
+        if (line is! YamlMap) continue;
+        final words = line['words'];
+        if (words is! YamlList || words.isEmpty) {
+          final lineMs = _readMs(line['start_ms'] ?? line['start'] ?? line['time']);
+          final lineText = line['text']?.toString() ?? '';
+          if (lineMs != null && lineText.isNotEmpty) {
+            buffer.writeln('${_formatBracketTag(lineMs)} $lineText');
+          }
+          continue;
+        }
+
+        final firstWordMs =
+            _readMs(words.first['start_ms'] ?? words.first['start'] ?? words.first['time']);
+        final lineMs = _readMs(line['start_ms'] ?? line['start'] ?? line['time']) ??
+            firstWordMs;
+        if (lineMs == null) continue;
+
+        final lineBuf = StringBuffer(_formatBracketTag(lineMs));
+        lineBuf.write(' ');
+        var lineHasWords = false;
+
+        for (final word in words) {
+          if (word is! YamlMap) continue;
+          final wMs = _readMs(word['start_ms'] ?? word['start'] ?? word['time']);
+          final wText = word['text']?.toString() ?? '';
+          if (wMs == null || wText.isEmpty) continue;
+          lineBuf.write('${_formatAngleTag(wMs)}$wText');
+          lineHasWords = true;
+          hasAnyWord = true;
+        }
+
+        if (lineHasWords) {
+          buffer.writeln(lineBuf.toString());
+        }
+      }
+
+      if (!hasAnyWord) return null;
+      return buffer.toString().trimRight();
+    } catch (e) {
+      print('[LRCLIB] lyricsfile parse error: $e');
+      return null;
+    }
+  }
+
+  static int? _readMs(dynamic raw) {
+    if (raw is int) return raw;
+    if (raw is double) return raw.round();
+    if (raw is String) return num.tryParse(raw)?.round();
+    return null;
+  }
+
+  static String _formatBracketTag(int ms) {
+    final safe = ms < 0 ? 0 : ms;
+    final minutes = (safe ~/ 60000).toString().padLeft(2, '0');
+    final seconds = ((safe % 60000) ~/ 1000).toString().padLeft(2, '0');
+    final millis = (safe % 1000).toString().padLeft(3, '0');
+    return '[$minutes:$seconds.$millis]';
+  }
+
+  static String _formatAngleTag(int ms) {
+    final safe = ms < 0 ? 0 : ms;
+    final minutes = (safe ~/ 60000).toString().padLeft(2, '0');
+    final seconds = ((safe % 60000) ~/ 1000).toString().padLeft(2, '0');
+    final millis = (safe % 1000).toString().padLeft(3, '0');
+    return '<$minutes:$seconds.$millis>';
   }
 
   String _cleanQueryPart(String input) {
@@ -102,10 +198,17 @@ class LrcLibAddonHandler extends UserAddonHandler {
         if (response.statusCode == 200 &&
             response.data is List &&
             (response.data as List).isNotEmpty) {
-          for (final item in response.data) {
-            final text =
-                (item['syncedLyrics'] ?? item['plainLyrics'])?.toString();
-            if (text != null && text.trim().isNotEmpty) return text;
+          final list = response.data as List;
+          // Prefer a record with word-level sync when available.
+          for (final item in list) {
+            if (item is Map && item['hasWordSync'] == true) {
+              final text = _extractLyrics(item);
+              if (text != null) return text;
+            }
+          }
+          for (final item in list) {
+            final text = _extractLyrics(item);
+            if (text != null) return text;
           }
         }
       } catch (e) {

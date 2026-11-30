@@ -36,10 +36,16 @@ class TrackListTile extends StatelessWidget {
     this.onPlay,
     this.removeLabel = 'Remove from Library',
     this.showInfoText = false,
+    this.isSelectionMode = false,
+    this.isSelected = false,
+    this.onToggleSelect,
   });
 
   final String removeLabel;
   final bool showInfoText;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final VoidCallback? onToggleSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -51,24 +57,42 @@ class TrackListTile extends StatelessWidget {
     final isCurrentTrack = player.currentTrack?.id == track.id;
     final isPlaying = isCurrentTrack && player.isPlaying;
 
-    return Container(
-      margin: EdgeInsets.symmetric(vertical: settings.compactTrackList ? 2 : 4),
-      decoration: BoxDecoration(
-        color: isCurrentTrack 
-          ? (isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.05))
-          : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
-        borderRadius: BorderRadius.circular(settings.cardRadius),
-        border: isCurrentTrack 
-          ? Border.all(color: AppTheme.primaryGreen.withOpacity(0.3), width: 1)
-          : null,
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: ListTile(
-        dense: settings.compactTrackList,
-        contentPadding: EdgeInsets.symmetric(
-            horizontal: 12, vertical: settings.compactTrackList ? 0 : 4),
-        leading: settings.showTrackArtInLists
+    return RepaintBoundary(
+      child: GestureDetector(
+        onSecondaryTapUp: (details) =>
+            _showContextMenu(context, details.globalPosition, localLibrary),
+      child: Container(
+        margin: EdgeInsets.symmetric(vertical: settings.compactTrackList ? 2 : 4),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? AppTheme.primaryGreen.withValues(alpha: 0.14)
+              : isCurrentTrack
+                  ? (isDark
+                      ? Colors.white.withOpacity(0.08)
+                      : Colors.black.withOpacity(0.05))
+                  : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
+          borderRadius: BorderRadius.circular(settings.cardRadius),
+          border: isSelected
+              ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
+              : isCurrentTrack
+                  ? Border.all(
+                      color: AppTheme.primaryGreen.withOpacity(0.3), width: 1)
+                  : null,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListTile(
+            dense: settings.compactTrackList,
+            contentPadding: EdgeInsets.symmetric(
+                horizontal: 12, vertical: settings.compactTrackList ? 0 : 4),
+            leading: isSelectionMode
+                ? Checkbox(
+                    value: isSelected,
+                    activeColor: AppTheme.primaryGreen,
+                    checkColor: Colors.black,
+                    onChanged: (_) => onToggleSelect?.call(),
+                  )
+                : (settings.showTrackArtInLists
             ? Stack(
                 children: [
                   _buildLeading(track),
@@ -94,7 +118,7 @@ class TrackListTile extends StatelessWidget {
                           color: Colors.white, size: 20),
                     ),
                   )
-                : null),
+                : null)),
         title: Row(
           children: [
             Expanded(
@@ -209,6 +233,10 @@ class TrackListTile extends StatelessWidget {
           ],
         ),
         onTap: () {
+          if (isSelectionMode) {
+            onToggleSelect?.call();
+            return;
+          }
           if (isCurrentTrack) {
             player.togglePlayPause();
           } else {
@@ -217,7 +245,41 @@ class TrackListTile extends StatelessWidget {
         },
       ),
       ),
+      ),
+      ),
     );
+  }
+
+  Future<void> _showContextMenu(BuildContext context, Offset globalPosition,
+      LocalLibraryService localLibrary) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final position = RelativeRect.fromRect(
+      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+      Offset.zero & overlay.size,
+    );
+    final selected = await showMenu<String>(
+      context: context,
+      position: position,
+      items: [
+        ...trackMenuItems(includeDownload: true),
+        PopupMenuItem(
+          value: localLibrary.isFavourite(track.id) ? 'unlike' : 'like',
+          child: Text(localLibrary.isFavourite(track.id)
+              ? 'Unlike (Remove)'
+              : 'Like'),
+        ),
+        if (onRemove != null)
+          PopupMenuItem(
+            value: 'remove',
+            child: Text(removeLabel, style: const TextStyle(color: Colors.red)),
+          ),
+      ],
+    );
+    if (selected != null && context.mounted) {
+      _handleMenuAction(context, selected);
+    }
   }
 
   // ... (existing helper methods remain the same)

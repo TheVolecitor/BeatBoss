@@ -55,6 +55,14 @@ class MainActivity : AudioServiceActivity() {
                     )
                     result.success(true)
                 }
+                "updateWidgetProgress" -> {
+                    val progress = call.argument<Int>("progress") ?: 0
+                    BeatBossWidgetManager.updateProgressFromFlutter(
+                        applicationContext,
+                        progress,
+                    )
+                    result.success(true)
+                }
                 "requestPinWidget" -> {
                     val size = call.argument<String>("size") ?: "medium"
                     result.success(

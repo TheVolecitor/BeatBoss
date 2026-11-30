@@ -17,9 +17,36 @@ class DownloadManagerService extends ChangeNotifier {
 
   // Active downloads: trackId -> progress (0-100)
   final Map<String, double> _activeDownloads = {};
+  final Map<String, CancelToken> _cancelTokens = {};
 
   Map<String, double> get activeDownloads => Map.unmodifiable(_activeDownloads);
   bool get hasActiveDownloads => _activeDownloads.isNotEmpty;
+
+  /// Cancels an active download by [trackId], if running.
+  void cancelDownload(String trackId) {
+    final token = _cancelTokens.remove(trackId);
+    if (token != null && !token.isCancelled) {
+      token.cancel('Download cancelled by user');
+    }
+    if (_activeDownloads.remove(trackId) != null) {
+      notifyListeners();
+    }
+  }
+
+  /// Cancels all active downloads immediately.
+  void cancelAllDownloads() {
+    final tokens = Map<String, CancelToken>.from(_cancelTokens);
+    _cancelTokens.clear();
+    for (final token in tokens.values) {
+      if (!token.isCancelled) {
+        token.cancel('All downloads stopped by user');
+      }
+    }
+    if (_activeDownloads.isNotEmpty) {
+      _activeDownloads.clear();
+      notifyListeners();
+    }
+  }
 
   DownloadManagerService({required SettingsService settingsService})
       : _settingsService = settingsService;
@@ -158,9 +185,13 @@ class DownloadManagerService extends ChangeNotifier {
 
       print('[Download] Starting: $tempPath');
 
+      final cancelToken = CancelToken();
+      _cancelTokens[trackId] = cancelToken;
+
       final response = await _dio.download(
         streamUrl,
         tempPath,
+        cancelToken: cancelToken,
         onReceiveProgress: (received, total) {
           if (total > 0) {
             final progress = (received / total) * 100;
@@ -196,6 +227,7 @@ class DownloadManagerService extends ChangeNotifier {
       // Register download in settings (with metadata)
       await _settingsService.registerDownload(trackId, finalPath, track: track);
 
+      _cancelTokens.remove(trackId);
       _activeDownloads.remove(trackId);
       notifyListeners();
 
@@ -204,6 +236,7 @@ class DownloadManagerService extends ChangeNotifier {
       return true;
     } catch (e) {
       print('[Download] Error: $e');
+      _cancelTokens.remove(trackId);
       _activeDownloads.remove(trackId);
       notifyListeners();
       onComplete?.call(false, e.toString());
@@ -306,11 +339,5 @@ class DownloadManagerService extends ChangeNotifier {
       print('[Download] Delete error: $e');
       return false;
     }
-  }
-
-  /// Cancel an active download
-  void cancelDownload(String trackId) {
-    _activeDownloads.remove(trackId);
-    notifyListeners();
   }
 }

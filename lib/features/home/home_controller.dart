@@ -71,7 +71,8 @@ class HomeController extends ChangeNotifier {
   void _prewarmCover(String url) {
     if (_disposed || !_prewarmedUrls.add(url)) return;
     try {
-      CachedNetworkImageProvider(url).resolve(ImageConfiguration.empty);
+      CachedNetworkImageProvider(url, maxWidth: 300)
+          .resolve(ImageConfiguration.empty);
     } catch (_) {}
   }
 

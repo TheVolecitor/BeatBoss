@@ -92,6 +92,7 @@ class AudioPlayerService with ChangeNotifier {
   List<LyricLine> _lyrics = [];
   int _currentLyricIndex = -1;
   bool _isFetchingLyrics = false;
+  int _lyricsOffsetMs = 0;
 
   // Getters
   List<Track> get queue => _queue;
@@ -109,6 +110,7 @@ class AudioPlayerService with ChangeNotifier {
   /// switched off).
   Track? get radioSeed => _handler.isRadioActive ? _radioSeed : null;
   Track? get currentTrack => _currentTrack;
+  String? get currentSourcePath => _handler.currentSourcePath;
   bool get isPlaying => _isPlaying;
   Duration get duration => _duration;
   Duration get position => _position;
@@ -124,6 +126,10 @@ class AudioPlayerService with ChangeNotifier {
   List<LyricLine> get lyrics => _lyrics;
   int get currentLyricIndex => _currentLyricIndex;
   bool get isFetchingLyrics => _isFetchingLyrics;
+  int get lyricsOffsetMs => _lyricsOffsetMs;
+  bool get hasWordSyncLyrics => _lyrics.any((l) => l.hasWordSync);
+  Duration get effectiveLyricPosition =>
+      _position + Duration(milliseconds: _lyricsOffsetMs);
 
 
   int get sliderValue {
@@ -318,7 +324,9 @@ class AudioPlayerService with ChangeNotifier {
         }
       }
 
-      if (DateTime.now().difference(_lastNotify).inMilliseconds > 200) {
+      final notifyIntervalMs = hasWordSyncLyrics ? 65 : 200;
+      if (DateTime.now().difference(_lastNotify).inMilliseconds >
+          notifyIntervalMs) {
         _lastNotify = DateTime.now();
         notifyListeners();
       }
@@ -500,6 +508,7 @@ class AudioPlayerService with ChangeNotifier {
     _isFetchingLyrics = true;
     _lyrics = [];
     _currentLyricIndex = -1;
+    _lyricsOffsetMs = 0;
     notifyListeners();
 
     try {
@@ -531,26 +540,87 @@ class AudioPlayerService with ChangeNotifier {
   }
 
   List<LyricLine> _parseLrc(String lrcText) {
-    // Same parsing logic...
     final List<LyricLine> result = [];
     final pattern = RegExp(r'\[(\d+):(\d+\.?\d*)\](.*)');
+    final wordPattern = RegExp(r'<(\d+):(\d+\.?\d*)>([^<]*)');
 
     for (final line in lrcText.split('\n')) {
       final match = pattern.firstMatch(line);
       if (match != null) {
         final minutes = int.parse(match.group(1)!);
         final seconds = double.parse(match.group(2)!);
-        final text = match.group(3)!.trim();
+        final rawBody = match.group(3) ?? '';
 
         final timestamp = Duration(
           minutes: minutes,
           milliseconds: (seconds * 1000).round(),
         );
 
-        result.add(LyricLine(timestamp: timestamp, text: text));
+        final wordMatches = wordPattern.allMatches(rawBody).toList();
+        if (wordMatches.isNotEmpty) {
+          final parsedWords = <_ParsedWord>[];
+          final textBuf = StringBuffer();
+          for (final wm in wordMatches) {
+            final wMin = int.parse(wm.group(1)!);
+            final wSec = double.parse(wm.group(2)!);
+            final wText = wm.group(3) ?? '';
+            if (wText.isEmpty) continue;
+            final wStart = Duration(
+              minutes: wMin,
+              milliseconds: (wSec * 1000).round(),
+            );
+            parsedWords.add(_ParsedWord(start: wStart, text: wText));
+            textBuf.write(wText);
+          }
+
+          final words = <LyricWord>[];
+          for (int i = 0; i < parsedWords.length; i++) {
+            final nextStart =
+                (i + 1 < parsedWords.length) ? parsedWords[i + 1].start : null;
+            words.add(LyricWord(
+              start: parsedWords[i].start,
+              end: nextStart,
+              text: parsedWords[i].text,
+            ));
+          }
+
+          result.add(LyricLine(
+            timestamp: timestamp,
+            text: textBuf.toString().trim(),
+            words: words,
+          ));
+        } else {
+          result.add(LyricLine(timestamp: timestamp, text: rawBody.trim()));
+        }
       }
     }
     result.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+
+    // Fill endTimestamp on each line using the next line's start so the last
+    // word of a line can smoothly sweep until the next line starts.
+    for (int i = 0; i < result.length; i++) {
+      final line = result[i];
+      final nextTs =
+          (i + 1 < result.length) ? result[i + 1].timestamp : null;
+      if (nextTs != null && line.words.isNotEmpty) {
+        final updatedWords = List<LyricWord>.from(line.words);
+        final last = updatedWords.last;
+        if (last.end == null) {
+          updatedWords[updatedWords.length - 1] = LyricWord(
+            start: last.start,
+            end: nextTs,
+            text: last.text,
+          );
+        }
+        result[i] = LyricLine(
+          timestamp: line.timestamp,
+          endTimestamp: nextTs,
+          text: line.text,
+          words: updatedWords,
+        );
+      }
+    }
+
     if (result.isEmpty && lrcText.trim().isNotEmpty) {
       for (final line in lrcText.split('\n')) {
         final trimmed = line.trim();
@@ -562,13 +632,26 @@ class AudioPlayerService with ChangeNotifier {
     return result;
   }
 
+  void adjustLyricsOffset(int deltaMs) {
+    _lyricsOffsetMs = (_lyricsOffsetMs + deltaMs).clamp(-15000, 15000);
+    _updateCurrentLyric();
+    notifyListeners();
+  }
+
+  void resetLyricsOffset() {
+    if (_lyricsOffsetMs == 0) return;
+    _lyricsOffsetMs = 0;
+    _updateCurrentLyric();
+    notifyListeners();
+  }
+
   void _updateCurrentLyric() {
     if (_lyrics.isEmpty) return;
     if (_lyrics.every((l) => l.timestamp == Duration.zero)) return;
+    final effectivePos = _position + Duration(milliseconds: _lyricsOffsetMs);
     int newIndex = -1;
     for (int i = 0; i < _lyrics.length; i++) {
-      // Small offset for better sync visual
-      if (_position >= _lyrics[i].timestamp) {
+      if (effectivePos >= _lyrics[i].timestamp) {
         newIndex = i;
       } else {
         break;
@@ -626,3 +709,10 @@ class AudioPlayerService with ChangeNotifier {
 }
 
 enum LoopMode { off, all, one }
+
+class _ParsedWord {
+  final Duration start;
+  final String text;
+
+  const _ParsedWord({required this.start, required this.text});
+}

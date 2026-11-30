@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart'; // kIsWeb
 import '../utils/platform_helper.dart';
 
@@ -70,8 +71,17 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
   int _lastRequestId = 0;
   bool _isSwitchingTrack = false;
   AddonStreamResult? _currentStreamResult;
+  String? _currentSourcePath;
+
+  // Crossfade state
+  double _userVolume = 1.0;
+  AudioPlayer? _crossfadePlayer;
+  Timer? _crossfadeTimer;
+  bool _isCrossfading = false;
+  int? _crossfadeTriggeredForRequestId;
 
   AddonStreamResult? get currentStreamResult => _currentStreamResult;
+  String? get currentSourcePath => _currentSourcePath;
   
   // Prefetch Cache
   final Map<String, AddonStreamResult> _prefetchCache = {};
@@ -174,6 +184,13 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
           lastPositionBroadcast = DateTime.now();
         }
         _checkPrefetch(pos);
+        _checkCrossfade(pos);
+        if (_playerInstance?.playing == true) {
+          _homeWidget.updateProgress(
+            position: pos,
+            duration: _playerInstance?.duration ?? Duration.zero,
+          );
+        }
       }),
       _playerInstance!.bufferedPositionStream.listen((_) {
         if (DateTime.now().difference(lastBufferedBroadcast).inMilliseconds > 500) {
@@ -522,6 +539,8 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> stop() async {
+    _cancelCrossfade();
+    _currentSourcePath = null;
     _lastRequestId++;
     _queueGeneration++;
     _pendingAutoplay = null;
@@ -713,6 +732,7 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
       {Duration? startPosition,
       bool skipCache = false,
       int direction = 1}) async {
+    _cancelCrossfade();
     if (index < 0 || index >= _q.length) return;
 
     _q.currentIndex = index;
@@ -727,6 +747,10 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
     mediaItem.add(item);
     _cacheWindowsArtAndRefresh(track, item);
     _homeWidget.update(track: track, isPlaying: _player.playing);
+    _homeWidget.updateProgress(
+      position: Duration.zero,
+      duration: const Duration(seconds: 1),
+    );
     playbackState.add(playbackState.value.copyWith(
       processingState: AudioProcessingState.buffering,
       updatePosition: Duration.zero,
@@ -928,6 +952,7 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
       }
 
       if (audioUrl != null && audioUrl.trim().isNotEmpty && requestId == _lastRequestId) {
+        _currentSourcePath = directUrl ?? audioUrl;
         print('[AudioHandler] Opening media: $audioUrl');
         final item = _toMediaItem(track);
 
@@ -1135,7 +1160,191 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
 
   /// Volume: callers pass 0.0–1.0
   Future<void> setVolume(double volume) async {
-    await _player.setVolume(volume.clamp(0.0, 1.0));
+    _userVolume = volume.clamp(0.0, 1.0);
+    if (!_isCrossfading) {
+      await _player.setVolume(_userVolume);
+    }
+  }
+
+  void _cancelCrossfade() {
+    _crossfadeTimer?.cancel();
+    _crossfadeTimer = null;
+    _isCrossfading = false;
+    final incoming = _crossfadePlayer;
+    _crossfadePlayer = null;
+    if (incoming != null) {
+      incoming.stop().catchError((_) {});
+      incoming.dispose().catchError((_) {});
+    }
+    _playerInstance?.setVolume(_userVolume).catchError((_) {});
+  }
+
+  void _checkCrossfade(Duration position) {
+    final crossfadeSec = _settingsService.crossfadeDuration;
+    if (crossfadeSec <= 0 || kIsWeb || _isDashActive) return;
+    if (_isSwitchingTrack || _isCrossfading) return;
+    if (_crossfadeTriggeredForRequestId == _lastRequestId) return;
+
+    final currentPlayer = _playerInstance;
+    if (currentPlayer == null || !currentPlayer.playing) return;
+    if (currentPlayer.loopMode == LoopMode.one) return;
+
+    final duration = currentPlayer.duration;
+    if (duration == null || duration.inSeconds <= crossfadeSec + 2) return;
+
+    if (!_q.hasNext && currentPlayer.loopMode != LoopMode.all) return;
+
+    final timeLeftMs = (duration - position).inMilliseconds;
+    if (timeLeftMs <= crossfadeSec * 1000 && timeLeftMs > 400) {
+      int nextIndex = _q.currentIndex + 1;
+      if (currentPlayer.loopMode == LoopMode.all && nextIndex >= _q.length) {
+        nextIndex = 0;
+      }
+      if (nextIndex < 0 || nextIndex >= _q.length) return;
+
+      _crossfadeTriggeredForRequestId = _lastRequestId;
+      _startCrossfade(nextIndex, crossfadeSec, _lastRequestId);
+    }
+  }
+
+  Future<void> _startCrossfade(
+      int nextIndex, int crossfadeSec, int sourceRequestId) async {
+    final nextTrack = _q.tracks[nextIndex];
+    final outgoing = _playerInstance;
+    if (outgoing == null) return;
+
+    AudioPlayer? incoming;
+    try {
+      String? audioUrl;
+      bool isLocalFile = false;
+      AddonStreamResult? nextStreamResult;
+
+      final isDownloaded = _downloadManager.isDownloaded(nextTrack.id);
+      final localPath = _downloadManager.getLocalPath(nextTrack.id);
+      if (isDownloaded && localPath != null && PlatformHelper.fileExists(localPath)) {
+        audioUrl = localPath;
+        isLocalFile = true;
+      } else {
+        final cachedPath = _streamCache.lookup(nextTrack);
+        if (cachedPath != null) {
+          audioUrl = cachedPath;
+          isLocalFile = true;
+        } else if (_prefetchCache.containsKey(nextTrack.id)) {
+          nextStreamResult = _prefetchCache.remove(nextTrack.id);
+          audioUrl = nextStreamResult?.url;
+        } else {
+          nextStreamResult = await _addonService.getStreamResult(
+            nextTrack.addonTrackId ?? nextTrack.id,
+            addonId: nextTrack.addonId,
+            isrc: nextTrack.isrc,
+            title: nextTrack.title,
+            artist: nextTrack.artist,
+          );
+          audioUrl = nextStreamResult?.url;
+        }
+      }
+
+      if (sourceRequestId != _lastRequestId || _isSwitchingTrack) return;
+      if (audioUrl == null || audioUrl.trim().isEmpty) return;
+
+      final fmt = nextStreamResult?.format?.toLowerCase();
+      final manifest = nextStreamResult?.manifest?.toLowerCase();
+      if (manifest == 'dash' || fmt == 'dash' || audioUrl.contains('.mpd')) {
+        // Let normal playback handle DASH tracks.
+        return;
+      }
+
+      incoming = AudioPlayer();
+      _crossfadePlayer = incoming;
+      await incoming.setVolume(0.0);
+      await incoming.setLoopMode(outgoing.loopMode);
+
+      if (isLocalFile) {
+        await incoming.setAudioSource(AudioSource.file(audioUrl));
+      } else {
+        await incoming.setAudioSource(AudioSource.uri(Uri.parse(audioUrl)));
+      }
+
+      if (sourceRequestId != _lastRequestId || _isSwitchingTrack) {
+        await incoming.dispose();
+        if (_crossfadePlayer == incoming) _crossfadePlayer = null;
+        return;
+      }
+
+      _isCrossfading = true;
+      await incoming.play();
+
+      // Advance queue & update metadata to the incoming track.
+      _q.currentIndex = nextIndex;
+      _currentStreamResult = nextStreamResult;
+      _currentSourcePath = audioUrl;
+      _releaseCacheHandle();
+      final item = _toMediaItem(nextTrack);
+      mediaItem.add(item);
+      _cacheWindowsArtAndRefresh(nextTrack, item);
+      _homeWidget.update(track: nextTrack, isPlaying: true);
+      _broadcastQueue();
+      _maybeTopUp();
+
+      final totalMs = math.max(1000, crossfadeSec * 1000);
+      final startedAt = DateTime.now();
+
+      _crossfadeTimer?.cancel();
+      _crossfadeTimer =
+          Timer.periodic(const Duration(milliseconds: 50), (timer) async {
+        if (!_isCrossfading ||
+            _crossfadePlayer != incoming ||
+            sourceRequestId != _lastRequestId) {
+          timer.cancel();
+          return;
+        }
+
+        final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+        final t = (elapsed / totalMs).clamp(0.0, 1.0);
+
+        // Equal-power fade curve for smooth loudness transition
+        final outVol = _userVolume * math.cos(t * math.pi / 2);
+        final inVol = _userVolume * math.sin(t * math.pi / 2);
+
+        try {
+          await outgoing.setVolume(outVol);
+          await incoming!.setVolume(inVol);
+        } catch (_) {}
+
+        if (t >= 1.0) {
+          timer.cancel();
+          _crossfadeTimer = null;
+          _isCrossfading = false;
+          _crossfadePlayer = null;
+
+          // Promote incoming to primary player
+          for (final sub in _subscriptions) {
+            sub.cancel();
+          }
+          _subscriptions.clear();
+          _playerInstance = incoming;
+          _lastRequestId++;
+          _setupPlayerListeners();
+          await incoming!.setVolume(_userVolume);
+          _broadcastState();
+
+          try {
+            await outgoing.stop();
+            await outgoing.dispose();
+          } catch (_) {}
+        }
+      });
+    } catch (e) {
+      print('[AudioHandler] Crossfade failed, falling back to normal advance: $e');
+      _isCrossfading = false;
+      _crossfadeTimer?.cancel();
+      _crossfadeTimer = null;
+      if (incoming != null && _crossfadePlayer == incoming) {
+        _crossfadePlayer = null;
+        incoming.dispose().catchError((_) {});
+      }
+      outgoing.setVolume(_userVolume).catchError((_) {});
+    }
   }
 
   @override
@@ -1216,6 +1425,7 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> customAction(String name, [Map<String, dynamic>? extras]) async {
     if (name == 'dispose') {
+      _cancelCrossfade();
       _settingsService.removeListener(_onSettingsChanged);
       _prefetchedHandle?.cancel();
       _prefetchedHandle = null;

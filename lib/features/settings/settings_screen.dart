@@ -771,6 +771,17 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               ),
             ),
             ListTile(
+              leading: const Icon(Icons.motion_photos_on_outlined),
+              title: const Text('Animated Cover Art'),
+              subtitle: const Text(
+                  'Play animated album art when available and animate fullscreen bloom'),
+              trailing: Switch(
+                value: settings.animatedCoverArt,
+                onChanged: (v) => settings.setAnimatedCoverArt(v),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            ListTile(
               leading: const Icon(Icons.blur_on_outlined),
               title: const Text('Background Blur'),
               subtitle: Text(
@@ -851,6 +862,17 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               trailing: Switch(
                 value: settings.showQualityBadges,
                 onChanged: (v) => settings.setShowQualityBadges(v),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.subtitles_outlined),
+              title: const Text('Word-Synced Lyrics'),
+              subtitle: const Text(
+                  'Highlight words in real time when word timings are available'),
+              trailing: Switch(
+                value: settings.wordSyncedLyrics,
+                onChanged: (v) => settings.setWordSyncedLyrics(v),
                 activeThumbColor: AppTheme.primaryGreen,
               ),
             ),

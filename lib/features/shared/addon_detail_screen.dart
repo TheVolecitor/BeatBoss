@@ -17,6 +17,7 @@ import 'artist_navigation.dart';
 import 'media_card.dart';
 import 'shelf_section.dart';
 import 'track_list_tile.dart';
+import 'track_menu.dart';
 import 'batch_download_dialog.dart';
 import '../player/player_bar.dart';
 
@@ -55,6 +56,9 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
 
   /// "Fans also like <artist>" (artist pages only).
   RecShelf? _fans;
+
+  bool _selectionMode = false;
+  final Set<String> _selectedTrackIds = {};
 
   @override
   void initState() {
@@ -152,6 +156,63 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     await startRadioWithFeedback(context, player, track);
   }
 
+  Future<void> _showAlbumContextMenu(
+      AddonAlbum album, Offset globalPosition) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final position = RelativeRect.fromRect(
+      Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+      Offset.zero & overlay.size,
+    );
+    final action = await showMenu<String>(
+      context: context,
+      position: position,
+      items: const [
+        PopupMenuItem(
+          value: 'add_library',
+          child: Row(
+            children: [
+              Icon(Icons.library_add, size: 18),
+              SizedBox(width: 10),
+              Text('Add Album to Library'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'download',
+          child: Row(
+            children: [
+              Icon(Icons.download_rounded, size: 18),
+              SizedBox(width: 10),
+              Text('Download Album'),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (action == null || !mounted) return;
+    final addons = context.read<AddonService>();
+    final details =
+        await addons.getAlbumDetail(album.id, addonId: album.addonId);
+    if (!mounted) return;
+    final albumTracks =
+        details?.tracks?.map(_mapToTrack).toList() ?? <Track>[];
+    if (albumTracks.isEmpty) {
+      AppToast.show(context, 'No tracks found in "${album.title}"',
+          isError: true);
+      return;
+    }
+    if (action == 'add_library') {
+      await showAddTracksToLibrarySheet(context, albumTracks);
+    } else if (action == 'download') {
+      showDialog(
+        context: context,
+        builder: (_) => BatchDownloadDialog(tracks: albumTracks),
+      );
+    }
+  }
+
   Widget _buildAlbums() {
     if (!_isArtist || _albums.isEmpty) return const SizedBox.shrink();
     return ShelfSection(
@@ -164,6 +225,8 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             imageUrl: album.artworkURL,
             title: album.title,
             subtitle: album.year ?? album.artist,
+            onSecondaryTapUp: (details) =>
+                _showAlbumContextMenu(album, details.globalPosition),
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
@@ -294,24 +357,38 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Top Row: Back button & Download
+                      // Top Row: Back button, Add to Library & Download
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           const BackButton(color: Colors.white),
                           if (_tracks.isNotEmpty)
-                            IconButton(
-                              onPressed: () {
-                                showDialog(
-                                  context: context,
-                                  builder: (context) => BatchDownloadDialog(tracks: _tracks),
-                                );
-                              },
-                              icon: const Icon(Icons.download_rounded, color: Colors.white),
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                              ),
-                              tooltip: 'Download All',
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  onPressed: () => showAddTracksToLibrarySheet(
+                                      context, _tracks),
+                                  icon: const Icon(Icons.library_add_rounded,
+                                      color: Colors.white),
+                                  tooltip: 'Add All to Library',
+                                ),
+                                IconButton(
+                                  onPressed: () {
+                                    showDialog(
+                                      context: context,
+                                      builder: (context) =>
+                                          BatchDownloadDialog(tracks: _tracks),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.download_rounded,
+                                      color: Colors.white),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.transparent,
+                                  ),
+                                  tooltip: 'Download All',
+                                ),
+                              ],
                             ),
                         ],
                       ),
@@ -504,9 +581,16 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             ),
           ),
           actions: [
-            if (_tracks.isNotEmpty)
+            if (_tracks.isNotEmpty) ...[
+              IconButton(
+                icon: const Icon(Icons.library_add_rounded),
+                tooltip: 'Add All to Library',
+                onPressed: () =>
+                    showAddTracksToLibrarySheet(context, _tracks),
+              ),
               IconButton(
                 icon: const Icon(Icons.download),
+                tooltip: 'Download All',
                 onPressed: () {
                   showDialog(
                     context: context,
@@ -514,6 +598,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                   );
                 },
               ),
+            ],
           ],
         ),
         if (_tracks.isNotEmpty)
@@ -548,16 +633,27 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
               ),
             ),
           ),
+        if (_tracks.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+              child: _buildTracksHeader(isDark),
+            ),
+          ),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) {
+                final t = _tracks[index];
                 return TrackListTile(
-                  track: _tracks[index],
+                  track: t,
                   tracks: _tracks,
                   index: index,
                   showInfoText: true,
+                  isSelectionMode: _selectionMode,
+                  isSelected: _selectedTrackIds.contains(t.id),
+                  onToggleSelect: () => _toggleSelectTrack(t.id),
                   onPlay: () => player.playAll(_tracks.sublist(index)),
                 );
               },
@@ -610,9 +706,13 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: ListView.builder(
-        itemCount: _tracks.length + 1,
+        itemCount: _tracks.length + 2,
         itemBuilder: (context, index) {
-          if (index == _tracks.length) {
+          if (index == 0) {
+            return _buildTracksHeader(isDark);
+          }
+          final trackIndex = index - 1;
+          if (trackIndex == _tracks.length) {
             return Padding(
               padding: const EdgeInsets.only(top: 16),
               child: Column(
@@ -625,15 +725,130 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
               ),
             );
           }
+          final t = _tracks[trackIndex];
           return TrackListTile(
-            track: _tracks[index],
+            track: t,
             tracks: _tracks,
-            index: index,
+            index: trackIndex,
             showInfoText: true,
-            onPlay: () =>
-                context.read<AudioPlayerService>().playAll(_tracks.sublist(index)),
+            isSelectionMode: _selectionMode,
+            isSelected: _selectedTrackIds.contains(t.id),
+            onToggleSelect: () => _toggleSelectTrack(t.id),
+            onPlay: () => context
+                .read<AudioPlayerService>()
+                .playAll(_tracks.sublist(trackIndex)),
           );
         },
+      ),
+    );
+  }
+
+  void _toggleSelectTrack(String id) {
+    setState(() {
+      if (_selectedTrackIds.contains(id)) {
+        _selectedTrackIds.remove(id);
+      } else {
+        _selectedTrackIds.add(id);
+      }
+    });
+  }
+
+  List<Track> get _selectedTracks =>
+      _tracks.where((t) => _selectedTrackIds.contains(t.id)).toList();
+
+  Widget _buildTracksHeader(bool isDark) {
+    final textColor = isDark ? Colors.white : Colors.black87;
+    final subColor = isDark ? Colors.white60 : Colors.black54;
+    final selected = _selectedTracks;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                _isArtist ? 'Top Songs' : 'Tracks',
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '(${_tracks.length})',
+                style: TextStyle(color: subColor, fontSize: 13),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _selectionMode = !_selectionMode;
+                    if (!_selectionMode) _selectedTrackIds.clear();
+                  });
+                },
+                icon: Icon(
+                  _selectionMode
+                      ? Icons.close_rounded
+                      : Icons.checklist_rounded,
+                  size: 18,
+                ),
+                label: Text(_selectionMode ? 'Done' : 'Select'),
+              ),
+            ],
+          ),
+          if (_selectionMode)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    onPressed: () {
+                      setState(() {
+                        if (_selectedTrackIds.length == _tracks.length) {
+                          _selectedTrackIds.clear();
+                        } else {
+                          _selectedTrackIds
+                            ..clear()
+                            ..addAll(_tracks.map((t) => t.id));
+                        }
+                      });
+                    },
+                    child: Text(_selectedTrackIds.length == _tracks.length
+                        ? 'Clear All'
+                        : 'Select All'),
+                  ),
+                  if (selected.isNotEmpty) ...[
+                    ElevatedButton.icon(
+                      onPressed: () =>
+                          showAddTracksToLibrarySheet(context, selected),
+                      icon: const Icon(Icons.library_add_rounded, size: 16),
+                      label: Text('Add (${selected.length})'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryGreen,
+                        foregroundColor: Colors.black,
+                      ),
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        showDialog(
+                          context: context,
+                          builder: (_) =>
+                              BatchDownloadDialog(tracks: selected),
+                        );
+                      },
+                      icon: const Icon(Icons.download_rounded, size: 16),
+                      label: Text('Download (${selected.length})'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

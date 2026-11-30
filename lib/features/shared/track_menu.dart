@@ -81,19 +81,27 @@ Future<void> downloadTrackWithFeedback(
     BuildContext context, Track track) async {
   final addons = context.read<AddonService>();
   final downloads = context.read<DownloadManagerService>();
+  AppToast.show(context, 'Preparing download for "${track.title}"...');
   final url = await addons.getStreamUrl(track.addonTrackId ?? track.id,
       addonId: track.addonId, preResolvedUrl: track.streamURL);
   if (!context.mounted) return;
   if (url != null) {
     downloads.downloadTrack(track: track, streamUrl: url);
-    AppToast.show(context, 'Download started');
+    AppToast.show(context, 'Downloading "${track.title}"');
   } else {
     AppToast.show(context, 'Failed to get download URL', isError: true);
   }
 }
 
 /// Bottom sheet listing the local and cloud libraries [track] can go into.
-Future<void> showAddToLibrarySheet(BuildContext context, Track track) async {
+Future<void> showAddToLibrarySheet(BuildContext context, Track track) =>
+    showAddTracksToLibrarySheet(context, [track]);
+
+/// Bottom sheet listing the local and cloud libraries [tracks] can go into,
+/// including an inline "+ Create New Library" option.
+Future<void> showAddTracksToLibrarySheet(
+    BuildContext context, List<Track> tracks) async {
+  if (tracks.isEmpty) return;
   final addons = context.read<AddonService>();
   final local = context.read<LocalLibraryService>();
 
@@ -106,8 +114,65 @@ Future<void> showAddToLibrarySheet(BuildContext context, Track track) async {
     Navigator.pop(sheet);
     final ok = await action();
     if (context.mounted) {
-      AppToast.show(context, ok ? 'Added to $name' : 'Failed to add',
-          isError: !ok);
+      final countLabel =
+          tracks.length == 1 ? '' : ' (${tracks.length} tracks)';
+      AppToast.show(
+        context,
+        ok ? 'Added$countLabel to $name' : 'Failed to add',
+        isError: !ok,
+      );
+    }
+  }
+
+  Future<void> createAndAdd(BuildContext sheet) async {
+    Navigator.pop(sheet);
+    final controller = TextEditingController();
+    final createdName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        void submit() {
+          final name = controller.text.trim();
+          if (name.isEmpty) return;
+          Navigator.pop(dialogContext, name);
+        }
+
+        return AlertDialog(
+          title: const Text('New Playlist'),
+          content: TextField(
+            controller: controller,
+            decoration: const InputDecoration(labelText: 'Playlist Name'),
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => submit(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: submit,
+              child: const Text('Create & Add'),
+            ),
+          ],
+        );
+      },
+    );
+    if (createdName == null || createdName.isEmpty || !context.mounted) return;
+    final lib = await local.createLibrary(createdName);
+    var ok = true;
+    for (final t in tracks) {
+      final added = await local.addTrackToLibrary(lib.id, t);
+      if (!added) ok = false;
+    }
+    if (context.mounted) {
+      AppToast.show(
+        context,
+        ok
+            ? 'Created "$createdName" & added ${tracks.length == 1 ? tracks.first.title : '${tracks.length} tracks'}'
+            : 'Created "$createdName", some tracks failed to add',
+        isError: !ok,
+      );
     }
   }
 
@@ -124,29 +189,35 @@ Future<void> showAddToLibrarySheet(BuildContext context, Track track) async {
                     color: scheme.onSurfaceVariant)),
           );
 
-      if (cloudLibraries.isEmpty && localLibraries.isEmpty) {
-        return const Padding(
-          padding: EdgeInsets.all(20),
-          child: Center(
-            heightFactor: 1,
-            child: Text('No libraries found. Create one first!'),
-          ),
-        );
-      }
-
       return ListView(
         shrinkWrap: true,
         padding: EdgeInsets.fromLTRB(
-            0, 20, 0, 20 + MediaQuery.of(sheet).viewPadding.bottom),
+            0, 16, 0, 20 + MediaQuery.of(sheet).viewPadding.bottom),
         children: [
+          ListTile(
+            leading: Icon(Icons.add_circle_outline, color: scheme.primary),
+            title: const Text('Create New Playlist'),
+            subtitle: Text(
+              tracks.length == 1
+                  ? 'Create a local playlist and add this track'
+                  : 'Create a local playlist and add ${tracks.length} tracks',
+            ),
+            onTap: () => createAndAdd(sheet),
+          ),
           if (localLibraries.isNotEmpty) ...[
             header('LOCAL LIBRARIES'),
             for (final lib in localLibraries)
               ListTile(
                 leading: Icon(Icons.folder, color: scheme.primary),
                 title: Text(lib.name),
-                onTap: () => add(sheet, lib.name,
-                    () => local.addTrackToLibrary(lib.id, track)),
+                onTap: () => add(sheet, lib.name, () async {
+                  var ok = true;
+                  for (final t in tracks) {
+                    final res = await local.addTrackToLibrary(lib.id, t);
+                    if (!res) ok = false;
+                  }
+                  return ok;
+                }),
               ),
           ],
           if (cloudLibraries.isNotEmpty) ...[
@@ -156,7 +227,7 @@ Future<void> showAddToLibrarySheet(BuildContext context, Track track) async {
                 leading: Icon(Icons.cloud, color: scheme.primary),
                 title: Text(lib.name),
                 onTap: () => add(sheet, lib.name,
-                    () => addons.addTracksToLibrary(lib.id, [track])),
+                    () => addons.addTracksToLibrary(lib.id, tracks)),
               ),
           ],
         ],

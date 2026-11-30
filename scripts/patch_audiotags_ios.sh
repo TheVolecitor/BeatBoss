@@ -43,3 +43,4 @@ for f in "$IOS_DIR/Classes/bridge_generated.h" "$IOS_DIR/Runner/bridge_generated
   printf '%s\n' "$HEADER" > "$f"
   echo "Patched $f"
 done
+

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'; // For kIsWeb
 import 'package:media_kit/media_kit.dart'; // MediaKit.ensureInitialized()
 import 'package:flutter/material.dart';
@@ -9,6 +11,7 @@ import 'core/utils/hive/hive_provider.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'core/theme/app_theme.dart';
+import 'core/services/animated_artwork_service.dart';
 import 'core/services/artwork_palette_service.dart';
 import 'core/services/settings_service.dart';
 import 'core/services/audio_player_service.dart';
@@ -37,10 +40,12 @@ import 'core/services/lrclib_addon_handler.dart';
 import 'core/services/youtube_music_addon_handler.dart';
 import 'core/services/local_library_service.dart';
 import 'core/services/navigation_service.dart';
+import 'core/utils/linux_memory_trim.dart';
 import 'core/utils/platform_helper.dart';
 
 void main() async {
   try {
+    initLinuxMemoryTuning();
     WidgetsFlutterBinding.ensureInitialized();
     
     // Severely restrict ImageCache to keep RAM low (Max 40MB / 100 images)
@@ -193,6 +198,10 @@ void main() async {
       ),
     );
 
+    if (!kIsWeb && PlatformHelper.isLinux) {
+      Timer.periodic(const Duration(seconds: 45), (_) => trimLinuxMemory());
+    }
+
     runApp(
       MultiProvider(
         providers: [
@@ -212,6 +221,7 @@ void main() async {
           Provider.value(value: youtubeService),
           Provider.value(value: spotifyService),
           Provider(create: (_) => ArtworkPaletteService()),
+          Provider(create: (_) => AnimatedArtworkService()),
         ],
         child: const BeatBossApp(),
       ),
@@ -245,15 +255,25 @@ class BeatBossApp extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      scrollBehavior: const MaterialScrollBehavior().copyWith(
-        dragDevices: {
-          PointerDeviceKind.mouse,
-          PointerDeviceKind.touch,
-          PointerDeviceKind.stylus,
-          PointerDeviceKind.unknown,
-        },
-      ),
+      scrollBehavior: const _SmoothScrollBehavior(),
       home: const AppShell(),
     );
   }
+}
+
+class _SmoothScrollBehavior extends MaterialScrollBehavior {
+  const _SmoothScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.touch,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.unknown,
+      };
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: RangeMaintainingScrollPhysics());
 }

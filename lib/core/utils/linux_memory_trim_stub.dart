@@ -1,0 +1,4 @@
+void initLinuxMemoryTuning() {}
+
+void trimLinuxMemory() {}
+

@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
@@ -16,7 +20,9 @@ import '../queue/queue_screen.dart';
 import '../queue/queue_widgets.dart';
 import '../shared/artist_navigation.dart';
 import '../shared/marquee_text.dart';
+import 'animated_artwork.dart';
 import 'artwork_theme.dart';
+import 'audio_stats_dialog.dart';
 import 'desktop_fullscreen_player.dart';
 import 'player_seekbar.dart';
 import 'now_playing_actions.dart';
@@ -45,27 +51,74 @@ class _PlayerBarState extends State<PlayerBar> {
   }
 
   void _removeLyricsOverlay() {
+    if (_lyricsOverlay == null) return;
     _lyricsOverlay?.remove();
     _lyricsOverlay = null;
+    if (mounted) setState(() {});
   }
 
   void _showLyricsOverlay(BuildContext context, bool isDark) {
     final overlay = Overlay.of(context);
 
     _lyricsOverlay = OverlayEntry(
-      builder: (context) => Positioned(
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 72, // Sit exactly flush with the 72px desktop player bar
-        child: Material(
-          color: (isDark ? Colors.black : Colors.white).withOpacity(0.9),
-          child: LyricsList(isDark: isDark), // Reusing the refactored widget
-        ),
-      ),
+      builder: (context) {
+        final screenWidth = MediaQuery.of(context).size.width;
+        final sidebarWidth = (screenWidth * 0.34).clamp(340.0, 440.0);
+
+        return Positioned(
+          top: 0,
+          right: 0,
+          bottom: 72, // Sit flush above the 72px desktop player bar
+          width: sidebarWidth,
+          child: TweenAnimationBuilder<Offset>(
+            tween: Tween(begin: const Offset(1.0, 0.0), end: Offset.zero),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            builder: (context, offset, child) => FractionalTranslation(
+              translation: offset,
+              child: child,
+            ),
+            child: Focus(
+              autofocus: true,
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  _removeLyricsOverlay();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: Material(
+                elevation: 16,
+                color: (isDark ? AppTheme.darkCard : AppTheme.lightCard)
+                    .withValues(alpha: 0.97),
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(
+                        color: (isDark ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.08),
+                      ),
+                    ),
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: LyricsList(
+                      isDark: isDark,
+                      showHeader: false,
+                      onClose: _removeLyricsOverlay,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
 
     overlay.insert(_lyricsOverlay!);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -110,7 +163,9 @@ class _PlayerBarState extends State<PlayerBar> {
               track: track,
               player: player,
               isDark: isDark,
+              isLyricsOpen: _lyricsOverlay != null,
               onLyricsTap: () => _toggleLyrics(context, isDark),
+              onCloseLyrics: _removeLyricsOverlay,
             ),
     );
   }
@@ -120,13 +175,17 @@ class _DesktopPlayerBar extends StatelessWidget {
   final Track track;
   final AudioPlayerService player;
   final bool isDark;
+  final bool isLyricsOpen;
   final VoidCallback onLyricsTap;
+  final VoidCallback onCloseLyrics;
 
   const _DesktopPlayerBar({
     required this.track,
     required this.player,
     required this.isDark,
+    required this.isLyricsOpen,
     required this.onLyricsTap,
+    required this.onCloseLyrics,
   });
 
   String _formatDuration(Duration d) {
@@ -152,6 +211,7 @@ class _DesktopPlayerBar extends StatelessWidget {
               children: [
                 GestureDetector(
                   onTap: () {
+                    onCloseLyrics();
                     Navigator.of(context, rootNavigator: true).push(
                       PageRouteBuilder(
                         pageBuilder: (context, animation, secondaryAnimation) => const DesktopFullscreenPlayer(),
@@ -444,7 +504,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                     ),
                   IconButton(
                     icon: const Icon(Icons.lyrics_outlined),
-                    color: secondaryColor,
+                    color: isLyricsOpen ? AppTheme.primaryGreen : secondaryColor,
                     onPressed: onLyricsTap,
                     iconSize: 20,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -454,13 +514,20 @@ class _DesktopPlayerBar extends StatelessWidget {
                   IconButton(
                     icon: const Icon(Icons.queue_music),
                     color: secondaryColor,
-                    onPressed: () => _showQueue(context),
+                    onPressed: () {
+                      onCloseLyrics();
+                      _showQueue(context);
+                    },
                     iconSize: 20,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     constraints: const BoxConstraints(),
                     visualDensity: VisualDensity.compact,
                   ),
-                  _VolumeButton(player: player, secondaryColor: secondaryColor),
+                  _VolumeButton(
+                    player: player,
+                    secondaryColor: secondaryColor,
+                    onBeforeOpen: onCloseLyrics,
+                  ),
                 ],
               ),
             ),
@@ -483,8 +550,13 @@ class _DesktopPlayerBar extends StatelessWidget {
 class _VolumeButton extends StatefulWidget {
   final AudioPlayerService player;
   final Color secondaryColor;
+  final VoidCallback? onBeforeOpen;
 
-  const _VolumeButton({required this.player, required this.secondaryColor});
+  const _VolumeButton({
+    required this.player,
+    required this.secondaryColor,
+    this.onBeforeOpen,
+  });
 
   @override
   State<_VolumeButton> createState() => _VolumeButtonState();
@@ -498,6 +570,7 @@ class _VolumeButtonState extends State<_VolumeButton> {
     if (_overlayEntry != null) {
       _removeOverlay();
     } else {
+      widget.onBeforeOpen?.call();
       _showOverlay();
     }
   }
@@ -761,22 +834,72 @@ class _ExpandedMobilePlayer extends StatelessWidget {
       builder: (context, scrollController) {
         final screenWidth = MediaQuery.of(context).size.width;
         final screenHeight = MediaQuery.of(context).size.height;
-        final isSmallScreen = screenHeight < 700;
+        final viewPadding = MediaQuery.of(context).viewPadding;
+        final availableHeight =
+            screenHeight - viewPadding.top - viewPadding.bottom;
+        final isSmallScreen = availableHeight < 680;
 
-        // Dynamic sizes — bigger cover art in mobile fullscreen
-        final artSize = (screenWidth - 40).clamp(220.0, isSmallScreen ? 280.0 : 360.0);
+        // Keep cover art as big as possible while guaranteeing all controls
+        // (including the bottom Favourite row) stay inside the viewport bounds.
+        final maxArtFromWidth = (screenWidth - 28).clamp(200.0, 420.0);
+        final maxArtFromHeight = (availableHeight - 325.0).clamp(200.0, 420.0);
+        final artSize = math.min(maxArtFromWidth, maxArtFromHeight);
         final titleFontSize = isSmallScreen ? 20.0 : 24.0;
         final artistFontSize = isSmallScreen ? 14.0 : 17.0;
-        final sectionSpacing = isSmallScreen ? 12.0 : 22.0;
+        final sectionSpacing = isSmallScreen ? 8.0 : 14.0;
 
-        return ArtworkTheme(
+        return AnimatedArtworkScope(
+          track: track,
+          enabled: settings.animatedCoverArt,
+          isPlaying: player.isPlaying,
+          builder: (context, animController) => ArtworkTheme(
             imageUrl: track.displayImage,
             enabled: settings.useDynamicPlayerColors,
-            builder: (context, scheme) => ArtworkGradient(
-            scheme: scheme,
-            base: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            child: SingleChildScrollView(
+            builder: (context, scheme) => ClipRRect(
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(20)),
+              child: Stack(
+                children: [
+                  if (settings.playerShowBgArt &&
+                      (track.displayImage.isNotEmpty || animController != null))
+                    Positioned.fill(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (track.displayImage.isNotEmpty)
+                            CachedNetworkImage(
+                              imageUrl: track.displayImage,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 400,
+                            ),
+                          if (animController != null)
+                            AnimatedArtworkSurface(
+                              controller: animController,
+                              fit: BoxFit.cover,
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (settings.playerShowBgArt &&
+                      (track.displayImage.isNotEmpty || animController != null))
+                    Positioned.fill(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(
+                          sigmaX: settings.playerBgBlur,
+                          sigmaY: settings.playerBgBlur,
+                        ),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ArtworkGradient(
+                    scheme: scheme,
+                    base: isDark
+                        ? AppTheme.darkBackground
+                        : AppTheme.lightBackground,
+                    opacity: settings.playerShowBgArt
+                        ? settings.playerGradientOpacity
+                        : 1.0,
+                    child: SingleChildScrollView(
               controller: scrollController,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
@@ -784,7 +907,10 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                 ),
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
-                      20, 14, 20, 20 + MediaQuery.of(context).viewPadding.bottom),
+                      20,
+                      10 + viewPadding.top,
+                      20,
+                      12 + viewPadding.bottom),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
@@ -896,11 +1022,27 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                       SizedBox(
                           height: artSize,
                           child: Center(
-                              child: _YtmFullResArt(
-                                  key: ValueKey(track.id),
-                                  track: track,
-                                  size: artSize,
-                                  borderRadius: settings.playerArtRadius))),
+                              child: SizedBox(
+                                width: artSize,
+                                height: artSize,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    _YtmFullResArt(
+                                      key: ValueKey(track.id),
+                                      track: track,
+                                      size: artSize,
+                                      borderRadius: settings.playerArtRadius,
+                                    ),
+                                    AnimatedArtworkSurface(
+                                      controller: animController,
+                                      fit: BoxFit.cover,
+                                      borderRadius: BorderRadius.circular(
+                                          settings.playerArtRadius),
+                                    ),
+                                  ],
+                                ),
+                              ))),
                       SizedBox(height: sectionSpacing),
 
                       // Info + Addon/Quality Markers
@@ -1007,7 +1149,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
+                      SizedBox(height: isSmallScreen ? 10 : 16),
 
                       // Controls with Loop/Shuffle
                       Row(
@@ -1068,7 +1210,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                         ],
                       ),
 
-                      const SizedBox(height: 30),
+                      SizedBox(height: isSmallScreen ? 12 : 20),
 
                       // Bottom Actions (Lyrics, Favourite, Queue)
                       Row(
@@ -1140,10 +1282,13 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
                     ],
                   ),
                 ),
+              ),
+            ),
+          ),
+                ],
               ),
             ),
           ),
@@ -1239,7 +1384,7 @@ class _TrackArt extends StatelessWidget {
                 ? CachedNetworkImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.cover,
-                    memCacheWidth: 1000,
+                    memCacheWidth: (size * 2).round().clamp(120, 720),
                     placeholder: (_, __) => Container(color: AppTheme.darkCard),
                     errorWidget: (_, __, ___) =>
                         const Icon(Icons.music_note, color: Colors.white30),
@@ -1317,8 +1462,17 @@ class _QualityBadge extends StatelessWidget {
       ],
     );
 
+    final badge = InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => showAudioStatsDialog(context),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: marker,
+      ),
+    );
+
     return detail != null && detail!.isNotEmpty
-        ? Tooltip(message: detail!, child: marker)
-        : marker;
+        ? Tooltip(message: '$detail (tap for file stats)', child: badge)
+        : Tooltip(message: 'Tap for file stats', child: badge);
   }
 }

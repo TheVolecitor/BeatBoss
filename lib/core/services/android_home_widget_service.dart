@@ -11,6 +11,39 @@ class AndroidHomeWidgetService {
       MethodChannel('com.beatboss.app/home_widget');
 
   String? _lastSignature;
+  int _lastProgress = -1;
+  DateTime? _lastProgressAt;
+
+  Future<void> updateProgress({
+    required Duration position,
+    required Duration duration,
+  }) async {
+    if (kIsWeb || !PlatformHelper.isAndroid) return;
+    if (duration <= Duration.zero) return;
+
+    final progress =
+        ((position.inMilliseconds / duration.inMilliseconds) * 1000)
+            .round()
+            .clamp(0, 1000);
+    final now = DateTime.now();
+    final isReset = position == Duration.zero;
+    if (!isReset) {
+      if (progress == _lastProgress) return;
+      if (_lastProgressAt != null &&
+          now.difference(_lastProgressAt!).inSeconds < 5 &&
+          (progress - _lastProgress).abs() < 25) {
+        return;
+      }
+    }
+    _lastProgress = progress;
+    _lastProgressAt = now;
+
+    try {
+      await _channel.invokeMethod<bool>('updateWidgetProgress', {
+        'progress': progress,
+      });
+    } catch (_) {}
+  }
 
   Future<void> update({
     Track? track,

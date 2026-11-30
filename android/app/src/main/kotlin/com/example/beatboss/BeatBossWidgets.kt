@@ -29,6 +29,7 @@ object BeatBossWidgetManager {
     private const val KEY_ART_URL = "art_url"
     private const val KEY_ART_PATH = "art_path"
     private const val KEY_IS_PLAYING = "is_playing"
+    private const val KEY_PROGRESS = "progress"
 
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -103,6 +104,27 @@ object BeatBossWidgetManager {
         }
     }
 
+    fun updateProgressFromFlutter(context: Context, progress: Int) {
+        val clamped = progress.coerceIn(0, 1000)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putInt(KEY_PROGRESS, clamped).apply()
+
+        val manager = AppWidgetManager.getInstance(context)
+        val providers = listOf(
+            BeatBossSmallWidgetProvider::class.java to R.layout.widget_small,
+            BeatBossSquareWidgetProvider::class.java to R.layout.widget_square,
+            BeatBossMediumWidgetProvider::class.java to R.layout.widget_medium,
+            BeatBossLargeWidgetProvider::class.java to R.layout.widget_large,
+        )
+        for ((cls, layoutRes) in providers) {
+            val ids = manager.getAppWidgetIds(ComponentName(context, cls))
+            if (ids.isEmpty()) continue
+            val views = RemoteViews(context.packageName, layoutRes)
+            views.setProgressBar(R.id.widget_progress, 1000, clamped, false)
+            manager.partiallyUpdateAppWidget(ids, views)
+        }
+    }
+
     fun refreshAllWidgets(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val providers = listOf(
@@ -131,10 +153,12 @@ object BeatBossWidgetManager {
         val album = prefs.getString(KEY_ALBUM, "") ?: ""
         val artPath = prefs.getString(KEY_ART_PATH, null)
         val isPlaying = prefs.getBoolean(KEY_IS_PLAYING, false)
+        val progress = prefs.getInt(KEY_PROGRESS, 0).coerceIn(0, 1000)
 
         val views = RemoteViews(context.packageName, layoutRes)
         views.setTextViewText(R.id.widget_title, title)
         views.setTextViewText(R.id.widget_artist, artist)
+        views.setProgressBar(R.id.widget_progress, 1000, progress, false)
         if (layoutRes == R.layout.widget_medium || layoutRes == R.layout.widget_large) {
             views.setTextViewText(R.id.widget_album, album)
         }

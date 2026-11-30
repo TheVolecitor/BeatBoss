@@ -4,15 +4,19 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../core/models/models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/models/addon_models.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
+import '../../core/utils/linux_memory_trim.dart';
 import '../../core/services/youtube_music_addon_handler.dart';
 import '../../core/services/ytmusic_innertube.dart';
 import '../lyrics/lyrics_screen.dart';
 import '../queue/queue_list.dart';
+import 'animated_artwork.dart';
 import 'artwork_theme.dart';
+import 'audio_stats_dialog.dart';
 import 'now_playing_actions.dart';
 import '../queue/queue_widgets.dart';
 import '../shared/marquee_text.dart';
@@ -51,11 +55,19 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
   }
 
   @override
+  void dispose() {
+    trimLinuxMemory();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
     final isDark = settings.isDarkMode;
-    final player = context.watch<AudioPlayerService>();
-    final track = player.currentTrack;
+    final track =
+        context.select<AudioPlayerService, Track?>((p) => p.currentTrack);
+    final isPlaying =
+        context.select<AudioPlayerService, bool>((p) => p.isPlaying);
 
     if (track == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -76,6 +88,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
       autofocus: true,
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        final player = context.read<AudioPlayerService>();
 
         switch (event.logicalKey) {
           case LogicalKeyboardKey.space:
@@ -97,34 +110,46 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
       },
       child: Scaffold(
         backgroundColor: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
-      body: ArtworkTheme(
-        imageUrl: displayArt,
-        enabled: settings.useDynamicPlayerColors,
-        builder: (context, scheme) => Stack(
-        children: [
-          // Blurred background
-          if (settings.playerShowBgArt && displayArt.isNotEmpty)
-            Positioned.fill(
-              child: CachedNetworkImage(
-                imageUrl: displayArt,
-                fit: BoxFit.cover,
-                memCacheWidth: 400,
+      body: AnimatedArtworkScope(
+        track: track,
+        enabled: settings.animatedCoverArt,
+        isPlaying: isPlaying,
+        builder: (context, animController) => ArtworkTheme(
+          imageUrl: displayArt,
+          enabled: settings.useDynamicPlayerColors,
+          builder: (context, scheme) => Stack(
+          children: [
+            // Blurred background (isolated in RepaintBoundary so position ticks never re-blur)
+            RepaintBoundary(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (settings.playerShowBgArt && displayArt.isNotEmpty)
+                    CachedNetworkImage(
+                      imageUrl: displayArt,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 200,
+                    ),
+                  if (settings.playerShowBgArt && animController != null)
+                    AnimatedArtworkSurface(
+                      controller: animController,
+                      fit: BoxFit.cover,
+                    ),
+                  BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: settings.playerBgBlur,
+                      sigmaY: settings.playerBgBlur,
+                    ),
+                    child: ArtworkGradient(
+                      scheme: scheme,
+                      base: isDark ? Colors.black : Colors.white,
+                      opacity: settings.playerGradientOpacity,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ],
               ),
             ),
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(
-                sigmaX: settings.playerBgBlur,
-                sigmaY: settings.playerBgBlur,
-              ),
-              child: ArtworkGradient(
-                scheme: scheme,
-                base: isDark ? Colors.black : Colors.white,
-                opacity: settings.playerGradientOpacity,
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
           
           // Content
           SafeArea(
@@ -139,7 +164,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                     SizedBox(
                       width: constraints.maxWidth * proportion - 2, // Subtract half divider width
                       child: Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 20, 32, 28),
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -160,7 +185,10 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                 if (value == 'artist') {
                                   openArtistForTrack(context, track);
                                 } else if (value == 'radio') {
-                                  toggleRadio(context, player, track);
+                                  toggleRadio(
+                                      context,
+                                      context.read<AudioPlayerService>(),
+                                      track);
                                 } else if (value == 'cast') {
                                   openCastOutputSwitcher(context);
                                 } else if (value.startsWith('seekbar:')) {
@@ -168,35 +196,40 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                       value.substring('seekbar:'.length));
                                 }
                               },
-                              itemBuilder: (_) => [
-                                const PopupMenuItem(
-                                  value: 'artist',
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.person_outline, size: 18),
-                                      SizedBox(width: 10),
-                                      Text('Go to Artist'),
-                                    ],
+                              itemBuilder: (_) {
+                                final radioActive = context
+                                        .read<AudioPlayerService>()
+                                        .radioSeed !=
+                                    null;
+                                return [
+                                  const PopupMenuItem(
+                                    value: 'artist',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.person_outline, size: 18),
+                                        SizedBox(width: 10),
+                                        Text('Go to Artist'),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                PopupMenuItem(
-                                  value: 'radio',
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.radio,
-                                        size: 18,
-                                        color: player.radioSeed != null
-                                            ? scheme.primary
-                                            : null,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Text(player.radioSeed != null
-                                          ? 'Stop Radio'
-                                          : 'Start Radio'),
-                                    ],
+                                  PopupMenuItem(
+                                    value: 'radio',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.radio,
+                                          size: 18,
+                                          color: radioActive
+                                              ? scheme.primary
+                                              : null,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(radioActive
+                                            ? 'Stop Radio'
+                                            : 'Start Radio'),
+                                      ],
+                                    ),
                                   ),
-                                ),
                                 const PopupMenuItem(
                                   value: 'cast',
                                   child: Row(
@@ -234,34 +267,42 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                       ],
                                     ),
                                   ),
-                              ],
+                              ];
+                              },
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
                         Expanded(
-                          flex: 16,
+                          flex: 24,
                           child: Center(
-                            child: AspectRatio(
-                              aspectRatio: 1,
-                              child: Hero(
-                                tag: 'player_bar_art_${track.id}',
-                                child: Container(
-                                  constraints: const BoxConstraints(maxHeight: 1200, maxWidth: 1200),
-                                  decoration: BoxDecoration(
-                                    boxShadow: settings.playerArtShadow
-                                        ? [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.4),
-                                              blurRadius: 40,
-                                              offset: const Offset(0, 20),
-                                            )
-                                          ]
-                                        : null,
-                                    borderRadius: BorderRadius.circular(settings.playerArtRadius),
-                                    image: DecorationImage(
-                                      image: CachedNetworkImageProvider(displayArt, maxWidth: 1200),
+                            child: RepaintBoundary(
+                              child: AspectRatio(
+                                aspectRatio: 1,
+                                child: Hero(
+                                  tag: 'player_bar_art_${track.id}',
+                                  child: Container(
+                                    constraints: const BoxConstraints(maxHeight: 1200, maxWidth: 1200),
+                                    decoration: BoxDecoration(
+                                      boxShadow: settings.playerArtShadow
+                                          ? [
+                                              BoxShadow(
+                                                color: Colors.black.withValues(alpha: 0.4),
+                                                blurRadius: 40,
+                                                offset: const Offset(0, 20),
+                                              )
+                                            ]
+                                          : null,
+                                      borderRadius: BorderRadius.circular(settings.playerArtRadius),
+                                      image: DecorationImage(
+                                        image: CachedNetworkImageProvider(displayArt, maxWidth: 800),
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                    child: AnimatedArtworkSurface(
+                                      controller: animController,
                                       fit: BoxFit.cover,
+                                      borderRadius: BorderRadius.circular(settings.playerArtRadius),
                                     ),
                                   ),
                                 ),
@@ -269,7 +310,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 14),
                         Center(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.center,
@@ -282,7 +323,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                     track.title,
                                     style: TextStyle(
                                       color: isDark ? Colors.white : Colors.black,
-                                      fontSize: 38,
+                                      fontSize: 32,
                                       fontWeight: FontWeight.bold,
                                       height: 1.1,
                                     ),
@@ -312,40 +353,52 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                   ),
                                 ),
                               ),
-                              if (settings.showQualityBadges &&
-                                  (player.providerAddonName != null ||
-                                      player.qualityLabel != null)) ...[
-                                const SizedBox(height: 12),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  alignment: WrapAlignment.center,
-                                  children: [
-                                    if (player.providerAddonName != null)
-                                      _FullscreenBadge(
-                                        icon: Icons.extension_outlined,
-                                        label: player.providerAddonName!,
-                                        fg: isDark ? Colors.white70 : Colors.black54,
-                                        bg: (isDark ? Colors.white : Colors.black)
-                                            .withValues(alpha: 0.08),
+                              if (settings.showQualityBadges)
+                                Consumer<AudioPlayerService>(
+                                  builder: (context, player, _) {
+                                    if (player.providerAddonName == null &&
+                                        player.qualityLabel == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        alignment: WrapAlignment.center,
+                                        children: [
+                                          if (player.providerAddonName != null)
+                                            _FullscreenBadge(
+                                              icon: Icons.extension_outlined,
+                                              label: player.providerAddonName!,
+                                              fg: isDark
+                                                  ? Colors.white70
+                                                  : Colors.black54,
+                                              bg: (isDark
+                                                      ? Colors.white
+                                                      : Colors.black)
+                                                  .withValues(alpha: 0.08),
+                                            ),
+                                          if (player.qualityLabel != null)
+                                            _FullscreenQualityBadge(
+                                              label: player.qualityLabel!,
+                                              detail: player.qualityDetail,
+                                              tier: player.qualityTier ??
+                                                  StreamQualityTier.standard,
+                                              isDark: isDark,
+                                            ),
+                                        ],
                                       ),
-                                    if (player.qualityLabel != null)
-                                      _FullscreenQualityBadge(
-                                        label: player.qualityLabel!,
-                                        detail: player.qualityDetail,
-                                        tier: player.qualityTier ??
-                                            StreamQualityTier.standard,
-                                        isDark: isDark,
-                                      ),
-                                  ],
+                                    );
+                                  },
                                 ),
-                              ],
                             ],
                           ),
                         ),
                         const SizedBox(height: 22),
-                        // Player Controls
-                        Column(
+                        // Player Controls (isolated in Consumer so position ticks only rebuild seekbar & buttons)
+                        Consumer<AudioPlayerService>(
+                          builder: (context, player, _) => Column(
                           children: [
                             // Seek Bar
                             Row(
@@ -445,6 +498,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                             ),
                           ],
                         ),
+                        ),
                         const Spacer(flex: 2),
                       ],
                     ),
@@ -542,7 +596,8 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
           },
         ),
       ),
-        ],
+          ],
+        ),
       ),
       ),
     ),
@@ -662,14 +717,18 @@ class _FullscreenQualityBadge extends StatelessWidget {
         icon = null;
     }
 
-    final badge = _FullscreenBadge(
-      icon: icon,
-      label: label.toUpperCase(),
-      fg: fg,
-      bg: bg,
+    final badge = InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => showAudioStatsDialog(context),
+      child: _FullscreenBadge(
+        icon: icon,
+        label: label.toUpperCase(),
+        fg: fg,
+        bg: bg,
+      ),
     );
     return detail != null && detail!.isNotEmpty
-        ? Tooltip(message: detail!, child: badge)
-        : badge;
+        ? Tooltip(message: '$detail (tap for file stats)', child: badge)
+        : Tooltip(message: 'Tap for file stats', child: badge);
   }
 }

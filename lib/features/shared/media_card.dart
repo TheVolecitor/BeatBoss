@@ -71,6 +71,7 @@ class MediaCard extends StatelessWidget {
   final bool circle;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final GestureTapUpCallback? onSecondaryTapUp;
 
   /// Overflow menu drawn over the top-right corner of the art.
   final Widget? menu;
@@ -83,6 +84,7 @@ class MediaCard extends StatelessWidget {
     this.circle = false,
     this.onTap,
     this.onLongPress,
+    this.onSecondaryTapUp,
     this.menu,
   });
 
@@ -93,11 +95,14 @@ class MediaCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(circle ? width : 12);
 
-    return SizedBox(
-      width: width,
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
+    return RepaintBoundary(
+      child: SizedBox(
+        width: width,
+        child: GestureDetector(
+        onSecondaryTapUp: onSecondaryTapUp,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(12),
         child: Column(
           crossAxisAlignment:
@@ -156,6 +161,8 @@ class MediaCard extends StatelessWidget {
               ),
           ],
         ),
+        ),
+      ),
       ),
     );
   }

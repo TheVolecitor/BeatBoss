@@ -286,10 +286,32 @@ class YouTubePlaylistItem {
   });
 }
 
+/// Word-level timing inside a [LyricLine] (for karaoke / word-synced lyrics).
+class LyricWord {
+  final Duration start;
+  final Duration? end;
+  final String text;
+
+  const LyricWord({
+    required this.start,
+    this.end,
+    required this.text,
+  });
+}
+
 /// Lyrics line model
 class LyricLine {
   final Duration timestamp;
+  final Duration? endTimestamp;
   final String text;
+  final List<LyricWord> words;
 
-  LyricLine({required this.timestamp, required this.text});
+  LyricLine({
+    required this.timestamp,
+    this.endTimestamp,
+    required this.text,
+    this.words = const [],
+  });
+
+  bool get hasWordSync => words.isNotEmpty;
 }

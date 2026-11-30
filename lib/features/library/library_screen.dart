@@ -414,6 +414,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   // ========== ADDON LIBRARY LIST ==========
   Widget _buildAddonLibraryList(bool isDark, SettingsService settings) {
+    final supportsCloud = context.watch<AddonService>().supportsLibrary;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
       child: Column(
@@ -422,9 +423,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
           Row(
             children: [
               ElevatedButton.icon(
-                onPressed: () => _showCreateLibraryDialog(isLocal: false),
+                onPressed: supportsCloud
+                    ? () => _showCreateLibraryDialog(isLocal: false)
+                    : () => _showCreateLibraryDialog(isLocal: true),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('New Cloud Playlist'),
+                label: Text(
+                    supportsCloud ? 'New Cloud Playlist' : 'New Local Playlist'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryGreen,
                   foregroundColor: Colors.black,
@@ -870,42 +874,57 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.add_box, color: AppTheme.primaryGreen),
-            const SizedBox(width: 10),
-            Text(isLocal ? 'New Local Library' : 'New Remote Library'),
-          ],
-        ),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(labelText: 'Library Name'),
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (controller.text.isNotEmpty) {
-                if (isLocal) {
-                  await context.read<LocalLibraryService>().createLibrary(controller.text);
-                } else {
-                  await context.read<AddonService>().createLibrary(controller.text);
-                }
-                if (mounted) {
-                  Navigator.pop(dialogContext);
-                  if (!isLocal) _loadAddonLibraries();
-                }
+      builder: (dialogContext) {
+        Future<void> submit() async {
+          final name = controller.text.trim();
+          if (name.isEmpty) return;
+          if (isLocal) {
+            await context.read<LocalLibraryService>().createLibrary(name);
+            if (mounted) Navigator.pop(dialogContext);
+          } else {
+            final ok = await context.read<AddonService>().createLibrary(name);
+            if (mounted) {
+              Navigator.pop(dialogContext);
+              if (ok) {
+                _loadAddonLibraries();
+              } else {
+                AppToast.show(
+                  context,
+                  'Failed to create cloud library. Ensure a sync addon is configured.',
+                  isError: true,
+                );
               }
-            },
-            child: const Text('Create'),
+            }
+          }
+        }
+
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.add_box, color: AppTheme.primaryGreen),
+              const SizedBox(width: 10),
+              Text(isLocal ? 'New Local Playlist' : 'New Cloud Playlist'),
+            ],
           ),
-        ],
-      ),
+          content: TextField(
+            controller: controller,
+            decoration: const InputDecoration(labelText: 'Library Name'),
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => submit(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: submit,
+              child: const Text('Create'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -914,42 +933,52 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.edit, color: AppTheme.primaryGreen),
-            const SizedBox(width: 10),
-            const Text('Edit Library'),
+      builder: (dialogContext) {
+        Future<void> submit() async {
+          final name = controller.text.trim();
+          if (name.isEmpty) return;
+          if (isLocal) {
+            await context
+                .read<LocalLibraryService>()
+                .updateLibrary(lib.id, name);
+          } else {
+            await context
+                .read<AddonService>()
+                .updateLibrary(lib.id, name: name);
+          }
+          if (mounted) {
+            Navigator.pop(dialogContext);
+            if (!isLocal) _loadAddonLibraries();
+          }
+        }
+
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.edit, color: AppTheme.primaryGreen),
+              const SizedBox(width: 10),
+              const Text('Edit Library'),
+            ],
+          ),
+          content: TextField(
+            controller: controller,
+            decoration: const InputDecoration(labelText: 'Library Name'),
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => submit(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: submit,
+              child: const Text('Save'),
+            ),
           ],
-        ),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(labelText: 'Library Name'),
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (controller.text.isNotEmpty) {
-                if (isLocal) {
-                  await context.read<LocalLibraryService>().updateLibrary(lib.id, controller.text);
-                } else {
-                  await context.read<AddonService>().updateLibrary(lib.id, name: controller.text);
-                }
-                if (mounted) {
-                  Navigator.pop(dialogContext);
-                  if (!isLocal) _loadAddonLibraries();
-                }
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 

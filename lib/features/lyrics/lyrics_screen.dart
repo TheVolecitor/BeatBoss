@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/models/models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
@@ -120,11 +121,13 @@ class LyricsList extends StatefulWidget {
   final ScrollController? scrollController;
   final bool isDark;
   final bool showHeader;
+  final VoidCallback? onClose;
 
   const LyricsList({
     this.scrollController,
     required this.isDark,
     this.showHeader = true,
+    this.onClose,
     super.key,
   });
 
@@ -137,29 +140,20 @@ class _LyricsListState extends State<LyricsList> {
   int _prevIndex = -1;
   String? _prevTrackId;
   final Map<int, GlobalKey> _itemKeys = {};
-  // ignore: unused_field
-  final bool _userScrolled = false;
+  DateTime? _pauseAutoScrollUntil;
 
   @override
   void initState() {
     super.initState();
     _autoScrollController = widget.scrollController ?? ScrollController();
-    _autoScrollController.addListener(_onScroll);
   }
 
   @override
   void dispose() {
-    _autoScrollController.removeListener(_onScroll);
     if (widget.scrollController == null) {
       _autoScrollController.dispose();
     }
     super.dispose();
-  }
-
-  void _onScroll() {
-    // If user interacts?
-    // Hard to distinguish animateTo from drag.
-    // We'll ignore for now.
   }
 
   @override
@@ -173,19 +167,38 @@ class _LyricsListState extends State<LyricsList> {
       _prevIndex = -1;
     }
 
-    // Auto-scroll logic
+    // Auto-scroll logic (paused briefly if user just scrolled manually)
     if (player.currentLyricIndex != _prevIndex) {
       _prevIndex = player.currentLyricIndex;
-      if (_prevIndex != -1) {
+      final paused = _pauseAutoScrollUntil != null &&
+          DateTime.now().isBefore(_pauseAutoScrollUntil!);
+      if (_prevIndex != -1 && !paused) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _scrollToIndex(_prevIndex);
         });
       }
     }
 
-    return CustomScrollView(
-      controller: _autoScrollController,
-      slivers: [
+    return Column(
+      children: [
+        // Quick lyrics header
+        _LyricsQuickBar(
+          isDark: widget.isDark,
+          onClose: widget.onClose,
+        ),
+        Expanded(
+          child: NotificationListener<UserScrollNotification>(
+            onNotification: (notification) {
+              _pauseAutoScrollUntil =
+                  DateTime.now().add(const Duration(seconds: 3));
+              return false;
+            },
+            child: CustomScrollView(
+              controller: _autoScrollController,
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
+              slivers: [
         if (widget.showHeader)
           SliverToBoxAdapter(
             child: Column(
@@ -260,36 +273,22 @@ class _LyricsListState extends State<LyricsList> {
                 final lyric = player.lyrics[index];
                 final isActive = index == player.currentLyricIndex;
                 final settings = context.watch<SettingsService>();
-                final baseSize = settings.lyricsFontSize;
                 final key = _itemKeys.putIfAbsent(index, () => GlobalKey());
 
-                return GestureDetector(
+                return _LyricRow(
                   key: key,
-                  onTap: () => player.seekToLyric(index),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeOutCubic,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 30, vertical: 16),
-                    child: AnimatedDefaultTextStyle(
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.easeOutCubic,
-                      textAlign: settings.lyricsCentered
-                          ? TextAlign.center
-                          : TextAlign.left,
-                      style: TextStyle(
-                        color: isActive
-                            ? (widget.isDark ? Colors.white : Colors.black)
-                            : (widget.isDark ? Colors.white : Colors.black)
-                                .withValues(alpha: settings.lyricsDimOpacity),
-                        fontSize: isActive ? baseSize + 8 : baseSize,
-                        fontWeight:
-                            isActive ? FontWeight.bold : FontWeight.w600,
-                        height: 1.4,
-                      ),
-                      child: Text(lyric.text),
-                    ),
-                  ),
+                  lyric: lyric,
+                  isActive: isActive,
+                  isDark: widget.isDark,
+                  baseSize: settings.lyricsFontSize,
+                  dimOpacity: settings.lyricsDimOpacity,
+                  centered: settings.lyricsCentered,
+                  wordSyncEnabled: settings.wordSyncedLyrics,
+                  effectivePosition: player.effectiveLyricPosition,
+                  onTap: () {
+                    _pauseAutoScrollUntil = null;
+                    player.seekToLyric(index);
+                  },
                 );
               },
               childCount: player.lyrics.length,
@@ -300,8 +299,12 @@ class _LyricsListState extends State<LyricsList> {
           hasScrollBody: false,
           child: SizedBox.shrink(),
         ),
-        // Add some bottom padding
-        const SliverToBoxAdapter(child: SizedBox(height: 50)),
+        // Add some bottom padding so last lines can center smoothly
+        const SliverToBoxAdapter(child: SizedBox(height: 120)),
+      ],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -313,25 +316,254 @@ class _LyricsListState extends State<LyricsList> {
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
-        alignment: 0.45,
-        duration: const Duration(milliseconds: 500),
-        curve: Curves.easeInOutCubic,
+        alignment: 0.40,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
       );
       return;
     }
 
     // Fallback when target row hasn't been laid out yet in SliverList.
     final baseSize = context.read<SettingsService>().lyricsFontSize;
-    final approxLineHeight = 32.0 + baseSize * 1.4;
+    final approxLineHeight = 28.0 + (baseSize + 2) * 1.4;
     final headerHeight = widget.showHeader ? 90.0 : 0.0;
     final viewportHeight = _autoScrollController.position.viewportDimension;
-    var target = headerHeight + (index * approxLineHeight) - viewportHeight * 0.45;
+    var target = headerHeight + (index * approxLineHeight) - viewportHeight * 0.40;
     target = target.clamp(0.0, _autoScrollController.position.maxScrollExtent);
 
     _autoScrollController.animateTo(
       target,
-      duration: const Duration(milliseconds: 500),
-      curve: Curves.easeInOutCubic,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+  }
+}
+
+class _LyricRow extends StatefulWidget {
+  final LyricLine lyric;
+  final bool isActive;
+  final bool isDark;
+  final double baseSize;
+  final double dimOpacity;
+  final bool centered;
+  final bool wordSyncEnabled;
+  final Duration effectivePosition;
+  final VoidCallback onTap;
+
+  const _LyricRow({
+    super.key,
+    required this.lyric,
+    required this.isActive,
+    required this.isDark,
+    required this.baseSize,
+    required this.dimOpacity,
+    required this.centered,
+    required this.wordSyncEnabled,
+    required this.effectivePosition,
+    required this.onTap,
+  });
+
+  @override
+  State<_LyricRow> createState() => _LyricRowState();
+}
+
+class _LyricRowState extends State<_LyricRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final baseColor = widget.isDark ? Colors.white : Colors.black;
+    final targetAlpha = widget.isActive
+        ? 1.0
+        : (_hovered
+            ? (widget.dimOpacity + 0.30).clamp(0.42, 0.85)
+            : widget.dimOpacity);
+
+    // Keep layout fontSize constant across active/inactive states so lines never
+    // suddenly wrap from 1 line to 2 lines; use paint-only AnimatedScale instead.
+    final layoutFontSize = widget.baseSize + 2;
+    final textStyle = TextStyle(
+      color: baseColor.withValues(alpha: targetAlpha),
+      fontSize: layoutFontSize,
+      fontWeight: widget.isActive ? FontWeight.bold : FontWeight.w600,
+      height: 1.4,
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
+          child: AnimatedScale(
+            scale: widget.isActive ? 1.05 : 1.0,
+            alignment:
+                widget.centered ? Alignment.center : Alignment.centerLeft,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            child: (widget.wordSyncEnabled &&
+                    widget.isActive &&
+                    widget.lyric.hasWordSync)
+                ? _WordSyncedLine(
+                    line: widget.lyric,
+                    position: widget.effectivePosition,
+                    textAlign:
+                        widget.centered ? TextAlign.center : TextAlign.left,
+                    style: textStyle,
+                    activeColor: baseColor,
+                    dimmedColor: baseColor.withValues(alpha: 0.42),
+                  )
+                : AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    textAlign:
+                        widget.centered ? TextAlign.center : TextAlign.left,
+                    style: textStyle,
+                    child: Text(widget.lyric.text),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LyricsQuickBar extends StatelessWidget {
+  final bool isDark;
+  final VoidCallback? onClose;
+
+  const _LyricsQuickBar({
+    required this.isDark,
+    this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    final fg = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.72);
+    final bg = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 4),
+      child: Row(
+        children: [
+          Text(
+            'Lyrics',
+            style: TextStyle(
+              color: isDark ? Colors.white : Colors.black,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const Spacer(),
+          // Word-sync icon toggle
+          Tooltip(
+            message: settings.wordSyncedLyrics
+                ? 'Word-synced lyrics: On'
+                : 'Word-synced lyrics: Off',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () =>
+                  settings.setWordSyncedLyrics(!settings.wordSyncedLyrics),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: settings.wordSyncedLyrics
+                      ? AppTheme.primaryGreen.withValues(alpha: 0.18)
+                      : bg,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Icon(
+                  Icons.subtitles_rounded,
+                  size: 16,
+                  color: settings.wordSyncedLyrics
+                      ? AppTheme.primaryGreen
+                      : fg,
+                ),
+              ),
+            ),
+          ),
+          if (onClose != null) ...[
+            const SizedBox(width: 6),
+            IconButton(
+              icon: const Icon(Icons.close_rounded, size: 20),
+              color: fg,
+              tooltip: 'Close Lyrics (Esc)',
+              onPressed: onClose,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _WordSyncedLine extends StatelessWidget {
+  final LyricLine line;
+  final Duration position;
+  final TextAlign textAlign;
+  final TextStyle style;
+  final Color activeColor;
+  final Color dimmedColor;
+
+  const _WordSyncedLine({
+    required this.line,
+    required this.position,
+    required this.textAlign,
+    required this.style,
+    required this.activeColor,
+    required this.dimmedColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final posMs = position.inMilliseconds;
+    final children = <Widget>[];
+
+    for (final word in line.words) {
+      final startMs = word.start.inMilliseconds;
+      final endMs = word.end?.inMilliseconds ?? (startMs + 400);
+
+      if (posMs < startMs) {
+        children.add(Text(
+          word.text,
+          style: style.copyWith(color: dimmedColor),
+        ));
+      } else if (posMs >= endMs || endMs <= startMs) {
+        children.add(Text(
+          word.text,
+          style: style.copyWith(color: activeColor),
+        ));
+      } else {
+        final t = ((posMs - startMs) / (endMs - startMs)).clamp(0.0, 1.0);
+        final softEdge = (t + 0.14).clamp(0.0, 1.0);
+        children.add(
+          ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (bounds) => LinearGradient(
+              colors: [activeColor, activeColor, dimmedColor, dimmedColor],
+              stops: [0.0, t, softEdge, 1.0],
+            ).createShader(bounds),
+            child: Text(
+              word.text,
+              style: style.copyWith(color: Colors.white),
+            ),
+          ),
+        );
+      }
+    }
+
+    return Wrap(
+      alignment: textAlign == TextAlign.center
+          ? WrapAlignment.center
+          : WrapAlignment.start,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 2,
+      children: children,
     );
   }
 }

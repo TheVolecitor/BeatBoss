@@ -48,8 +48,10 @@ class SettingsService extends ChangeNotifier {
   static const String _keyWavyAmplitude = 'wavy_amplitude';
   static const String _keyPlayerArtShadow = 'player_art_shadow';
   static const String _keyPlayerShowBgArt = 'player_show_bg_art';
+  static const String _keyAnimatedCoverArt = 'animated_cover_art';
   static const String _keyLyricsCentered = 'lyrics_centered';
   static const String _keyLyricsDimOpacity = 'lyrics_dim_opacity';
+  static const String _keyWordSyncedLyrics = 'word_synced_lyrics';
   static const String _keyEnableMarquee = 'enable_marquee';
 
   // Local stream cache
@@ -207,6 +209,14 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get animatedCoverArt =>
+      (_box.get(_keyAnimatedCoverArt, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setAnimatedCoverArt(bool value) async {
+    await _box.put(_keyAnimatedCoverArt, value);
+    notifyListeners();
+  }
+
   bool get lyricsCentered =>
       (_box.get(_keyLyricsCentered, defaultValue: true) as bool?) ?? true;
 
@@ -223,6 +233,14 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setLyricsDimOpacity(double opacity) async {
     await _box.put(_keyLyricsDimOpacity, opacity.clamp(0.10, 0.55));
+    notifyListeners();
+  }
+
+  bool get wordSyncedLyrics =>
+      (_box.get(_keyWordSyncedLyrics, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setWordSyncedLyrics(bool value) async {
+    await _box.put(_keyWordSyncedLyrics, value);
     notifyListeners();
   }
 
