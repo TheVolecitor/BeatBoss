@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:media_kit/media_kit.dart' hide Track;
+import 'package:mpv_audio_kit/mpv_audio_kit.dart' hide Track;
 
 import '../models/models.dart';
 
-/// On-demand technical properties probed directly from the audio file/stream.
+/// On-demand technical properties probed directly from the audio file/stream
+/// and live `mpv_audio_kit` decoder + hardware output pipeline.
 class AudioFileStats {
   final String title;
   final String artist;
@@ -14,6 +15,7 @@ class AudioFileStats {
   final String? filename;
   final String sourceKind;
   final String? codec;
+  final String? decoder;
   final String? container;
   final int? bitrateBps;
   final int? sampleRateHz;
@@ -22,6 +24,17 @@ class AudioFileStats {
   final Duration? duration;
   final int? fileSizeBytes;
 
+  // Live output / DAC / audio path fields (from activePlayer.state)
+  final String? outputDriver;
+  final String? outputDevice;
+  final int? outputSampleRateHz;
+  final String? outputBitDepth;
+  final String? outputChannels;
+  final bool? exclusiveMode;
+  final String? passthrough;
+  final String? dspSummary;
+  final bool isBitPerfectPath;
+
   const AudioFileStats({
     required this.title,
     required this.artist,
@@ -29,6 +42,7 @@ class AudioFileStats {
     this.filename,
     required this.sourceKind,
     this.codec,
+    this.decoder,
     this.container,
     this.bitrateBps,
     this.sampleRateHz,
@@ -36,11 +50,20 @@ class AudioFileStats {
     this.channels,
     this.duration,
     this.fileSizeBytes,
+    this.outputDriver,
+    this.outputDevice,
+    this.outputSampleRateHz,
+    this.outputBitDepth,
+    this.outputChannels,
+    this.exclusiveMode,
+    this.passthrough,
+    this.dspSummary,
+    this.isBitPerfectPath = false,
   });
 }
 
-/// Probes the active audio file/stream on demand using a muted, audio-less
-/// `media_kit` (`libmpv`) instance so only file/stream headers are inspected.
+/// Inspects the live `mpv_audio_kit` player (for source + decoder + output/DAC
+/// path) or probes an inactive file/stream with a muted `Player`.
 class AudioFileProbeService {
   static final Map<String, AudioFileStats> _cache = {};
 
@@ -50,6 +73,7 @@ class AudioFileProbeService {
     required String? localDownloadPath,
     required String? streamCachePath,
     Duration? fallbackDuration,
+    Player? activePlayer,
   }) async {
     final effectivePath = (localDownloadPath != null &&
             localDownloadPath.isNotEmpty)
@@ -62,30 +86,44 @@ class AudioFileProbeService {
             localDownloadPath.isNotEmpty)
         ? 'Downloaded File'
         : (streamCachePath != null && streamCachePath.isNotEmpty)
-            ? 'Cached File'
-            : (effectivePath != null && effectivePath.startsWith('http')
-                ? 'Network Stream'
-                : 'Local File');
+            ? 'Cached Stream'
+            : (effectivePath != null && effectivePath.startsWith('http'))
+                ? 'Remote Stream'
+                : (effectivePath != null && effectivePath.isNotEmpty)
+                    ? 'Local File'
+                    : 'Unknown';
 
-    final cacheKey = '${track.id}|${effectivePath ?? ''}';
-    final cached = _cache[cacheKey];
-    if (cached != null) return cached;
+    if (activePlayer == null && effectivePath != null) {
+      final cached = _cache[effectivePath];
+      if (cached != null) return cached;
+    }
 
-    final filename = _extractFilename(effectivePath);
     int? fileSizeBytes;
-    if (!kIsWeb && effectivePath != null && !effectivePath.startsWith('http')) {
+    if (effectivePath != null && !effectivePath.startsWith('http')) {
       try {
-        final fsPath = effectivePath.startsWith('file://')
-            ? Uri.parse(effectivePath).toFilePath()
-            : effectivePath;
-        final f = File(fsPath);
+        final f = File(effectivePath);
         if (await f.exists()) {
           fileSizeBytes = await f.length();
         }
       } catch (_) {}
     }
 
+    String? filename = _extractFilename(effectivePath);
+    if (!kIsWeb &&
+        effectivePath != null &&
+        effectivePath.startsWith('http') &&
+        filename == null) {
+      final remoteMeta = await _probeRemoteHeaders(effectivePath);
+      filename = remoteMeta.$1;
+      fileSizeBytes ??= remoteMeta.$2;
+    }
+
+    String? metaTitle;
+    String? metaArtist;
+    String? metaAlbum;
+
     String? codec;
+    String? decoder;
     String? container;
     int? bitrateBps;
     int? sampleRateHz;
@@ -93,75 +131,177 @@ class AudioFileProbeService {
     String? channels;
     Duration? duration = fallbackDuration;
 
-    if (!kIsWeb && effectivePath != null && effectivePath.isNotEmpty) {
+    String? outputDriver;
+    String? outputDevice;
+    int? outputSampleRateHz;
+    String? outputBitDepth;
+    String? outputChannels;
+    bool? exclusiveMode;
+    String? passthrough;
+    String? dspSummary;
+    bool isBitPerfectPath = false;
+
+    if (!kIsWeb && activePlayer != null) {
+      try {
+        final state = activePlayer.state;
+        final src = state.audioParams;
+        final out = state.audioOutParams;
+        final meta = state.metadata;
+
+        metaTitle = _nonEmpty(meta['title'] ?? meta['TITLE']);
+        metaArtist = _nonEmpty(
+          meta['artist'] ??
+              meta['ARTIST'] ??
+              meta['album_artist'] ??
+              meta['ALBUM_ARTIST'],
+        );
+        metaAlbum = _nonEmpty(meta['album'] ?? meta['ALBUM']);
+
+        if (state.duration > Duration.zero) {
+          duration = state.duration;
+        }
+        if (state.audioBitrate != null && state.audioBitrate! > 0) {
+          bitrateBps = state.audioBitrate!.round();
+        }
+
+        codec = _nonEmpty(src.codecName)?.toUpperCase() ??
+            _nonEmpty(src.codec)?.toUpperCase();
+        decoder = _nonEmpty(src.codec) ?? _nonEmpty(src.codecName);
+        sampleRateHz = (src.sampleRate != null && src.sampleRate! > 0)
+            ? src.sampleRate
+            : null;
+        bitDepth = _formatToBitDepth(src.format?.name);
+        channels = _nonEmpty(src.hrChannels);
+        container = _nonEmpty(state.fileFormat)?.toUpperCase();
+
+        codec ??= _nonEmpty(
+                await activePlayer.getRawProperty('audio-codec-name'))
+            ?.toUpperCase();
+        decoder ??=
+            _nonEmpty(await activePlayer.getRawProperty('audio-codec'));
+        container ??= _nonEmpty(
+                await activePlayer.getRawProperty('file-format'))
+            ?.toUpperCase();
+        if (fileSizeBytes == null) {
+          final rawSize = int.tryParse(
+              await activePlayer.getRawProperty('file-size') ?? '');
+          if (rawSize != null && rawSize > 0) fileSizeBytes = rawSize;
+        }
+
+        // Hardware output / DAC / passthrough path
+        outputDriver = _nonEmpty(
+              await activePlayer.getRawProperty('current-ao'),
+            ) ??
+            _nonEmpty(state.audioDriver);
+        final devDesc = state.audioDevice.description.trim();
+        final devName = state.audioDevice.name.trim();
+        outputDevice = devDesc.isNotEmpty
+            ? devDesc
+            : (devName.isNotEmpty ? devName : 'System Default');
+
+        outputSampleRateHz = (out.sampleRate != null && out.sampleRate! > 0)
+            ? out.sampleRate
+            : null;
+        outputBitDepth = _formatToBitDepth(out.format?.name);
+        outputChannels = _nonEmpty(out.hrChannels);
+
+        exclusiveMode = state.audioExclusive;
+        passthrough = state.audioSpdif.isNotEmpty
+            ? 'S/PDIF Bitstream (${state.audioSpdif.map((e) => e.name.toUpperCase()).join(', ')})'
+            : 'PCM (Decoded)';
+
+        final activeEffects =
+            state.audioEffects.where((e) => e.enabled).toList();
+        dspSummary = activeEffects.isEmpty
+            ? 'Bypassed (Direct)'
+            : '${activeEffects.length} filter(s) active';
+
+        isBitPerfectPath = state.audioExclusive &&
+            activeEffects.isEmpty &&
+            sampleRateHz != null &&
+            outputSampleRateHz != null &&
+            sampleRateHz == outputSampleRateHz &&
+            (bitDepth == null ||
+                outputBitDepth == null ||
+                bitDepth == outputBitDepth);
+      } catch (e) {
+        debugPrint('[AudioProbe] Live player inspection error: $e');
+      }
+    } else if (!kIsWeb && effectivePath != null && effectivePath.isNotEmpty) {
       Player? probePlayer;
       try {
         probePlayer = Player(
           configuration: const PlayerConfiguration(
-            vo: null,
-            logLevel: MPVLogLevel.error,
+            autoPlay: false,
+            logLevel: LogLevel.error,
+            resumePlayback: false,
           ),
         );
-        final platform = probePlayer.platform;
-        if (platform is NativePlayer) {
-          await platform.setProperty('ao', 'null');
-          await platform.setProperty('vid', 'no');
-          await platform.setProperty('audio-display', 'no');
+
+        await probePlayer.setAudioDriver('null');
+        await probePlayer.setAudioNullUntimed(true);
+        await probePlayer.open(Media(effectivePath), play: false);
+
+        final deadline = DateTime.now().add(const Duration(seconds: 6));
+        while (DateTime.now().isBefore(deadline)) {
+          final state = probePlayer.state;
+          if (state.duration > Duration.zero) {
+            duration = state.duration;
+          }
+          if (state.audioBitrate != null && state.audioBitrate! > 0) {
+            bitrateBps = state.audioBitrate!.round();
+          }
+          if (state.audioParams.sampleRate != null &&
+              state.audioParams.sampleRate! > 0) {
+            sampleRateHz = state.audioParams.sampleRate;
+          }
+          bitDepth ??= _formatToBitDepth(state.audioParams.format?.name);
+          channels ??= _nonEmpty(state.audioParams.hrChannels);
+          decoder ??= _nonEmpty(state.audioParams.codec);
+
+          final c =
+              _nonEmpty(await probePlayer.getRawProperty('audio-codec-name'));
+          if (c != null) codec = c.toUpperCase();
+
+          if (codec != null && sampleRateHz != null) {
+            break;
+          }
+          await Future.delayed(const Duration(milliseconds: 120));
         }
 
-        final mediaUri = effectivePath.startsWith('http') ||
-                effectivePath.startsWith('file://')
-            ? effectivePath
-            : Uri.file(effectivePath).toString();
-
-        final readyCompleter = Completer<void>();
-        final sub = probePlayer.stream.audioParams.listen((params) {
-          if (params.sampleRate != null && !readyCompleter.isCompleted) {
-            readyCompleter.complete();
-          }
-        });
-
-        await probePlayer.open(Media(mediaUri), play: false);
-        await readyCompleter.future.timeout(
-          const Duration(seconds: 4),
-          onTimeout: () {},
+        codec ??= _nonEmpty(
+                await probePlayer.getRawProperty('audio-codec-name'))
+            ?.toUpperCase();
+        decoder ??=
+            _nonEmpty(await probePlayer.getRawProperty('audio-codec'));
+        container ??= _nonEmpty(
+                await probePlayer.getRawProperty('file-format'))
+            ?.toUpperCase();
+        if (bitrateBps == null) {
+          final rawBr = double.tryParse(
+              await probePlayer.getRawProperty('audio-bitrate') ?? '');
+          if (rawBr != null && rawBr > 0) bitrateBps = rawBr.round();
+        }
+        if (fileSizeBytes == null) {
+          final rawSize = int.tryParse(
+              await probePlayer.getRawProperty('file-size') ?? '');
+          if (rawSize != null && rawSize > 0) fileSizeBytes = rawSize;
+        }
+        sampleRateHz ??= int.tryParse(
+            await probePlayer.getRawProperty('audio-params/samplerate') ?? '');
+        bitDepth ??= _formatToBitDepth(
+            _nonEmpty(await probePlayer.getRawProperty('audio-params/format')));
+        channels ??= _nonEmpty(
+            await probePlayer.getRawProperty('audio-params/hr-channels'));
+        final finalMeta = probePlayer.state.metadata;
+        metaTitle ??= _nonEmpty(finalMeta['title'] ?? finalMeta['TITLE']);
+        metaArtist ??= _nonEmpty(
+          finalMeta['artist'] ??
+              finalMeta['ARTIST'] ??
+              finalMeta['album_artist'] ??
+              finalMeta['ALBUM_ARTIST'],
         );
-        await sub.cancel();
-
-        final state = probePlayer.state;
-        sampleRateHz = state.audioParams.sampleRate;
-        channels = state.audioParams.hrChannels ??
-            (state.audioParams.channelCount != null
-                ? '${state.audioParams.channelCount} ch'
-                : null);
-        bitDepth = _formatToBitDepth(state.audioParams.format);
-        if (state.audioBitrate != null && state.audioBitrate! > 0) {
-          bitrateBps = state.audioBitrate!.round();
-        }
-        if (state.duration > Duration.zero) {
-          duration = state.duration;
-        }
-
-        if (platform is NativePlayer) {
-          codec = _nonEmpty(await platform.getProperty('audio-codec-name'));
-          container = _nonEmpty(await platform.getProperty('file-format'));
-          if (bitrateBps == null) {
-            final rawBr =
-                double.tryParse(await platform.getProperty('audio-bitrate'));
-            if (rawBr != null && rawBr > 0) bitrateBps = rawBr.round();
-          }
-          if (fileSizeBytes == null) {
-            final rawSize =
-                int.tryParse(await platform.getProperty('file-size'));
-            if (rawSize != null && rawSize > 0) fileSizeBytes = rawSize;
-          }
-          sampleRateHz ??= int.tryParse(
-              await platform.getProperty('audio-params/samplerate'));
-          bitDepth ??= _formatToBitDepth(
-              _nonEmpty(await platform.getProperty('audio-params/format')));
-          channels ??= _nonEmpty(
-              await platform.getProperty('audio-params/hr-channels'));
-        }
+        metaAlbum ??= _nonEmpty(finalMeta['album'] ?? finalMeta['ALBUM']);
       } catch (e) {
         debugPrint('[AudioProbe] Failed to probe $effectivePath: $e');
       } finally {
@@ -169,13 +309,31 @@ class AudioFileProbeService {
       }
     }
 
+    container ??= _inferContainerFromFilename(filename);
+
+    if (fileSizeBytes != null &&
+        fileSizeBytes > 0 &&
+        duration != null &&
+        duration.inMilliseconds > 0) {
+      bitrateBps =
+          ((fileSizeBytes * 8 * 1000) / duration.inMilliseconds).round();
+    }
+
+    final resolvedTitle = metaTitle ?? track.title;
+    final resolvedArtist = metaArtist ?? track.artist;
+    final resolvedAlbum = metaAlbum ??
+        ((track.albumTitle != null && track.albumTitle!.isNotEmpty)
+            ? track.albumTitle
+            : null);
+
     final stats = AudioFileStats(
-      title: track.title,
-      artist: track.artist,
-      album: track.albumTitle,
+      title: resolvedTitle,
+      artist: resolvedArtist,
+      album: resolvedAlbum,
       filename: filename,
       sourceKind: sourceKind,
-      codec: codec?.toUpperCase(),
+      codec: codec,
+      decoder: decoder,
       container: container,
       bitrateBps: bitrateBps,
       sampleRateHz: sampleRateHz,
@@ -183,22 +341,129 @@ class AudioFileProbeService {
       channels: channels,
       duration: duration,
       fileSizeBytes: fileSizeBytes,
+      outputDriver: outputDriver,
+      outputDevice: outputDevice,
+      outputSampleRateHz: outputSampleRateHz,
+      outputBitDepth: outputBitDepth,
+      outputChannels: outputChannels,
+      exclusiveMode: exclusiveMode,
+      passthrough: passthrough,
+      dspSummary: dspSummary,
+      isBitPerfectPath: isBitPerfectPath,
     );
 
-    if (_cache.length >= 30) {
-      _cache.remove(_cache.keys.first);
+    if (activePlayer == null &&
+        effectivePath != null &&
+        (codec != null || sampleRateHz != null)) {
+      if (_cache.length >= 30) {
+        _cache.remove(_cache.keys.first);
+      }
+      _cache[effectivePath] = stats;
     }
-    _cache[cacheKey] = stats;
+
     return stats;
   }
 
-  static String? _nonEmpty(String value) {
-    final trimmed = value.trim();
+  static String? _nonEmpty(String? v) {
+    if (v == null) return null;
+    final trimmed = v.trim();
     return trimmed.isEmpty ? null : trimmed;
   }
 
+  static const _audioExtensions = {
+    'flac', 'mp3', 'm4a', 'aac', 'opus', 'ogg', 'wav',
+    'alac', 'aiff', 'aif', 'wv', 'dsf', 'dff', 'mp4', 'webm',
+  };
+
+  static bool _hasAudioExtension(String name) {
+    final dot = name.lastIndexOf('.');
+    if (dot < 0 || dot == name.length - 1) return false;
+    return _audioExtensions.contains(name.substring(dot + 1).toLowerCase());
+  }
+
+  static Future<(String?, int?)> _probeRemoteHeaders(String url) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent', 'BeatBoss/1.0 (Flutter)');
+      req.headers.set('Range', 'bytes=0-0');
+      final resp = await req.close().timeout(const Duration(seconds: 4));
+
+      String? name;
+      final cd = resp.headers.value('content-disposition');
+      if (cd != null) {
+        final starMatch = RegExp(
+          r"filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;\r\n]+)",
+        ).firstMatch(cd);
+        if (starMatch != null) {
+          name = Uri.decodeComponent(starMatch.group(1)!.trim().replaceAll('"', ''));
+        } else {
+          final plainMatch = RegExp(
+            r'filename\s*=\s*"?([^";\r\n]+)"?',
+            caseSensitive: false,
+          ).firstMatch(cd);
+          if (plainMatch != null) {
+            name = Uri.decodeComponent(plainMatch.group(1)!.trim());
+          }
+        }
+      }
+
+      if ((name == null || name.isEmpty) && resp.redirects.isNotEmpty) {
+        final finalUri = resp.redirects.last.location;
+        name = _extractFilename(finalUri.toString());
+      }
+
+      int? size;
+      final cr = resp.headers.value('content-range');
+      if (cr != null) {
+        final slash = cr.lastIndexOf('/');
+        if (slash >= 0) {
+          size = int.tryParse(cr.substring(slash + 1).trim());
+        }
+      }
+      if (size == null && resp.contentLength > 1) {
+        size = resp.contentLength;
+      }
+
+      await resp.drain<void>();
+      return (name != null && name.isNotEmpty ? name : null, size);
+    } catch (_) {
+      return (null, null);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static String? _extractFilename(String? path) {
+    if (path == null || path.isEmpty) return null;
+    if (path.startsWith('http')) {
+      final uri = Uri.tryParse(path);
+      if (uri != null) {
+        final qName = uri.queryParameters['filename'];
+        if (qName != null && qName.trim().isNotEmpty) {
+          return Uri.decodeComponent(qName.trim());
+        }
+        if (uri.pathSegments.isNotEmpty) {
+          final last = Uri.decodeComponent(uri.pathSegments.last.trim());
+          if (last.isNotEmpty && _hasAudioExtension(last)) return last;
+        }
+      }
+      return null;
+    }
+    final normalized = path.replaceAll('\\', '/');
+    final idx = normalized.lastIndexOf('/');
+    return idx >= 0 ? normalized.substring(idx + 1) : normalized;
+  }
+
+  static String? _inferContainerFromFilename(String? filename) {
+    if (filename == null) return null;
+    final dot = filename.lastIndexOf('.');
+    if (dot < 0 || dot == filename.length - 1) return null;
+    return filename.substring(dot + 1).toUpperCase();
+  }
+
   static String? _formatToBitDepth(String? fmt) {
-    if (fmt == null || fmt.isEmpty) return null;
+    if (fmt == null) return null;
     switch (fmt.toLowerCase()) {
       case 'u8':
       case 'u8p':
@@ -212,9 +477,13 @@ class AudioFileProbeService {
       case 's32':
       case 's32p':
         return '32-bit';
+      case 'float':
+      case 'floatp':
       case 'flt':
       case 'fltp':
         return '32-bit float';
+      case 'double':
+      case 'doublep':
       case 'dbl':
       case 'dblp':
         return '64-bit float';
@@ -222,21 +491,4 @@ class AudioFileProbeService {
         return fmt;
     }
   }
-
-  static String? _extractFilename(String? pathOrUrl) {
-    if (pathOrUrl == null || pathOrUrl.isEmpty) return null;
-    if (pathOrUrl.startsWith('http')) {
-      final uri = Uri.tryParse(pathOrUrl);
-      final qName = uri?.queryParameters['filename'];
-      if (qName != null && qName.trim().isNotEmpty) return qName.trim();
-      final seg = uri?.pathSegments.where((s) => s.isNotEmpty).lastOrNull;
-      return seg != null ? Uri.decodeComponent(seg) : null;
-    }
-    final normalized = pathOrUrl.startsWith('file://')
-        ? Uri.parse(pathOrUrl).toFilePath()
-        : pathOrUrl;
-    final parts = normalized.split(RegExp(r'[/\\]'));
-    return parts.isNotEmpty ? parts.last : normalized;
-  }
 }
-

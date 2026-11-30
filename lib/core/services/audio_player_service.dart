@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:audio_service/audio_service.dart';
+import 'package:mpv_audio_kit/mpv_audio_kit.dart' show Player;
 import 'dart:async';
 
 import '../models/models.dart';
@@ -11,6 +11,8 @@ import 'last_fm_service.dart';
 import 'listenbrainz_service.dart';
 
 import 'discord_rpc_service.dart';
+
+export 'audio_handler.dart' show LoopMode;
 
 class AudioPlayerService with ChangeNotifier {
   final AppAudioHandler _handler;
@@ -111,6 +113,7 @@ class AudioPlayerService with ChangeNotifier {
   Track? get radioSeed => _handler.isRadioActive ? _radioSeed : null;
   Track? get currentTrack => _currentTrack;
   String? get currentSourcePath => _handler.currentSourcePath;
+  Player? get activePlayer => _handler.activePlayer;
   bool get isPlaying => _isPlaying;
   Duration get duration => _duration;
   Duration get position => _position;
@@ -186,33 +189,21 @@ class AudioPlayerService with ChangeNotifier {
     // Initialize Discord RPC if enabled
 
     // Listen to Playback State
-    _handler.playbackState.listen((state) {
-      if (state.processingState == AudioProcessingState.ready ||
-          state.processingState == AudioProcessingState.idle) {
-        _loadingNewTrack = false; // the new track is up (or nothing is loading)
+    _handler.playbackStream.listen((state) {
+      if (!state.loading) {
+        _loadingNewTrack = false;
       }
       _position = _loadingNewTrack ? Duration.zero : state.position;
+      if (state.duration > Duration.zero) {
+        _duration = state.duration;
+      }
       _bufferedPosition =
           _loadingNewTrack ? Duration.zero : state.bufferedPosition;
-      _isBuffering = state.processingState == AudioProcessingState.buffering || 
-                     state.processingState == AudioProcessingState.loading;
-      _updateCurrentLyric(); // Keep lyrics in sync with position
+      _isBuffering = state.buffering || state.loading;
+      _updateCurrentLyric();
 
-      switch (state.repeatMode) {
-        case AudioServiceRepeatMode.none:
-          _loopMode = LoopMode.off;
-          break;
-        case AudioServiceRepeatMode.one:
-          _loopMode = LoopMode.one;
-          break;
-        case AudioServiceRepeatMode.all:
-          _loopMode = LoopMode.all;
-          break;
-        default:
-          _loopMode = LoopMode.off;
-      }
-
-      _shuffleEnabled = (state.shuffleMode == AudioServiceShuffleMode.all);
+      _loopMode = state.loopMode;
+      _shuffleEnabled = state.shuffleEnabled;
 
       if (state.queueIndex != null) {
         _currentIndex = state.queueIndex!;
@@ -226,47 +217,32 @@ class AudioPlayerService with ChangeNotifier {
 
       if (_isPlaying != state.playing) {
         _isPlaying = state.playing;
-        _updateDiscordPresence(debounced: true); // Update Discord on Play/Pause
+        _updateDiscordPresence(debounced: true);
       }
 
       notifyListeners();
     });
 
-    // Listen to MediaItem (Current Track)
-    _handler.mediaItem.listen((item) {
-      if (item != null) {
+    // Listen to Current Track
+    _handler.currentTrackStream.listen((event) {
+      final track = event.track;
+      if (track != null) {
         final previousId = _currentTrack?.id;
-        if (item.extras != null && item.extras!.containsKey('track')) {
-          _currentTrack =
-              Track.fromJson(Map<String, dynamic>.from(item.extras!['track']));
-        } else {
-          _currentTrack = Track(
-              id: item.id,
-              title: item.title,
-              artist: item.artist ?? 'Unknown',
-              albumCover: item.artUri?.toString(),
-              duration: item.duration?.inSeconds);
-        }
-        _duration = item.duration ?? Duration.zero;
-        // A different track starts from the beginning: drop the old track's
-        // position so the progress bar doesn't jump while the new one loads.
+        _currentTrack = track;
+        _duration = event.duration;
         if (_currentTrack?.id != previousId) {
           _loadingNewTrack = true;
           _position = Duration.zero;
           _bufferedPosition = Duration.zero;
           _providerAddonId = null;
 
-          // New Track Logic
-          if (_currentTrack != null) {
-            _fetchLyrics(_currentTrack!);
-            _historyService.addPlayed(_currentTrack!);
+          _fetchLyrics(track);
+          _historyService.addPlayed(track);
 
-            // Last.fm & ListenBrainz: Update Now Playing & Reset Scrobble
-            _hasScrobbled = false;
-            _lastFmService.updateNowPlaying(_currentTrack!);
-            _listenBrainzService?.updateNowPlaying(_currentTrack!);
-            _updateDiscordPresence(debounced: true);
-          }
+          _hasScrobbled = false;
+          _lastFmService.updateNowPlaying(track);
+          _listenBrainzService?.updateNowPlaying(track);
+          _updateDiscordPresence(debounced: true);
         }
       } else {
         _currentTrack = null;
@@ -279,41 +255,19 @@ class AudioPlayerService with ChangeNotifier {
     });
 
     // Listen to Queue
-    _handler.queue.listen((items) {
-      _autoplayStartIndex = null;
-      _queueIds = [
-        for (var i = 0; i < items.length; i++)
-          (items[i].extras?['queueEntryId'] as int?) ?? i,
-      ];
-      _queue = [
-        for (var i = 0; i < items.length; i++)
-          () {
-            final item = items[i];
-            // The handler flags tracks that autoplay added.
-            if (_autoplayStartIndex == null &&
-                item.extras?['autoplay'] == true) {
-              _autoplayStartIndex = i;
-            }
-            if (item.extras != null && item.extras!.containsKey('track')) {
-              return Track.fromJson(
-                  Map<String, dynamic>.from(item.extras!['track']));
-            }
-            return Track(
-                id: item.id,
-                title: item.title,
-                artist: item.artist ?? 'Unknown');
-          }(),
-      ];
+    _handler.queueStream.listen((snapshot) {
+      _autoplayStartIndex = snapshot.autoplayStart;
+      _queueIds = List<int>.from(snapshot.ids);
+      _queue = List<Track>.from(snapshot.tracks);
       notifyListeners();
     });
 
-    // Throttle position updates to 200ms to reduce bridge pressure on Windows
-    DateTime _lastNotify = DateTime.now();
-    AudioService.position.listen((pos) {
+    // Throttle position updates to 200ms (or 65ms for word-synced lyrics)
+    var lastNotify = DateTime.now();
+    _handler.positionStream.listen((pos) {
       _position = _loadingNewTrack ? Duration.zero : pos;
       _updateCurrentLyric();
 
-      // Last.fm & ListenBrainz Scrobble Logic
       if (!_hasScrobbled && _currentTrack != null && _duration.inSeconds > 30) {
         final thresholdSeconds = (_duration.inSeconds / 2).clamp(0, 240).toDouble();
         if (pos.inSeconds >= thresholdSeconds) {
@@ -325,9 +279,9 @@ class AudioPlayerService with ChangeNotifier {
       }
 
       final notifyIntervalMs = hasWordSyncLyrics ? 65 : 200;
-      if (DateTime.now().difference(_lastNotify).inMilliseconds >
+      if (DateTime.now().difference(lastNotify).inMilliseconds >
           notifyIntervalMs) {
-        _lastNotify = DateTime.now();
+        lastNotify = DateTime.now();
         notifyListeners();
       }
     });
@@ -453,10 +407,7 @@ class AudioPlayerService with ChangeNotifier {
   Future<void> previousTrack() => _handler.skipToPrevious();
 
   Future<void> toggleShuffle() async {
-    final newMode = _shuffleEnabled
-        ? AudioServiceShuffleMode.none
-        : AudioServiceShuffleMode.all;
-    await _handler.setShuffleMode(newMode);
+    await _handler.setShuffleEnabled(!_shuffleEnabled);
   }
 
   Future<void> setVolume(double volume) async {
@@ -488,16 +439,16 @@ class AudioPlayerService with ChangeNotifier {
 
   // Previous methods...
   Future<void> toggleLoop() async {
-    var newMode = AudioServiceRepeatMode.none;
+    var newMode = LoopMode.off;
     switch (_loopMode) {
       case LoopMode.off:
-        newMode = AudioServiceRepeatMode.all;
+        newMode = LoopMode.all;
         break; // Toggle sequence: Off -> All -> One
       case LoopMode.all:
-        newMode = AudioServiceRepeatMode.one;
+        newMode = LoopMode.one;
         break;
       case LoopMode.one:
-        newMode = AudioServiceRepeatMode.none;
+        newMode = LoopMode.off;
         break;
     }
     await _handler.setRepeatMode(newMode);
@@ -707,8 +658,6 @@ class AudioPlayerService with ChangeNotifier {
     super.dispose();
   }
 }
-
-enum LoopMode { off, all, one }
 
 class _ParsedWord {
   final Duration start;

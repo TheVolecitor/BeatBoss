@@ -10,6 +10,18 @@ class AndroidHomeWidgetService {
   static const MethodChannel _channel =
       MethodChannel('com.beatboss.app/home_widget');
 
+  void setCommandHandler(void Function(String command) handler) {
+    if (kIsWeb || !PlatformHelper.isAndroid) return;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onWidgetCommand') {
+        final cmd = call.arguments as String?;
+        if (cmd != null && cmd.isNotEmpty) {
+          handler(cmd);
+        }
+      }
+    });
+  }
+
   String? _lastSignature;
   int _lastProgress = -1;
   DateTime? _lastProgressAt;

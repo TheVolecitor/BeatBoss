@@ -247,3 +247,12 @@ Future<void> requestNativePermissions(
     {required bool isAndroid, required bool isIOS}) async {}
 Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {}
 Future<void> renameFile(String from, String to) async {}
+Future<String?> downloadNativeFileWithResume({
+  required Dio dio,
+  required String url,
+  required String tempPath,
+  required CancelToken cancelToken,
+  required void Function(int received, int total) onProgress,
+}) {
+  throw UnsupportedError('Web does not use native file download');
+}

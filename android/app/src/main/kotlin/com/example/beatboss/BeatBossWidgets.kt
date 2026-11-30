@@ -210,12 +210,14 @@ object BeatBossWidgetManager {
         keyCode: Int,
         requestCode: Int,
     ): PendingIntent {
-        val intent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
-            component = ComponentName(
-                context.packageName,
-                "com.ryanheise.audioservice.MediaButtonReceiver",
-            )
-            putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        val command = when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "previous"
+            KeyEvent.KEYCODE_MEDIA_NEXT -> "next"
+            else -> "play_pause"
+        }
+        val intent = Intent("com.beatboss.app.WIDGET_ACTION").apply {
+            setPackage(context.packageName)
+            putExtra("command", command)
         }
         return PendingIntent.getBroadcast(
             context,

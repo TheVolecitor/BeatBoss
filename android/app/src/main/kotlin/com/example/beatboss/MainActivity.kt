@@ -1,7 +1,9 @@
 package com.example.beatboss
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.MediaRouter2
 import android.net.ConnectivityManager
 import android.net.Network
@@ -10,16 +12,18 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : AudioServiceActivity() {
+class MainActivity : FlutterActivity() {
     private val networkChannelName = "com.beatboss.app/network"
     private val widgetChannelName = "com.beatboss.app/home_widget"
     private val castChannelName = "com.beatboss.app/cast"
     private var networkChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var widgetActionReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -37,6 +41,7 @@ class MainActivity : AudioServiceActivity() {
         registerNetworkCallback()
 
         val widgetChan = MethodChannel(messenger, widgetChannelName)
+        widgetChannel = widgetChan
         widgetChan.setMethodCallHandler { call, result ->
             when (call.method) {
                 "updateWidget" -> {
@@ -80,6 +85,7 @@ class MainActivity : AudioServiceActivity() {
                 result.notImplemented()
             }
         }
+        registerWidgetActionReceiver()
     }
 
     private fun openMediaOutputSwitcher(): Boolean {
@@ -110,7 +116,36 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         unregisterNetworkCallback()
+        unregisterWidgetActionReceiver()
         super.onDestroy()
+    }
+
+    private fun registerWidgetActionReceiver() {
+        if (widgetActionReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val cmd = intent?.getStringExtra("command") ?: return
+                Handler(Looper.getMainLooper()).post {
+                    widgetChannel?.invokeMethod("onWidgetCommand", cmd)
+                }
+            }
+        }
+        val filter = IntentFilter("com.beatboss.app.WIDGET_ACTION")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        widgetActionReceiver = receiver
+    }
+
+    private fun unregisterWidgetActionReceiver() {
+        val r = widgetActionReceiver ?: return
+        widgetActionReceiver = null
+        try {
+            unregisterReceiver(r)
+        } catch (_: Exception) {
+        }
     }
 
     private fun isOnCellular(): Boolean {

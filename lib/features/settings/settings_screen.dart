@@ -43,9 +43,10 @@ class SettingsScreen extends StatelessWidget {
         : 'Connected: ${connectedIntegrations.join(', ')}';
 
     final seekLabel = PlayerSeekBar.styles
-        .where((s) => s.id == settings.seekbarStyle)
-        .map((s) => s.label)
-        .firstOrNull ?? 'Normal';
+            .where((s) => s.id == settings.seekbarStyle)
+            .map((s) => s.label)
+            .firstOrNull ??
+        'Normal';
 
     return Center(
       child: ConstrainedBox(
@@ -459,7 +460,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: AppTheme.primaryGreen.withValues(alpha: 0.15),
+                            color:
+                                AppTheme.primaryGreen.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
@@ -593,7 +595,9 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                               )
                             : const Icon(Icons.add_rounded, size: 17),
                         label: Text(
-                          _importingFont ? 'Importing...' : 'Import .ttf / .otf',
+                          _importingFont
+                              ? 'Importing...'
+                              : 'Import .ttf / .otf',
                         ),
                       ),
                     ],
@@ -697,8 +701,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ListTile(
               leading: const Icon(Icons.line_weight_rounded),
               title: const Text('Seekbar Thickness'),
-              subtitle:
-                  Text('${settings.seekbarHeight.toStringAsFixed(1)} px'),
+              subtitle: Text('${settings.seekbarHeight.toStringAsFixed(1)} px'),
               trailing: SizedBox(
                 width: 150,
                 child: Slider(
@@ -734,10 +737,10 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               title: const Text('Cover Art Corners'),
               subtitle: const Text('Roundness of fullscreen album art'),
               trailing: DropdownButton<double>(
-                value: const [6.0, 16.0, 26.0]
-                        .contains(settings.playerArtRadius)
-                    ? settings.playerArtRadius
-                    : 16.0,
+                value:
+                    const [6.0, 16.0, 26.0].contains(settings.playerArtRadius)
+                        ? settings.playerArtRadius
+                        : 16.0,
                 underline: const SizedBox.shrink(),
                 items: const [
                   DropdownMenuItem(value: 6.0, child: Text('Sharp')),
@@ -762,8 +765,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ListTile(
               leading: const Icon(Icons.wallpaper_outlined),
               title: const Text('Blurred Artwork Backdrop'),
-              subtitle: const Text(
-                  'Show blurred cover behind fullscreen gradient'),
+              subtitle:
+                  const Text('Show blurred cover behind fullscreen gradient'),
               trailing: Switch(
                 value: settings.playerShowBgArt,
                 onChanged: (v) => settings.setPlayerShowBgArt(v),
@@ -825,8 +828,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ListTile(
               leading: const Icon(Icons.text_rotation_none_rounded),
               title: const Text('Marquee Long Titles & Artists'),
-              subtitle: const Text(
-                  'Scroll overflowing names after a 3s pause'),
+              subtitle: const Text('Scroll overflowing names after a 3s pause'),
               trailing: Switch(
                 value: settings.enableMarquee,
                 onChanged: (v) => settings.setEnableMarquee(v),
@@ -857,8 +859,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ListTile(
               leading: const Icon(Icons.high_quality_outlined),
               title: const Text('Show Quality & Source Badges'),
-              subtitle:
-                  const Text('Display Hi-Res, bitrate and addon tags'),
+              subtitle: const Text('Display Hi-Res, bitrate and addon tags'),
               trailing: Switch(
                 value: settings.showQualityBadges,
                 onChanged: (v) => settings.setShowQualityBadges(v),
@@ -991,9 +992,13 @@ class _GeneralSettingsPage extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.swap_horiz),
               title: const Text('Crossfade Duration'),
-              subtitle: Text(settings.crossfadeDuration > 0
-                  ? '${settings.crossfadeDuration} seconds'
-                  : 'Off'),
+              subtitle: Text(
+                settings.bitPerfectMode
+                    ? 'Disabled while Bit-Perfect Mode is active'
+                    : (settings.crossfadeDuration > 0
+                        ? '${settings.crossfadeDuration} seconds'
+                        : 'Off'),
+              ),
               trailing: _buildStepper(
                 currentValue: settings.crossfadeDuration,
                 step: 1,
@@ -1004,6 +1009,76 @@ class _GeneralSettingsPage extends StatelessWidget {
             ),
           ],
         ),
+        if (!kIsWeb) ...[
+          const SizedBox(height: 20),
+          _SettingsSection(
+            title: 'Audio Output & Equalizer',
+            isDark: isDark,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.high_quality_outlined),
+                title: const Text('Bit-Perfect / Exclusive Mode'),
+                subtitle: const Text(
+                  'Exclusive hardware access; bypasses mixer, crossfade & EQ',
+                ),
+                trailing: Switch(
+                  value: settings.bitPerfectMode,
+                  onChanged: (val) => settings.setBitPerfectMode(val),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.speaker_outlined),
+                title: const Text('Audio Output Driver'),
+                subtitle: Text(
+                  settings.audioDriver == 'auto'
+                      ? 'Auto (recommended)'
+                      : settings.audioDriver,
+                ),
+                trailing: DropdownButton<String>(
+                  value: settings.audioDriver,
+                  underline: const SizedBox.shrink(),
+                  dropdownColor:
+                      isDark ? const Color(0xFF282828) : Colors.white,
+                  items: const [
+                    DropdownMenuItem(value: 'auto', child: Text('Auto')),
+                    DropdownMenuItem(
+                        value: 'wasapi', child: Text('WASAPI (Windows)')),
+                    DropdownMenuItem(
+                        value: 'coreaudio',
+                        child: Text('CoreAudio (macOS/iOS)')),
+                    DropdownMenuItem(
+                        value: 'pipewire', child: Text('PipeWire (Linux)')),
+                    DropdownMenuItem(
+                        value: 'pulse', child: Text('PulseAudio (Linux)')),
+                    DropdownMenuItem(
+                        value: 'alsa', child: Text('ALSA (Linux)')),
+                    DropdownMenuItem(
+                        value: 'aaudio', child: Text('AAudio (Android)')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) settings.setAudioDriver(val);
+                  },
+                ),
+              ),
+              _SettingsNavRow(
+                icon: Icons.equalizer_outlined,
+                title: 'Equalizer',
+                subtitle: settings.bitPerfectMode
+                    ? 'Bypassed while Bit-Perfect Mode is active'
+                    : (settings.equalizerEnabled
+                        ? 'On · ${settings.equalizerPreset}'
+                        : 'Off'),
+                isDark: isDark,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const _EqualizerSettingsPage()),
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 20),
         _SettingsSection(
           title: 'About',
@@ -1094,7 +1169,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
           children: [
             ListTile(
               leading: const Icon(Icons.hub_outlined),
-              title: const Text('Recommendation source'),
+              title: const Text('Homescreen Recommendation source'),
               subtitle: const Text(
                   'Where home shelves, autoplay and radio come from. Off turns them all off.'),
               trailing: DropdownButton<String>(
@@ -1174,14 +1249,13 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                         child: Text(p.displayName),
                       ),
                 ],
-                onChanged:
-                    settings.recSourceEnabled && settings.autoplaySimilar
-                        ? (id) {
-                            if (id != null) {
-                              settings.setAutoplayProviderId(id);
-                            }
-                          }
-                        : null,
+                onChanged: settings.recSourceEnabled && settings.autoplaySimilar
+                    ? (id) {
+                        if (id != null) {
+                          settings.setAutoplayProviderId(id);
+                        }
+                      }
+                    : null,
               ),
             ),
             ListTile(
@@ -1319,8 +1393,8 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                         if (settings.hasCustomDownloadLocation)
                           IconButton(
                             tooltip: 'Reset to default',
-                            icon: const Icon(Icons.restart_alt_rounded,
-                                size: 20),
+                            icon:
+                                const Icon(Icons.restart_alt_rounded, size: 20),
                             onPressed: () async {
                               await settings.resetDownloadLocation();
                               if (!context.mounted) return;
@@ -1404,9 +1478,10 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                   subtitle: const Text(
                       'When full, the least recently played tracks are removed'),
                   trailing: DropdownButton<int>(
-                    value: kCacheSizeOptionsMb.contains(settings.localCacheMaxMb)
-                        ? settings.localCacheMaxMb
-                        : null,
+                    value:
+                        kCacheSizeOptionsMb.contains(settings.localCacheMaxMb)
+                            ? settings.localCacheMaxMb
+                            : null,
                     hint: Text(_formatMb(settings.localCacheMaxMb)),
                     items: [
                       for (final mb in kCacheSizeOptionsMb)
@@ -1426,8 +1501,8 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                 ),
               if (streamCache.entryCount > 0)
                 ListTile(
-                  leading:
-                      const Icon(Icons.delete_sweep_outlined, color: Colors.red),
+                  leading: const Icon(Icons.delete_sweep_outlined,
+                      color: Colors.red),
                   title: const Text('Clear Cache',
                       style: TextStyle(
                           color: Colors.red, fontWeight: FontWeight.w600)),
@@ -1587,9 +1662,8 @@ class _LastFmTileState extends State<_LastFmTile> {
           child: ElevatedButton(
             onPressed: _isLoading
                 ? null
-                : () => _pendingToken == null
-                    ? _start(lastFm)
-                    : _finish(lastFm),
+                : () =>
+                    _pendingToken == null ? _start(lastFm) : _finish(lastFm),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.primaryGreen,
               foregroundColor: Colors.black,
@@ -1608,9 +1682,8 @@ class _LastFmTileState extends State<_LastFmTile> {
         ),
         if (_pendingToken != null)
           TextButton(
-            onPressed: _isLoading
-                ? null
-                : () => setState(() => _pendingToken = null),
+            onPressed:
+                _isLoading ? null : () => setState(() => _pendingToken = null),
             child: const Text('Cancel'),
           ),
       ],
@@ -1815,6 +1888,236 @@ class _FontOptionCard extends StatelessWidget {
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EqualizerSettingsPage extends StatelessWidget {
+  const _EqualizerSettingsPage();
+
+  static String _formatFreq(double hz) {
+    if (hz >= 1000) {
+      final k = hz / 1000;
+      return '${k == k.roundToDouble() ? k.toInt() : k}k';
+    }
+    return '${hz.toInt()}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    final isDark = settings.isDarkMode;
+    final bands = settings.equalizerBands;
+    const freqs = SettingsService.equalizerFrequencies;
+    final active = settings.equalizerEnabled && !settings.bitPerfectMode;
+
+    return _SettingsPageScaffold(
+      title: 'Equalizer',
+      children: [
+        if (settings.bitPerfectMode)
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline, color: Colors.amber, size: 20),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Bit-Perfect Mode is active, so Equalizer DSP is bypassed until Bit-Perfect Mode is turned off.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        _SettingsSection(
+          title: 'Equalizer',
+          isDark: isDark,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.equalizer),
+              title: const Text('Enable Equalizer'),
+              subtitle: Text(
+                active
+                    ? 'Preset: ${settings.equalizerPreset}'
+                    : 'Flat / Bypassed',
+              ),
+              trailing: Switch(
+                value: settings.equalizerEnabled,
+                onChanged: settings.bitPerfectMode
+                    ? null
+                    : (val) => settings.setEqualizerEnabled(val),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final preset in SettingsService.equalizerPresets.keys)
+              ChoiceChip(
+                label: Text(preset),
+                selected: settings.equalizerPreset == preset,
+                selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.25),
+                onSelected: settings.bitPerfectMode
+                    ? null
+                    : (_) {
+                        if (!settings.equalizerEnabled) {
+                          settings.setEqualizerEnabled(true);
+                        }
+                        settings.applyEqualizerPreset(preset);
+                      },
+              ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+          decoration: BoxDecoration(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.04)
+                : Colors.black.withValues(alpha: 0.03),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 220,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (int i = 0; i < freqs.length; i++)
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Text(
+                              '${bands[i] >= 0 ? '+' : ''}${bands[i].toStringAsFixed(1)}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: isDark ? Colors.white70 : Colors.black54,
+                              ),
+                            ),
+                            Expanded(
+                              child: RotatedBox(
+                                quarterTurns: 3,
+                                child: Slider(
+                                  value: bands[i],
+                                  min: -12.0,
+                                  max: 12.0,
+                                  divisions: 48,
+                                  activeColor: active
+                                      ? AppTheme.primaryGreen
+                                      : Colors.grey,
+                                  onChanged: settings.bitPerfectMode
+                                      ? null
+                                      : (val) {
+                                          if (!settings.equalizerEnabled) {
+                                            settings.setEqualizerEnabled(true);
+                                          }
+                                          final updated =
+                                              List<double>.from(bands);
+                                          updated[i] = val;
+                                          settings.setEqualizerBands(updated);
+                                        },
+                                ),
+                              ),
+                            ),
+                            Text(
+                              _formatFreq(freqs[i]),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? Colors.white70 : Colors.black87,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: settings.bitPerfectMode
+                      ? null
+                      : () => settings.applyEqualizerPreset('Flat'),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Reset to Flat'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showPresetPicker(
+    BuildContext context,
+    SettingsService settings,
+    bool isDark,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Equalizer Presets',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final preset in SettingsService.equalizerPresets.keys)
+                      ListTile(
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 4),
+                        title: Text(preset),
+                        trailing: settings.equalizerPreset == preset
+                            ? Icon(Icons.check_rounded,
+                                color: AppTheme.primaryGreen)
+                            : null,
+                        onTap: () {
+                          if (!settings.equalizerEnabled) {
+                            settings.setEqualizerEnabled(true);
+                          }
+                          settings.applyEqualizerPreset(preset);
+                          Navigator.pop(ctx);
+                        },
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

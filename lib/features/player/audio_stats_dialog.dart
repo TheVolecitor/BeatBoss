@@ -31,6 +31,7 @@ void showAudioStatsDialog(BuildContext context) {
     localDownloadPath: localDownloadPath,
     streamCachePath: streamCachePath,
     fallbackDuration: fallbackDuration,
+    activePlayer: player.activePlayer,
   );
 
   showDialog<void>(
@@ -117,6 +118,8 @@ class _AudioStatsDialog extends StatelessWidget {
               ('Source', stats.sourceKind),
               ('Duration', _formatDuration(stats.duration)),
               ('Codec', stats.codec ?? '—'),
+              if (stats.decoder != null && stats.decoder!.isNotEmpty)
+                ('Decoder', stats.decoder!),
               if (stats.container != null && stats.container!.isNotEmpty)
                 ('Container', stats.container!),
               ('Bitrate', _formatBitrate(stats.bitrateBps)),
@@ -128,10 +131,122 @@ class _AudioStatsDialog extends StatelessWidget {
                 ('File Size', _formatSize(stats.fileSizeBytes)),
             ];
 
+            final hasOutputPath = stats.outputDriver != null ||
+                stats.outputDevice != null ||
+                stats.outputSampleRateHz != null;
+
+            final outputFormatParts = <String>[
+              if (stats.outputBitDepth != null) stats.outputBitDepth!,
+              if (stats.outputSampleRateHz != null)
+                _formatSampleRate(stats.outputSampleRateHz),
+              if (stats.outputChannels != null &&
+                  stats.outputChannels!.isNotEmpty)
+                stats.outputChannels!,
+            ];
+
+            final pathRows = <(String, String)>[
+              if (stats.passthrough != null) ('Passthrough', stats.passthrough!),
+              if (stats.dspSummary != null) ('DSP / EQ', stats.dspSummary!),
+              if (stats.outputDriver != null)
+                (
+                  'Audio Driver',
+                  '${stats.outputDriver}'
+                      '${stats.exclusiveMode == true ? ' (Exclusive)' : ' (Shared)'}',
+                ),
+              if (stats.outputDevice != null)
+                ('Output / DAC', stats.outputDevice!),
+              if (outputFormatParts.isNotEmpty)
+                ('Output Format', outputFormatParts.join(' · ')),
+            ];
+
             return SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (hasOutputPath) ...[
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: (stats.isBitPerfectPath
+                                ? AppTheme.primaryGreen
+                                : (isDark ? Colors.white : Colors.black))
+                            .withValues(alpha: stats.isBitPerfectPath ? 0.12 : 0.05),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: stats.isBitPerfectPath
+                              ? AppTheme.primaryGreen.withValues(alpha: 0.45)
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.1)
+                                  : Colors.black.withValues(alpha: 0.08)),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                stats.isBitPerfectPath
+                                    ? Icons.verified_rounded
+                                    : Icons.route_rounded,
+                                size: 16,
+                                color: stats.isBitPerfectPath
+                                    ? AppTheme.primaryGreen
+                                    : labelColor,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                stats.isBitPerfectPath
+                                    ? 'Audio Path · Bit-Perfect'
+                                    : 'Audio Signal Path',
+                                style: TextStyle(
+                                  color: stats.isBitPerfectPath
+                                      ? AppTheme.primaryGreen
+                                      : titleColor,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          for (final (label, value) in pathRows)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 100,
+                                    child: Text(
+                                      label,
+                                      style: TextStyle(
+                                        color: labelColor,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: SelectableText(
+                                      value,
+                                      style: TextStyle(
+                                        color: titleColor,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   for (final (label, value) in rows)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),

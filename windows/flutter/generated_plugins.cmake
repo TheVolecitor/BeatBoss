@@ -3,10 +3,9 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  audio_service_win
   audiotags
   flutter_secure_storage_windows
-  media_kit_libs_windows_audio
+  mpv_audio_kit
   permission_handler_windows
   url_launcher_windows
   video_player_win

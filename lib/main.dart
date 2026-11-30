@@ -1,15 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'; // For kIsWeb
-import 'package:media_kit/media_kit.dart'; // MediaKit.ensureInitialized()
+import 'package:mpv_audio_kit/mpv_audio_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'core/utils/hive/hive_provider.dart';
-
-import 'package:audio_service/audio_service.dart';
-import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/animated_artwork_service.dart';
 import 'core/services/artwork_palette_service.dart';
@@ -52,10 +49,11 @@ void main() async {
     PaintingBinding.instance.imageCache.maximumSizeBytes = 40 * 1024 * 1024;
     PaintingBinding.instance.imageCache.maximumSize = 100;
 
-    // Initialize media_kit (required before creating any Player)
-    if (!kIsWeb) PlatformHelper.ensureMpvConfig();
-    MediaKit.ensureInitialized();
-    if (!kIsWeb) JustAudioMediaKit.ensureInitialized();
+    // Initialize mpv_audio_kit (required before creating any Player)
+    if (!kIsWeb) {
+      PlatformHelper.ensureMpvConfig();
+      MpvAudioKit.ensureInitialized();
+    }
 
     // Initialize Hive for local storage
     await Hive.initFlutter();
@@ -98,26 +96,14 @@ void main() async {
 
     await addonService.initAddons();
 
-    // 3. Audio Handler (Background)
-    final handlerInstance = AppAudioHandler(
+    // 3. Audio Playback Engine (mpv_audio_kit + built-in OS media session)
+    final audioHandler = AppAudioHandler(
       downloadManager: downloadManager,
       addonService: addonService,
       settingsService: settingsService,
       streamCache: streamCacheService,
     );
-
-    final audioHandler = kIsWeb
-        ? handlerInstance
-        : await AudioService.init(
-            builder: () => handlerInstance,
-            config: const AudioServiceConfig(
-              androidNotificationChannelId: 'com.beatboss.app',
-              androidNotificationChannelName: 'Audio playback',
-              androidNotificationOngoing: false,
-              androidStopForegroundOnPause: false,
-              androidNotificationIcon: 'mipmap/launcher_icon',
-            ),
-          );
+    final handlerInstance = audioHandler;
 
     final lastFmService = LastFmService(); // New
     try {

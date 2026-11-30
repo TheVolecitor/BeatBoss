@@ -73,6 +73,13 @@ class SettingsService extends ChangeNotifier {
   static const String _keyFontScale = 'app_font_scale';
   static const String _keyCustomFonts = 'custom_fonts';
 
+  // Audio Engine (mpv_audio_kit): Bit-Perfect & Equalizer
+  static const String _keyBitPerfectMode = 'bit_perfect_mode';
+  static const String _keyAudioDriver = 'audio_driver';
+  static const String _keyEqualizerEnabled = 'equalizer_enabled';
+  static const String _keyEqualizerPreset = 'equalizer_preset';
+  static const String _keyEqualizerBands = 'equalizer_bands';
+
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
     _initialized = true;
@@ -831,6 +838,78 @@ class SettingsService extends ChangeNotifier {
     final stripped = fileName.replaceAll(RegExp(r'\.(ttf|otf)$', caseSensitive: false), '');
     final spaced = stripped.replaceAll(RegExp(r'[_-]+'), ' ').trim();
     return spaced.isEmpty ? 'Custom Font' : spaced;
+  }
+
+  // ========== AUDIO ENGINE: BIT-PERFECT & EQUALIZER ==========
+
+  static const List<double> equalizerFrequencies = [
+    31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
+  ];
+
+  static const Map<String, List<double>> equalizerPresets = {
+    'Flat': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    'Bass Boost': [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
+    'Treble Boost': [0, 0, 0, 0, 0, 1, 2, 4, 5, 6],
+    'Vocal': [-2, -1, 0, 2, 4, 4, 3, 1, 0, -1],
+    'Rock': [4, 3, 1, -1, -2, 0, 2, 3, 4, 4],
+    'Pop': [-1, 1, 3, 4, 3, 0, -1, -1, 1, 2],
+    'Electronic': [5, 4, 2, 0, -2, 1, 0, 2, 4, 5],
+    'Jazz': [3, 2, 1, 2, -1, -1, 0, 1, 2, 3],
+    'Classical': [4, 3, 2, 1, -1, -1, 0, 2, 3, 4],
+  };
+
+  bool get bitPerfectMode =>
+      (_box.get(_keyBitPerfectMode, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setBitPerfectMode(bool value) async {
+    await _box.put(_keyBitPerfectMode, value);
+    notifyListeners();
+  }
+
+  String get audioDriver =>
+      (_box.get(_keyAudioDriver, defaultValue: 'auto') as String?) ?? 'auto';
+
+  Future<void> setAudioDriver(String driver) async {
+    await _box.put(_keyAudioDriver, driver);
+    notifyListeners();
+  }
+
+  bool get equalizerEnabled =>
+      (_box.get(_keyEqualizerEnabled, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setEqualizerEnabled(bool value) async {
+    await _box.put(_keyEqualizerEnabled, value);
+    notifyListeners();
+  }
+
+  String get equalizerPreset =>
+      (_box.get(_keyEqualizerPreset, defaultValue: 'Flat') as String?) ?? 'Flat';
+
+  List<double> get equalizerBands {
+    final raw = _box.get(_keyEqualizerBands);
+    if (raw is List && raw.length == equalizerFrequencies.length) {
+      return raw.map((e) => (e as num).toDouble().clamp(-12.0, 12.0)).toList();
+    }
+    return List<double>.filled(equalizerFrequencies.length, 0.0);
+  }
+
+  Future<void> setEqualizerBands(List<double> bands, {String preset = 'Custom'}) async {
+    final clamped = bands
+        .take(equalizerFrequencies.length)
+        .map((e) => e.clamp(-12.0, 12.0))
+        .toList();
+    while (clamped.length < equalizerFrequencies.length) {
+      clamped.add(0.0);
+    }
+    await _box.put(_keyEqualizerBands, clamped);
+    await _box.put(_keyEqualizerPreset, preset);
+    notifyListeners();
+  }
+
+  Future<void> applyEqualizerPreset(String presetName) async {
+    final values = equalizerPresets[presetName];
+    if (values == null) return;
+    await setEqualizerBands(values, preset: presetName);
   }
 }
 
