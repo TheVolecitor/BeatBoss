@@ -49,6 +49,7 @@ jobs:
             rm -rf "$TMP_DIR"
             echo "Contents of $AUDIOTAGS_IOS_DIR/Frameworks:"
             find "$AUDIOTAGS_IOS_DIR/Frameworks" -maxdepth 4
+            bash "$GITHUB_WORKSPACE/scripts/patch_audiotags_ios.sh" "$AUDIOTAGS_IOS_DIR"
           done
 
       - name: Install CocoaPods dependencies
