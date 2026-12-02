@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 
 class HorizontalScrollWrapper extends StatefulWidget {
   final double itemWidth;
@@ -131,12 +132,24 @@ class _HorizontalScrollWrapperState extends State<HorizontalScrollWrapper> {
                   if (isDesktop && (_showLeft || _showRight)) const SizedBox(width: 8),
                   widget.trailing!,
                 ],
+                if (isDesktop && (_showLeft || _showRight || widget.trailing != null))
+                  const SizedBox(width: 14),
               ],
             ),
             const SizedBox(height: 15),
             SizedBox(
               height: widget.listHeight,
-              child: widget.builder(context, _controller),
+              child: SilkyScroll(
+                controller: _controller,
+                direction: Axis.horizontal,
+                builder: (context, controller, physics, _) =>
+                    ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    physics: physics,
+                  ),
+                  child: widget.builder(context, controller),
+                ),
+              ),
             ),
           ],
         );

@@ -12,6 +12,7 @@ import '../../core/models/addon_models.dart';
 import '../../core/recommendations/rec_models.dart';
 import '../../core/recommendations/recommendation_service.dart';
 import '../../core/utils/app_toast.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 import '../queue/queue_widgets.dart';
 import 'artist_navigation.dart';
 import 'media_card.dart';
@@ -278,8 +279,12 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     if (!_isArtist || fans == null || fans.artists.isEmpty) {
       return const SizedBox.shrink();
     }
+    final artistName = (_title ?? widget.initialTitle ?? '').trim();
+    final title = artistName.isNotEmpty
+        ? RecommendationService.similarArtistsTitle(artistName)
+        : fans.title;
     return ShelfSection(
-      title: fans.title,
+      title: title,
       height: 205,
       children: [
         for (final a in fans.artists)
@@ -328,22 +333,24 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Full-screen Glassmorphic Backdrop
-        if (_artwork != null)
-          CachedNetworkImage(
-            imageUrl: _artwork!,
-            fit: BoxFit.cover,
-            memCacheWidth: 400,
-            errorWidget: (_, __, ___) => Container(color: Colors.grey[900]),
-          )
-        else
-          Container(color: Colors.grey[900]),
-        
-        BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
-          child: Container(
-            color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.7), // Full screen blur
+        // Full-screen blurred backdrop (cached via RepaintBoundary + ImageFiltered
+        // so scrolling/hovering on desktop never re-blurs the whole window).
+        RepaintBoundary(
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+            child: _artwork != null
+                ? CachedNetworkImage(
+                    imageUrl: _artwork!,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 160,
+                    errorWidget: (_, __, ___) =>
+                        Container(color: Colors.grey[900]),
+                  )
+                : Container(color: Colors.grey[900]),
           ),
+        ),
+        Container(
+          color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.72),
         ),
 
         // Foreground Content
@@ -526,16 +533,19 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
               fit: StackFit.expand,
               children: [
                 if (_artwork != null)
-                  CachedNetworkImage(
-                    imageUrl: _artwork!,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 400,
+                  RepaintBoundary(
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+                      child: CachedNetworkImage(
+                        imageUrl: _artwork!,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 160,
+                      ),
+                    ),
                   ),
-                BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-                  child: Container(
-                    color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.6),
-                  ),
+                Container(
+                  color: (isDark ? Colors.black : Colors.white)
+                      .withValues(alpha: 0.62),
                 ),
                 SafeArea(
                   child: Column(
@@ -686,28 +696,35 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
       return Center(child: Text(_error!, style: const TextStyle(color: Colors.red)));
     } else if (_tracks.isEmpty) {
       final hasCollections = _albums.isNotEmpty || _playlists.isNotEmpty;
-      return ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        children: [
-          if (!hasCollections)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(
-                child: Text('No tracks found',
-                    style: TextStyle(color: Colors.white54)),
+      return SilkyScroll(
+        builder: (context, controller, physics, _) => ListView(
+          controller: controller,
+          physics: physics,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          children: [
+            if (!hasCollections)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(
+                  child: Text('No tracks found',
+                      style: TextStyle(color: Colors.white54)),
+                ),
               ),
-            ),
-          _buildAlbums(),
-          _buildPlaylists(),
-          _buildFans(),
-        ],
+            _buildAlbums(),
+            _buildPlaylists(),
+            _buildFans(),
+          ],
+        ),
       );
     }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: ListView.builder(
-        itemCount: _tracks.length + 2,
+      child: SilkyScroll(
+        builder: (context, controller, physics, _) => ListView.builder(
+          controller: controller,
+          physics: physics,
+          itemCount: _tracks.length + 2,
         itemBuilder: (context, index) {
           if (index == 0) {
             return _buildTracksHeader(isDark);
@@ -740,6 +757,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                 .playAll(_tracks.sublist(trackIndex)),
           );
         },
+      ),
       ),
     );
   }

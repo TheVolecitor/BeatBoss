@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/theme/app_theme.dart';
-import '../../core/services/addon_service.dart';
 import '../../core/services/local_library_service.dart';
 
 import '../../core/services/audio_player_service.dart';
@@ -363,7 +362,6 @@ class TrackListTile extends StatelessWidget {
   }
 
   Widget _buildDownloadButton(BuildContext context, Track track) {
-    final downloadManager = context.read<DownloadManagerService>();
     final trackId = track.id.toString();
     final dlState = context.select<
         DownloadManagerService,
@@ -427,23 +425,7 @@ class TrackListTile extends StatelessWidget {
         padding: EdgeInsets.zero,
         visualDensity: VisualDensity.compact,
         constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
-        onPressed: () async {
-          final addonService = context.read<AddonService>();
-
-          // Allow immediate feedback?
-          // Better to show loading if possible, but for now just start async
-          final url = await addonService.getStreamUrl(
-              track.addonTrackId ?? track.id,
-              addonId: track.addonId);
-          if (url != null && context.mounted) {
-            downloadManager.downloadTrack(
-              track: track,
-              streamUrl: url,
-            );
-          } else if (context.mounted) {
-            AppToast.show(context, 'Failed to get download URL', isError: true);
-          }
-        },
+        onPressed: () => downloadTrackWithFeedback(context, track),
         tooltip: 'Download',
       );
     }

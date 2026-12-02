@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../core/recommendations/recommendation_service.dart';
 import '../../core/services/addon_service.dart';
@@ -73,9 +74,12 @@ class _HomeScreenState extends State<HomeScreen>
           final c = _controller;
           final loggedOut = !c.personal;
 
-          return CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
+          return SilkyScroll(
+            builder: (context, controller, physics, _) => CustomScrollView(
+              controller: controller,
+              cacheExtent: 2000,
+              physics: AlwaysScrollableScrollPhysics(parent: physics),
+              slivers: [
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                 sliver: SliverList(
@@ -96,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen>
                         _gap,
                       ],
                       if (c.fans case final fans? when !fans.isEmpty) ...[
-                        FansSection(shelf: fans),
+                        FansSection(shelf: fans, artist: c.fansArtist),
                         _gap,
                       ],
                     ],
@@ -112,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
             ],
+            ),
           );
         },
       ),

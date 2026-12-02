@@ -15,12 +15,14 @@ import '../core/services/settings_service.dart';
 import '../core/services/addon_service.dart';
 import '../core/services/import_service.dart';
 import '../core/services/navigation_service.dart';
+import '../core/services/update_service.dart';
 import 'home/home_screen.dart';
 import 'library/library_screen.dart';
 import 'settings/settings_screen.dart';
 import 'search/search_screen.dart';
 import 'addons/addons_screen.dart';
 import 'player/player_bar.dart';
+import 'shared/update_dialog.dart';
 
 /// Main App Shell - responsive layout with sidebar + viewport + player bar
 /// Mirrors original DabFletApp layout exactly
@@ -62,6 +64,19 @@ class _AppShellState extends State<AppShell> {
       SearchScreen(key: _searchKey, onNavigate: _onNavTap),
       const AddonsScreen(), // Index 4
     ]);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkForUpdatesOnStartup();
+    });
+  }
+
+  Future<void> _checkForUpdatesOnStartup() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    final updateService = context.read<UpdateService>();
+    final info = await updateService.checkForUpdates(force: false, silent: true);
+    if (!mounted || info == null) return;
+    await showUpdateDialog(context);
   }
 
   Future<void> _requestNotificationPermission() async {
@@ -643,7 +658,7 @@ class SlideIndexedStack extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
-    this.duration = const Duration(milliseconds: 300),
+    this.duration = const Duration(milliseconds: 160),
   });
 
   @override
@@ -653,16 +668,18 @@ class SlideIndexedStack extends StatefulWidget {
 class _SlideIndexedStackState extends State<SlideIndexedStack>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
+  late CurvedAnimation _curve;
   late Animation<Offset> _slideAnimation;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: widget.duration);
+    _curve = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
     _slideAnimation = Tween<Offset>(
-      begin: const Offset(0.0, 0.1), // Slide up subtly
+      begin: const Offset(0.0, 0.016),
       end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+    ).animate(_curve);
     _controller.forward();
   }
 
@@ -676,19 +693,24 @@ class _SlideIndexedStackState extends State<SlideIndexedStack>
 
   @override
   void dispose() {
+    _curve.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return SlideTransition(
-      position: _slideAnimation,
-      child: FadeTransition(
-        opacity: _controller,
-        child: IndexedStack(
-          index: widget.index,
-          children: widget.children,
+    return RepaintBoundary(
+      child: SlideTransition(
+        position: _slideAnimation,
+        child: FadeTransition(
+          opacity: _curve,
+          child: IndexedStack(
+            index: widget.index,
+            children: [
+              for (final child in widget.children) RepaintBoundary(child: child),
+            ],
+          ),
         ),
       ),
     );

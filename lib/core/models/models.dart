@@ -46,8 +46,12 @@ class Track {
       title: json['title'] ?? 'Unknown Title',
       artist: json['artist'] ?? 'Unknown Artist',
       albumTitle: json['albumTitle'] ?? json['album'],
-      // Support both DAB field names and Eclipse spec 'artworkURL'
-      albumCover: json['albumCover'] ?? json['artworkURL'] ?? json['image'] ?? json['cover'],
+      // Support both DAB field names and Eclipse spec 'artworkURL' / 'artworkUrl'
+      albumCover: json['albumCover'] ??
+          json['artworkURL'] ??
+          json['artworkUrl'] ??
+          json['image'] ??
+          json['cover'],
       albumId: json['albumId']?.toString() ?? json['album_id']?.toString(),
       artistId: json['artistId']?.toString() ?? json['artist_id']?.toString(),
       duration: json['duration'] is int
@@ -91,7 +95,9 @@ class Track {
   String get displayImage {
     final url = albumCover ?? '';
     if (url.contains('lh3.googleusercontent.com') ||
-        url.contains('yt3.ggpht.com')) {
+        url.contains('yt3.ggpht.com') ||
+        url.contains('lh3.ggpht.com') ||
+        url.contains('yt3.googleusercontent.com')) {
       final resized = url.replaceFirst(
           RegExp(r'=w\d+-h\d+[^?&#]*'), '=w1200-h1200-l90-rj');
       if (resized != url) return resized;
@@ -102,6 +108,44 @@ class Track {
   bool get isHiRes => audioQuality?.isHiRes ?? false;
   String? get album => albumTitle;
   String? get image => albumCover;
+
+  Track copyWith({
+    String? id,
+    String? title,
+    String? artist,
+    String? albumTitle,
+    String? albumCover,
+    String? albumId,
+    String? artistId,
+    int? duration,
+    AudioQuality? audioQuality,
+    Map<String, dynamic>? rawData,
+    String? addonId,
+    String? addonTrackId,
+    String? streamURL,
+    String? isrc,
+    String? infoText,
+    bool? isPodcast,
+  }) {
+    return Track(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      artist: artist ?? this.artist,
+      albumTitle: albumTitle ?? this.albumTitle,
+      albumCover: albumCover ?? this.albumCover,
+      albumId: albumId ?? this.albumId,
+      artistId: artistId ?? this.artistId,
+      duration: duration ?? this.duration,
+      audioQuality: audioQuality ?? this.audioQuality,
+      rawData: rawData ?? this.rawData,
+      addonId: addonId ?? this.addonId,
+      addonTrackId: addonTrackId ?? this.addonTrackId,
+      streamURL: streamURL ?? this.streamURL,
+      isrc: isrc ?? this.isrc,
+      infoText: infoText ?? this.infoText,
+      isPodcast: isPodcast ?? this.isPodcast,
+    );
+  }
 }
 
 class AudioQuality {

@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import '../models/addon_models.dart';
 import '../models/models.dart';
 import '../recommendations/rec_models.dart';
+import '../recommendations/track_matching.dart';
 import '../utils/platform_helper.dart';
 import 'settings_service.dart';
 
@@ -487,6 +488,8 @@ class AddonService extends ChangeNotifier {
           id: trackId,
           title: '',
           artist: '',
+          album: (rawTrack['album'] ?? rawTrack['albumTitle'])?.toString(),
+          artworkURL: extractArtworkUrl(rawTrack),
           isrc: clean,
           addonId: manifest.id,
         );
@@ -534,12 +537,22 @@ class AddonService extends ChangeNotifier {
       if (response.data != null) _emitNoticeFromData(manifest, response.data);
       if (response.statusCode == 200 && response.data != null) {
         final data = _toMap(response.data);
-        final item = data['item'];
+        final item = data['item'] ?? data['track'];
         if (item is Map) {
           return (
             handled: true,
             track: AddonTrack.fromJson(
               Map<String, dynamic>.from(item),
+              addonId: manifest.id,
+            ),
+          );
+        }
+        if ((data['id'] ?? data['trackId']) != null) {
+          final trackId = (data['id'] ?? data['trackId']).toString();
+          return (
+            handled: true,
+            track: AddonTrack.fromJson(
+              {...data, 'id': trackId},
               addonId: manifest.id,
             ),
           );
@@ -555,13 +568,26 @@ class AddonService extends ChangeNotifier {
   // ========== Stream Resolution ==========
 
   /// Resolve a playable URL for a track. Checks pre-resolved streamURL first.
-  Future<String?> getStreamUrl(String trackId, {String? addonId, String? preResolvedUrl}) async {
+  Future<String?> getStreamUrl(
+    String trackId, {
+    String? addonId,
+    String? preResolvedUrl,
+    String? isrc,
+    String? title,
+    String? artist,
+  }) async {
     // If the track already has a direct URL (Eclipse spec optional field), use it
     if (preResolvedUrl != null && preResolvedUrl.isNotEmpty) {
       return preResolvedUrl;
     }
 
-    final result = await getStreamResult(trackId, addonId: addonId);
+    final result = await getStreamResult(
+      trackId,
+      addonId: addonId,
+      isrc: isrc,
+      title: title,
+      artist: artist,
+    );
     return result?.url;
   }
 
@@ -591,35 +617,101 @@ class AddonService extends ChangeNotifier {
       if (addonId != null && !isImported && manifest.id == addonId) continue;
       if (isAddonEnabled(manifest.id) && manifest.supportsStream) {
         var targetId = trackId;
+        AddonTrack? resolvedTrack;
         if (addonId != null || isImported) {
-          final resolved = await _resolveFallbackTrackId(
+          resolvedTrack = await _resolveFallbackTrack(
             manifest,
             isrc: isrc,
             title: title,
             artist: artist,
           );
-          if (resolved == null || resolved.isEmpty) continue;
-          targetId = resolved;
+          if (resolvedTrack == null || resolvedTrack.id.isEmpty) continue;
+          targetId = resolvedTrack.id;
         }
         final res = await _tryStreamResult(manifest, targetId);
-        if (res != null) return res;
+        if (res != null) {
+          return resolvedTrack != null ? res.withResolvedTrack(resolvedTrack) : res;
+        }
       }
     }
 
     return null;
   }
 
+  /// Fetch cover artwork URL for [trackId] on a user addon when supported.
+  Future<String?> getTrackArtwork(String trackId, {String? addonId}) async {
+    final cleanId = trackId.trim();
+    if (cleanId.isEmpty) return null;
+    final id = addonId ?? _activeAddonId;
+    if (id == null) return null;
+    final manifest = _getManifest(id);
+    if (manifest == null || !isAddonEnabled(manifest.id)) return null;
+    return _userHandlers[manifest.id]?.getTrackArtwork(cleanId);
+  }
+
+  /// Resolves track metadata (including cover art and addon track ID) from
+  /// enabled addons without requesting an audio stream URL.
+  Future<AddonTrack?> resolveTrackMetadata({
+    String? isrc,
+    String? title,
+    String? artist,
+    String? preferredAddonId,
+  }) async {
+    final ordered = <AddonManifest>[
+      if (preferredAddonId != null)
+        ..._installedAddons.where((a) => a.id == preferredAddonId),
+      ..._installedAddons.where((a) => a.id != preferredAddonId),
+    ];
+    AddonTrack? firstResolved;
+    for (final manifest in ordered) {
+      if (!isAddonEnabled(manifest.id)) continue;
+      final resolved = await _resolveFallbackTrack(
+        manifest,
+        isrc: isrc,
+        title: title,
+        artist: artist,
+      );
+      if (resolved == null || resolved.id.isEmpty) continue;
+      final rawArt = resolved.artworkURL?.trim() ?? '';
+      if (rawArt.isEmpty || rawArt.contains('i.ytimg.com')) {
+        final art = await _userHandlers[manifest.id]?.getTrackArtwork(resolved.id);
+        if (art != null && art.isNotEmpty) {
+          return AddonTrack(
+            id: resolved.id,
+            title: resolved.title,
+            artist: resolved.artist,
+            album: resolved.album,
+            duration: resolved.duration,
+            artworkURL: art,
+            isrc: resolved.isrc,
+            format: resolved.format,
+            streamURL: resolved.streamURL,
+            artistId: resolved.artistId,
+            addonId: resolved.addonId,
+            infoText: resolved.infoText,
+            explicit: resolved.explicit,
+            hiRes: resolved.hiRes,
+            isPodcast: resolved.isPodcast,
+          );
+        }
+      }
+      if (rawArt.isNotEmpty) return resolved;
+      firstResolved ??= resolved;
+    }
+    return firstResolved;
+  }
+
   /// Resolves a foreign track onto [manifest] using ISRC -> /resolve -> search,
   /// never reusing another addon's trackId.
-  Future<String?> _resolveFallbackTrackId(
+  Future<AddonTrack?> _resolveFallbackTrack(
     AddonManifest manifest, {
     String? isrc,
     String? title,
     String? artist,
   }) async {
     if (isrc != null && isrc.trim().isNotEmpty && manifest.supportsIsrc) {
-      final byIsrc = await resolveIsrc(isrc, addonId: manifest.id);
-      if (byIsrc != null && byIsrc.isNotEmpty) return byIsrc;
+      final byIsrc = await resolveIsrcTrack(isrc, addonId: manifest.id);
+      if (byIsrc != null && byIsrc.id.isNotEmpty) return byIsrc;
     }
 
     final cleanTitle = title?.trim() ?? '';
@@ -630,14 +722,58 @@ class AddonService extends ChangeNotifier {
         RecTrack(title: cleanTitle, artist: artist?.trim() ?? '', isrc: isrc),
         addonId: manifest.id,
       );
-      if (hit.handled) return hit.track?.id;
+      if (hit.handled) return hit.track;
     }
 
     if (manifest.supportsSearch) {
-      final q = '${artist?.trim() ?? ''} $cleanTitle'.trim();
-      final res = await search(q, addonId: manifest.id, limit: 5);
-      if (res != null && res.tracks.isNotEmpty) {
-        return res.tracks.first.id;
+      final cleanArtist = artist?.trim() ?? '';
+      final strippedTitle = cleanTitleForLookup(cleanTitle, [cleanArtist]);
+      final mainArtist = primaryArtist(cleanArtist);
+      final targetRec = RecTrack(
+        title: cleanTitle,
+        artist: cleanArtist,
+        isrc: isrc,
+      );
+
+      final queries = <String>[
+        if (strippedTitle.isNotEmpty)
+          '${mainArtist.isNotEmpty ? '$mainArtist ' : ''}$strippedTitle'.trim(),
+        '${cleanArtist.isNotEmpty ? '$cleanArtist ' : ''}$cleanTitle'.trim(),
+      ];
+      final tried = <String>{};
+
+      AddonTrack? bestOverall;
+      var bestScore = 0.0;
+
+      for (final q in queries) {
+        if (q.isEmpty || !tried.add(q.toLowerCase())) continue;
+        final res = await search(q, addonId: manifest.id, limit: 8);
+        if (res == null || res.tracks.isEmpty) continue;
+
+        for (final candidate in res.tracks) {
+          final score = scoreMatch(
+            targetRec,
+            candidate.title,
+            candidate.artist,
+            candidateIsrc: candidate.isrc,
+          );
+          if (score > bestScore) {
+            bestScore = score;
+            bestOverall = candidate;
+          }
+        }
+        if (bestOverall != null && bestScore >= kMatchThreshold) {
+          return bestOverall;
+        }
+      }
+
+      if (bestOverall != null &&
+          (cleanArtist.isEmpty || bestScore >= kMatchThreshold)) {
+        return bestOverall;
+      }
+      if (cleanArtist.isEmpty && queries.isNotEmpty) {
+        final res = await search(queries.first, addonId: manifest.id, limit: 1);
+        if (res != null && res.tracks.isNotEmpty) return res.tracks.first;
       }
     }
 

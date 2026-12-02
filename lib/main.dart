@@ -39,6 +39,7 @@ import 'core/services/lrclib_addon_handler.dart';
 import 'core/services/youtube_music_addon_handler.dart';
 import 'core/services/local_library_service.dart';
 import 'core/services/navigation_service.dart';
+import 'core/services/update_service.dart';
 import 'core/utils/linux_memory_trim.dart';
 import 'core/utils/platform_helper.dart';
 
@@ -181,10 +182,13 @@ void main() async {
       player: audioPlayerService,
       library: localLibraryService,
       settings: settingsService,
+      addons: addonService,
     );
     unawaited(androidAutoService.init());
+    unawaited(settingsService.applyDisplayRefreshRate());
 
     final navigationService = NavigationService();
+    final updateService = UpdateService(settingsService);
 
     // Set system UI style
     SystemChrome.setSystemUIOverlayStyle(
@@ -213,6 +217,7 @@ void main() async {
           ChangeNotifierProvider.value(value: listenBrainzService),
           ChangeNotifierProvider.value(value: recommendationService),
           ChangeNotifierProvider.value(value: navigationService),
+          ChangeNotifierProvider.value(value: updateService),
           Provider.value(value: discordRpcService),
           Provider.value(value: youtubeService),
           Provider.value(value: spotifyService),
@@ -270,6 +275,16 @@ class _SmoothScrollBehavior extends MaterialScrollBehavior {
       };
 
   @override
-  ScrollPhysics getScrollPhysics(BuildContext context) =>
-      const BouncingScrollPhysics(parent: RangeMaintainingScrollPhysics());
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    final isDesktop = !kIsWeb &&
+        (PlatformHelper.isWindows || PlatformHelper.isLinux);
+    if (isDesktop) {
+      return const ClampingScrollPhysics(
+        parent: RangeMaintainingScrollPhysics(),
+      );
+    }
+    return const BouncingScrollPhysics(
+      parent: RangeMaintainingScrollPhysics(),
+    );
+  }
 }

@@ -36,6 +36,9 @@ abstract class UserAddonHandler {
       {String? album, int? duration, String? trackId}) async =>
       null;
 
+  /// Fetch cover artwork URL for a specific track ID within this addon.
+  Future<String?> getTrackArtwork(String trackId) async => null;
+
 
   // ========== LIBRARY METHODS (BeatBoss Specific) ==========
 

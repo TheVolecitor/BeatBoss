@@ -149,11 +149,12 @@ class TrackShelfSection extends StatelessWidget {
   }
 }
 
-/// "Fans also like <artist>": round artist cards. Tapping one starts a radio
-/// from that artist's first playable top track.
+/// "Fans who like <artist> also like": round artist cards. Tapping one starts
+/// a radio from that artist's first playable top track.
 class FansSection extends StatelessWidget {
   final RecShelf shelf;
-  const FansSection({super.key, required this.shelf});
+  final String? artist;
+  const FansSection({super.key, required this.shelf, this.artist});
 
   Future<void> _radio(BuildContext context, String artist) async {
     final recs = context.read<RecommendationService>();
@@ -169,8 +170,12 @@ class FansSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final artistName = artist?.trim();
+    final title = (artistName != null && artistName.isNotEmpty)
+        ? RecommendationService.similarArtistsTitle(artistName)
+        : shelf.title;
     return ShelfSection(
-      title: shelf.title,
+      title: title,
       height: kCardRowHeight,
       children: [
         for (final artist in shelf.artists)

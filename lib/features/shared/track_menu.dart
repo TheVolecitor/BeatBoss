@@ -82,11 +82,24 @@ Future<void> downloadTrackWithFeedback(
   final addons = context.read<AddonService>();
   final downloads = context.read<DownloadManagerService>();
   AppToast.show(context, 'Preparing download for "${track.title}"...');
-  final url = await addons.getStreamUrl(track.addonTrackId ?? track.id,
-      addonId: track.addonId, preResolvedUrl: track.streamURL);
+  String? url = track.streamURL;
+  var downloadTrack = track;
+  if (url == null || url.isEmpty) {
+    final res = await addons.getStreamResult(
+      track.addonTrackId ?? track.id,
+      addonId: track.addonId,
+      isrc: track.isrc,
+      title: track.title,
+      artist: track.artist,
+    );
+    url = res?.url;
+    if (res != null) {
+      downloadTrack = res.enrichTrack(track);
+    }
+  }
   if (!context.mounted) return;
-  if (url != null) {
-    downloads.downloadTrack(track: track, streamUrl: url);
+  if (url != null && url.isNotEmpty) {
+    downloads.downloadTrack(track: downloadTrack, streamUrl: url);
     AppToast.show(context, 'Downloading "${track.title}"');
   } else {
     AppToast.show(context, 'Failed to get download URL', isError: true);

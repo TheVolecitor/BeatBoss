@@ -20,6 +20,7 @@ import '../queue/queue_screen.dart';
 import '../queue/queue_widgets.dart';
 import '../shared/artist_navigation.dart';
 import '../shared/marquee_text.dart';
+import '../shared/track_menu.dart';
 import 'animated_artwork.dart';
 import 'artwork_theme.dart';
 import 'audio_stats_dialog.dart';
@@ -272,6 +273,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                     cursor: SystemMouseCursors.click,
                     child: GestureDetector(
                       onTap: () {
+                        onCloseLyrics();
                         Navigator.of(context, rootNavigator: true).push(
                           PageRouteBuilder(
                             pageBuilder: (context, animation, secondaryAnimation) => const DesktopFullscreenPlayer(),
@@ -634,46 +636,68 @@ class _VolumeButtonState extends State<_VolumeButton> {
     final overlay = Overlay.of(context);
 
     _overlayEntry = OverlayEntry(
-      builder: (context) => Positioned(
-        width: 160,
-        height: 50,
-        child: CompositedTransformFollower(
-          link: _layerLink,
-          showWhenUnlinked: false,
-          offset: const Offset(-60, -60), // Position above and slightly left
-          child: Material(
-            elevation: 8,
-            borderRadius: BorderRadius.circular(10),
-            color: Theme.of(context).cardColor,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(width: 8),
-                const Icon(Icons.volume_down, size: 20),
-                Expanded(
-                  child: StatefulBuilder(builder: (context, setState) {
-                    return SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        thumbShape:
-                            const RoundSliderThumbShape(enabledThumbRadius: 6),
-                        trackHeight: 2,
-                      ),
-                      child: Slider(
-                        value: widget.player.volume,
-                        onChanged: (value) {
-                          widget.player.setVolume(value);
-                          setState(() {});
-                        },
-                      ),
-                    );
-                  }),
-                ),
-                const Icon(Icons.volume_up, size: 20),
-                const SizedBox(width: 8),
-              ],
+      builder: (context) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _removeOverlay,
+              onSecondaryTap: _removeOverlay,
             ),
           ),
-        ),
+          Positioned(
+            width: 160,
+            height: 50,
+            child: CompositedTransformFollower(
+              link: _layerLink,
+              showWhenUnlinked: false,
+              offset: const Offset(-60, -60), // Position above and slightly left
+              child: Focus(
+                autofocus: true,
+                onKeyEvent: (node, event) {
+                  if (event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.escape) {
+                    _removeOverlay();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: Material(
+                  elevation: 8,
+                  borderRadius: BorderRadius.circular(10),
+                  color: Theme.of(context).cardColor,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(width: 8),
+                      const Icon(Icons.volume_down, size: 20),
+                      Expanded(
+                        child: StatefulBuilder(builder: (context, setState) {
+                          return SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 6),
+                              trackHeight: 2,
+                            ),
+                            child: Slider(
+                              value: widget.player.volume,
+                              onChanged: (value) {
+                                widget.player.setVolume(value);
+                                setState(() {});
+                              },
+                            ),
+                          );
+                        }),
+                      ),
+                      const Icon(Icons.volume_up, size: 20),
+                      const SizedBox(width: 8),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
 
@@ -1005,6 +1029,8 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                             onSelected: (value) {
                               if (value == 'artist') {
                                 _openArtist(context, track);
+                              } else if (value == 'download') {
+                                downloadTrackWithFeedback(context, track);
                               } else if (value == 'radio') {
                                 toggleRadio(context, player, track);
                               } else if (value == 'cast') {
@@ -1022,6 +1048,16 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     Icon(Icons.person_outline, size: 18),
                                     SizedBox(width: 10),
                                     Text('Go to Artist'),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'download',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.download_rounded, size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Download'),
                                   ],
                                 ),
                               ),
@@ -1405,27 +1441,21 @@ class _YtmFullResArt extends StatefulWidget {
 
 class _YtmFullResArtState extends State<_YtmFullResArt> {
   String? _hdUrl;
+  String? _lastLookupKey;
 
-  @override
-  void initState() {
-    super.initState();
-    _fetch();
-  }
-
-  @override
-  void didUpdateWidget(covariant _YtmFullResArt oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.track.id != widget.track.id) {
-      _hdUrl = null;
-      _fetch();
-    }
-  }
-
-  void _fetch() {
-    if (widget.track.addonId != YouTubeMusicAddonHandler.addonId) return;
-    final id = widget.track.id;
-    YtMusicInnerTube().getTrackArtwork(id).then((url) {
-      if (!mounted || widget.track.id != id || url == null || url.isEmpty) {
+  void _syncFetch(String? providerAddonId, String? resolvedAddonTrackId) {
+    final ytmVideoId = YouTubeMusicAddonHandler.resolveVideoId(
+      widget.track,
+      providerAddonId: providerAddonId,
+      resolvedAddonTrackId: resolvedAddonTrackId,
+    );
+    final lookupKey = '${widget.track.id}|${ytmVideoId ?? ''}';
+    if (_lastLookupKey == lookupKey) return;
+    _lastLookupKey = lookupKey;
+    _hdUrl = null;
+    if (ytmVideoId == null) return;
+    YtMusicInnerTube().getTrackArtwork(ytmVideoId).then((url) {
+      if (!mounted || _lastLookupKey != lookupKey || url == null || url.isEmpty) {
         return;
       }
       setState(() => _hdUrl = url);
@@ -1434,6 +1464,15 @@ class _YtmFullResArtState extends State<_YtmFullResArt> {
 
   @override
   Widget build(BuildContext context) {
+    final source = context.select<
+        AudioPlayerService,
+        ({String? providerAddonId, String? resolvedAddonTrackId})>(
+      (p) => (
+        providerAddonId: p.currentProviderAddonId,
+        resolvedAddonTrackId: p.currentResolvedAddonTrackId,
+      ),
+    );
+    _syncFetch(source.providerAddonId, source.resolvedAddonTrackId);
     return _TrackArt(
       imageUrl: _hdUrl ?? widget.track.displayImage,
       size: widget.size,

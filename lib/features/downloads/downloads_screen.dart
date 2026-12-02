@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/services/settings_service.dart';
@@ -23,8 +24,11 @@ class DownloadsScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: Colors.transparent, // Handled by AppShell
-      body: CustomScrollView(
-        slivers: [
+      body: SilkyScroll(
+        builder: (context, controller, physics, _) => CustomScrollView(
+          controller: controller,
+          physics: physics,
+          slivers: [
           // Header
           SliverToBoxAdapter(
             child: Padding(
@@ -135,6 +139,7 @@ class DownloadsScreen extends StatelessWidget {
             child: SizedBox(height: 100),
           ),
         ],
+      ),
       ),
     );
   }

@@ -464,7 +464,7 @@ class AddonTrack {
       artist: json['artist'] ?? json['artistName'] ?? 'Unknown Artist',
       album: json['album'] ?? json['albumTitle'],
       duration: durationSec,
-      artworkURL: json['artworkURL'] ?? json['albumCover'] ?? json['image'] ?? json['cover'],
+      artworkURL: extractArtworkUrl(json),
       isrc: isrc,
       format: json['format'],
       streamURL: json['streamURL'] ?? json['url'],
@@ -527,7 +527,7 @@ class AddonAlbum {
       id: json['id']?.toString() ?? '',
       title: json['title'] ?? 'Unknown Album',
       artist: json['artist'] ?? json['artistName'] ?? 'Unknown Artist',
-      artworkURL: json['artworkURL'] ?? json['cover'] ?? json['image'],
+      artworkURL: extractArtworkUrl(json),
       trackCount: json['trackCount'] ?? json['numberOfTracks'],
       year: json['year']?.toString(),
       tracks: (json['tracks'] ?? json['songs'] ?? json['songList']) != null
@@ -571,7 +571,7 @@ class AddonArtist {
     return AddonArtist(
       id: json['id']?.toString() ?? '',
       name: json['name'] ?? 'Unknown Artist',
-      artworkURL: json['artworkURL'] ?? json['image'],
+      artworkURL: extractArtworkUrl(json),
       genres: json['genres'] != null
           ? List<String>.from(json['genres'])
           : null,
@@ -626,7 +626,7 @@ class AddonPlaylist {
       id: json['id']?.toString() ?? '',
       title: json['title'] ?? 'Unknown Playlist',
       description: json['description'],
-      artworkURL: json['artworkURL'] ?? json['image'],
+      artworkURL: extractArtworkUrl(json),
       creator: json['creator'],
       trackCount: json['trackCount'],
       tracks: json['tracks'] != null
@@ -709,6 +709,8 @@ class AddonStreamResult {
   final AddonVideo? video;
   final AddonNotice? notice;
   final String? providerAddonId;
+  final String? artworkUrl;
+  final AddonTrack? resolvedTrack;
 
   AddonStreamResult({
     required this.url,
@@ -725,7 +727,25 @@ class AddonStreamResult {
     this.video,
     this.notice,
     this.providerAddonId,
+    this.artworkUrl,
+    this.resolvedTrack,
   });
+
+  String? get effectiveArtworkUrl {
+    final direct = artworkUrl?.trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    final resolved = resolvedTrack?.artworkURL?.trim();
+    if (resolved != null && resolved.isNotEmpty) return resolved;
+    return null;
+  }
+
+  /// Returns a copy of [track] with any missing metadata filled from this
+  /// stream result (without changing [track.id], title, artist, or addonId).
+  Track enrichTrack(Track track) => enrichTrackFromAddon(
+        track,
+        resolvedTrack,
+        artworkOverride: effectiveArtworkUrl,
+      );
 
   AddonStreamResult withProviderAddon(String addonId) => AddonStreamResult(
         url: url,
@@ -742,6 +762,27 @@ class AddonStreamResult {
         video: video,
         notice: notice,
         providerAddonId: addonId,
+        artworkUrl: artworkUrl,
+        resolvedTrack: resolvedTrack,
+      );
+
+  AddonStreamResult withResolvedTrack(AddonTrack? track) => AddonStreamResult(
+        url: url,
+        format: format,
+        quality: quality,
+        expiresAt: expiresAt,
+        codec: codec,
+        container: container,
+        manifest: manifest,
+        encrypted: encrypted,
+        sampleRate: sampleRate,
+        bitDepth: bitDepth,
+        chapters: chapters,
+        video: video,
+        notice: notice,
+        providerAddonId: providerAddonId,
+        artworkUrl: artworkUrl ?? track?.artworkURL,
+        resolvedTrack: track ?? resolvedTrack,
       );
 
   StreamQualityTier get qualityTier {
@@ -835,6 +876,87 @@ class AddonStreamResult {
           ? AddonNotice.fromJson(
               Map<String, dynamic>.from(json['notice'] as Map))
           : null,
+      artworkUrl: extractArtworkUrl(json),
     );
   }
+}
+
+/// Extracts a cover artwork URL across common Eclipse/server-addon JSON keys.
+String? extractArtworkUrl(Map json) {
+  final raw = json['artworkURL'] ??
+      json['artworkUrl'] ??
+      json['albumCover'] ??
+      json['coverUrl'] ??
+      json['coverURL'] ??
+      json['cover'] ??
+      json['image'] ??
+      json['thumbnail'] ??
+      json['thumbnailUrl'] ??
+      json['artworkUrl100'];
+  if (raw == null) return null;
+  final str = raw.toString().trim();
+  return str.isEmpty ? null : str;
+}
+
+/// Fills missing cover art, album title, ISRC, duration, and addon track ID on
+/// [track] from a resolved [AddonTrack] and/or explicit [artworkOverride].
+Track enrichTrackFromAddon(
+  Track track,
+  AddonTrack? resolved, {
+  String? artworkOverride,
+}) {
+  final coverCandidate =
+      (artworkOverride != null && artworkOverride.trim().isNotEmpty)
+          ? artworkOverride.trim()
+          : resolved?.artworkURL?.trim();
+  final hasCover =
+      track.albumCover != null && track.albumCover!.trim().isNotEmpty;
+  final newCover =
+      (!hasCover && coverCandidate != null && coverCandidate.isNotEmpty)
+          ? coverCandidate
+          : null;
+
+  final hasAlbum =
+      track.albumTitle != null && track.albumTitle!.trim().isNotEmpty;
+  final resolvedAlbum = resolved?.album?.trim();
+  final newAlbum =
+      (!hasAlbum && resolvedAlbum != null && resolvedAlbum.isNotEmpty)
+          ? resolvedAlbum
+          : null;
+
+  final hasIsrc = track.isrc != null && track.isrc!.trim().isNotEmpty;
+  final resolvedIsrc = resolved?.isrc?.trim();
+  final newIsrc =
+      (!hasIsrc && resolvedIsrc != null && resolvedIsrc.isNotEmpty)
+          ? resolvedIsrc
+          : null;
+
+  final hasDur = track.duration != null && track.duration! > 0;
+  final resolvedDur = resolved?.duration;
+  final newDur =
+      (!hasDur && resolvedDur != null && resolvedDur > 0) ? resolvedDur : null;
+
+  final hasAddonTrackId =
+      track.addonTrackId != null && track.addonTrackId!.trim().isNotEmpty;
+  final resolvedId = resolved?.id.trim();
+  final newAddonTrackId =
+      (!hasAddonTrackId && resolvedId != null && resolvedId.isNotEmpty)
+          ? resolvedId
+          : null;
+
+  if (newCover == null &&
+      newAlbum == null &&
+      newIsrc == null &&
+      newDur == null &&
+      newAddonTrackId == null) {
+    return track;
+  }
+
+  return track.copyWith(
+    albumCover: newCover,
+    albumTitle: newAlbum,
+    isrc: newIsrc,
+    duration: newDur,
+    addonTrackId: newAddonTrackId,
+  );
 }

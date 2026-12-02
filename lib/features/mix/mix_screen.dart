@@ -9,6 +9,7 @@ import '../../core/recommendations/recommendation_service.dart';
 import '../../core/recommendations/resolved_shelf.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/utils/app_toast.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 import '../player/player_bar.dart';
 import '../shared/media_card.dart';
 import '../shared/track_list_tile.dart';
@@ -320,9 +321,13 @@ class _MixScreenState extends State<MixScreen> {
         ),
         Expanded(
           child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(8, 24, 24, 24),
-              children: _rows(),
+            child: SilkyScroll(
+              builder: (context, controller, physics, _) => ListView(
+                controller: controller,
+                physics: physics,
+                padding: const EdgeInsets.fromLTRB(8, 24, 24, 24),
+                children: _rows(),
+              ),
             ),
           ),
         ),
@@ -333,17 +338,21 @@ class _MixScreenState extends State<MixScreen> {
   Widget _mobile(BuildContext context) {
     return SafeArea(
       bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 56, 16, 16),
-        children: [
-          Center(child: _collage(220)),
-          const SizedBox(height: 24),
-          _titleBlock(TextAlign.center),
-          const SizedBox(height: 20),
-          _actions(),
-          const SizedBox(height: 16),
-          ..._rows(),
-        ],
+      child: SilkyScroll(
+        builder: (context, controller, physics, _) => ListView(
+          controller: controller,
+          physics: physics,
+          padding: const EdgeInsets.fromLTRB(16, 56, 16, 16),
+          children: [
+            Center(child: _collage(220)),
+            const SizedBox(height: 24),
+            _titleBlock(TextAlign.center),
+            const SizedBox(height: 20),
+            _actions(),
+            const SizedBox(height: 16),
+            ..._rows(),
+          ],
+        ),
       ),
     );
   }

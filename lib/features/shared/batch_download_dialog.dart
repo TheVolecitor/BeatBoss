@@ -89,11 +89,20 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
       await Future.wait(batch.map((track) async {
         try {
           // Fetch stream URL from the corresponding addon
-          final streamResult = await addonService.getStreamResult(track.id, addonId: track.addonId);
+          final streamResult = await addonService.getStreamResult(
+            track.addonTrackId ?? track.id,
+            addonId: track.addonId,
+            isrc: track.isrc,
+            title: track.title,
+            artist: track.artist,
+          );
           final streamUrl = streamResult?.url;
 
-          if (streamUrl != null) {
-            await dlService.downloadTrack(track: track, streamUrl: streamUrl);
+          if (streamUrl != null && streamUrl.isNotEmpty) {
+            await dlService.downloadTrack(
+              track: streamResult!.enrichTrack(track),
+              streamUrl: streamUrl,
+            );
             if (mounted) setState(() => _completed++);
           } else {
             if (mounted) setState(() => _failed++);

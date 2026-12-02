@@ -20,6 +20,7 @@ import 'download_manager_service.dart';
 import 'queue_model.dart';
 import 'settings_service.dart';
 import 'stream_cache_service.dart';
+import 'youtube_music_addon_handler.dart';
 
 enum LoopMode { off, all, one }
 
@@ -125,6 +126,7 @@ class AppAudioHandler {
   Player? _crossfadePlayer;
   Timer? _crossfadeTimer;
   bool _isCrossfading = false;
+  bool _isPreparingCrossfade = false;
   double _userVolume = 0.8;
 
   // Cache / prefetch state
@@ -153,6 +155,10 @@ class AppAudioHandler {
   int _lastRequestId = 0;
   AddonStreamResult? _currentStreamResult;
   AddonStreamResult? get currentStreamResult => _currentStreamResult;
+
+  String? _resolvedProviderAddonId;
+  String? get resolvedProviderAddonId =>
+      _resolvedProviderAddonId ?? _currentStreamResult?.providerAddonId;
 
   String? _currentSourcePath;
   String? get currentSourcePath => _currentSourcePath;
@@ -842,6 +848,115 @@ class AppAudioHandler {
     _activeHandle = null;
   }
 
+  Track _mergeStreamMetadata(Track track, AddonStreamResult? streamResult) =>
+      streamResult?.enrichTrack(track) ?? track;
+
+  bool _needsArtworkUpgrade(Track track, {String? providerAddonId}) {
+    final cover = track.albumCover?.trim() ?? '';
+    if (cover.isEmpty || cover.contains('i.ytimg.com')) return true;
+    final effectiveProvider = providerAddonId ?? track.addonId;
+    return track.addonId == 'imported' &&
+        effectiveProvider == YouTubeMusicAddonHandler.addonId;
+  }
+
+  Future<void> _applyTrackMetadata(int index, Track updated) async {
+    if (!_q.updateTrack(index, updated)) return;
+    _broadcastQueue();
+    if (index == _q.currentIndex) {
+      final playerDur = _playerInstance?.state.duration ?? Duration.zero;
+      final trackDur = playerDur > Duration.zero
+          ? playerDur
+          : (updated.duration != null && updated.duration! > 0)
+              ? Duration(seconds: updated.duration!)
+              : Duration.zero;
+      _currentTrackController
+          .add(CurrentTrackEvent(track: updated, duration: trackDur));
+      await _updateMediaSession(updated, duration: trackDur);
+      _homeWidget.update(
+        track: updated,
+        isPlaying: _playerInstance?.state.playWhenReady ?? true,
+      );
+    }
+  }
+
+  Future<void> _enrichArtworkInBackground(
+    int requestId,
+    int index,
+    Track track, {
+    String? providerAddonId,
+  }) async {
+    try {
+      String? directArt;
+      AddonTrack? resolvedMeta;
+      var effectiveAddonId =
+          providerAddonId ?? (track.addonId != 'imported' ? track.addonId : null);
+
+      var knownTrackId = track.addonTrackId?.trim().isNotEmpty == true
+          ? track.addonTrackId!.trim()
+          : (track.addonId != null && track.addonId != 'imported'
+              ? track.id
+              : null);
+
+      if (knownTrackId != null &&
+          knownTrackId.isNotEmpty &&
+          effectiveAddonId != null &&
+          effectiveAddonId.isNotEmpty) {
+        directArt = await _addonService.getTrackArtwork(
+          knownTrackId,
+          addonId: effectiveAddonId,
+        );
+      }
+
+      final hasExistingCover =
+          (track.albumCover ?? '').trim().isNotEmpty;
+      if ((directArt == null || directArt.trim().isEmpty) &&
+          !hasExistingCover) {
+        resolvedMeta = await _addonService.resolveTrackMetadata(
+          isrc: track.isrc,
+          title: track.title,
+          artist: track.artist,
+          preferredAddonId: providerAddonId,
+        );
+        if (resolvedMeta != null) {
+          effectiveAddonId ??= resolvedMeta.addonId;
+          if ((resolvedMeta.artworkURL?.trim() ?? '').isEmpty) {
+            directArt = await _addonService.getTrackArtwork(
+              resolvedMeta.id,
+              addonId: resolvedMeta.addonId,
+            );
+          }
+        }
+      }
+
+      if (requestId != _lastRequestId) return;
+      if (effectiveAddonId != null && effectiveAddonId.isNotEmpty) {
+        _resolvedProviderAddonId ??= effectiveAddonId;
+      }
+      final current = _q.current;
+      if (current == null || current.id != track.id) return;
+
+      var merged = enrichTrackFromAddon(
+        current,
+        resolvedMeta,
+        artworkOverride: directArt,
+      );
+      final hd = directArt?.trim();
+      if (hd != null &&
+          hd.isNotEmpty &&
+          hd != merged.albumCover &&
+          (current.addonId == 'imported' ||
+              (current.albumCover ?? '').contains('i.ytimg.com') ||
+              (current.albumCover ?? '').isEmpty)) {
+        merged = merged.copyWith(albumCover: hd);
+      }
+      if (!identical(merged, current)) {
+        await _applyTrackMetadata(_q.currentIndex, merged);
+      }
+    } catch (e) {
+      print('[AudioHandler] Background artwork resolve failed: $e');
+    }
+  }
+
   Future<void> _playQueueItem(int index) async {
     if (index < 0 || index >= _q.length) return;
     _cancelCrossfade();
@@ -861,6 +976,7 @@ class AppAudioHandler {
 
     _isSwitchingTrack = true;
     _currentStreamResult = null;
+    _resolvedProviderAddonId = null;
     _currentSourcePath = null;
     _broadcastState();
     _maybeTopUp();
@@ -958,6 +1074,25 @@ class AppAudioHandler {
         throw Exception('Empty audio URL returned');
       }
 
+      if (_currentStreamResult?.providerAddonId != null) {
+        _resolvedProviderAddonId = _currentStreamResult!.providerAddonId;
+      }
+      var activeTrack = _mergeStreamMetadata(track, _currentStreamResult);
+      if (!identical(activeTrack, track)) {
+        await _applyTrackMetadata(index, activeTrack);
+      }
+      if (_needsArtworkUpgrade(
+        activeTrack,
+        providerAddonId: _currentStreamResult?.providerAddonId,
+      )) {
+        unawaited(_enrichArtworkInBackground(
+          requestId,
+          index,
+          activeTrack,
+          providerAddonId: _currentStreamResult?.providerAddonId,
+        ));
+      }
+
       _currentSourcePath = audioUrl;
 
       // DASH check
@@ -1034,10 +1169,11 @@ class AppAudioHandler {
               ? null
               : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
           extras: {
-            'title': track.title,
-            'artist': track.artist,
-            if (track.albumTitle != null && track.albumTitle!.isNotEmpty)
-              'album': track.albumTitle,
+            'title': activeTrack.title,
+            'artist': activeTrack.artist,
+            if (activeTrack.albumTitle != null &&
+                activeTrack.albumTitle!.isNotEmpty)
+              'album': activeTrack.albumTitle,
           },
         ),
         play: true,
@@ -1067,8 +1203,10 @@ class AppAudioHandler {
 
   void _cancelCrossfade() {
     _crossfadeTimer?.cancel();
+    _crossfadeTimer?.cancel();
     _crossfadeTimer = null;
     _isCrossfading = false;
+    _isPreparingCrossfade = false;
     final cp = _crossfadePlayer;
     _crossfadePlayer = null;
     if (cp != null) {
@@ -1087,7 +1225,12 @@ class AppAudioHandler {
     if (_settingsService.bitPerfectMode) return;
     final crossfadeSec = _settingsService.crossfadeDuration;
     if (crossfadeSec <= 0) return;
-    if (_isCrossfading || _isSwitchingTrack || _isAdvancing) return;
+    if (_isCrossfading ||
+        _isPreparingCrossfade ||
+        _isSwitchingTrack ||
+        _isAdvancing) {
+      return;
+    }
     if (_loopMode == LoopMode.one) return;
 
     final dur = _playerInstance?.state.duration;
@@ -1102,7 +1245,7 @@ class AppAudioHandler {
   }
 
   Future<void> _startCrossfade(int crossfadeSec) async {
-    if (_isCrossfading || _isSwitchingTrack) return;
+    if (_isCrossfading || _isPreparingCrossfade || _isSwitchingTrack) return;
     if (_settingsService.bitPerfectMode) return;
     final nextIndex = _q.hasNext
         ? _q.currentIndex + 1
@@ -1113,6 +1256,7 @@ class AppAudioHandler {
     final outgoing = _playerInstance;
     if (outgoing == null) return;
     final int sourceRequestId = _lastRequestId;
+    _isPreparingCrossfade = true;
 
     Player? incoming;
     try {
@@ -1163,7 +1307,6 @@ class AppAudioHandler {
       }
 
       incoming = _createPlayer();
-      _crossfadePlayer = incoming;
       await _configurePlayer(incoming);
       await incoming.setVolume(0.0);
 
@@ -1182,23 +1325,46 @@ class AppAudioHandler {
           _isSwitchingTrack ||
           _settingsService.bitPerfectMode) {
         await incoming.dispose();
-        if (_crossfadePlayer == incoming) _crossfadePlayer = null;
         return;
       }
 
+      // Immediately detach listeners from `outgoing` and promote `incoming` to
+      // `_playerInstance` so `outgoing` reaching EOF can never fire
+      // `_handleTrackCompletion` and double-skip track #2 -> #3.
+      for (final sub in _subscriptions) {
+        sub.cancel();
+      }
+      _subscriptions.clear();
+      try {
+        await outgoing.setMediaSession(null);
+      } catch (_) {}
+
       _isCrossfading = true;
+      _crossfadePlayer = outgoing;
+      _playerInstance = incoming;
+      _lastRequestId++;
+      final int fadeRequestId = _lastRequestId;
+
       _q.currentIndex = nextIndex;
       _currentStreamResult = nextStreamResult;
+      _resolvedProviderAddonId = nextStreamResult?.providerAddonId;
       _currentSourcePath = audioUrl;
       _releaseCacheHandle();
 
-      final trackDur = (nextTrack.duration != null && nextTrack.duration! > 0)
-          ? Duration(seconds: nextTrack.duration!)
+      final activeNext = _mergeStreamMetadata(nextTrack, nextStreamResult);
+      if (!identical(activeNext, nextTrack)) {
+        _q.updateTrack(nextIndex, activeNext);
+      }
+
+      final trackDur = (activeNext.duration != null && activeNext.duration! > 0)
+          ? Duration(seconds: activeNext.duration!)
           : Duration.zero;
+      _setupPlayerListeners(incoming);
+      await _updateMediaSession(activeNext, duration: trackDur);
       _currentTrackController
-          .add(CurrentTrackEvent(track: nextTrack, duration: trackDur));
+          .add(CurrentTrackEvent(track: activeNext, duration: trackDur));
       _homeWidget.update(
-        track: nextTrack,
+        track: activeNext,
         isPlaying: true,
       );
       _homeWidget.updateProgress(
@@ -1206,17 +1372,33 @@ class AppAudioHandler {
         duration: trackDur,
       );
       _broadcastQueue();
+      _broadcastState();
       _maybeTopUp();
+      if (_needsArtworkUpgrade(
+        activeNext,
+        providerAddonId: nextStreamResult?.providerAddonId,
+      )) {
+        unawaited(_enrichArtworkInBackground(
+          fadeRequestId,
+          nextIndex,
+          activeNext,
+          providerAddonId: nextStreamResult?.providerAddonId,
+        ));
+      }
 
-      final totalMs = math.max(1000, crossfadeSec * 1000);
+      final outDur = outgoing.state.duration;
+      final outRemainingMs = outDur > outgoing.state.position
+          ? (outDur - outgoing.state.position).inMilliseconds
+          : crossfadeSec * 1000;
+      final totalMs = outRemainingMs.clamp(500, crossfadeSec * 1000);
       final startedAt = DateTime.now();
 
       _crossfadeTimer?.cancel();
       _crossfadeTimer =
           Timer.periodic(const Duration(milliseconds: 50), (timer) async {
         if (!_isCrossfading ||
-            _crossfadePlayer != incoming ||
-            sourceRequestId != _lastRequestId ||
+            _crossfadePlayer != outgoing ||
+            fadeRequestId != _lastRequestId ||
             _settingsService.bitPerfectMode) {
           timer.cancel();
           return;
@@ -1238,23 +1420,9 @@ class AppAudioHandler {
           _crossfadeTimer = null;
           _isCrossfading = false;
           _crossfadePlayer = null;
-
-          // Release OS MediaSession on outgoing before activating on incoming.
-          try {
-            await outgoing.setMediaSession(null);
-          } catch (_) {}
-
-          for (final sub in _subscriptions) {
-            sub.cancel();
-          }
-          _subscriptions.clear();
-          _playerInstance = incoming;
-          _lastRequestId++;
-          _setupPlayerListeners(incoming!);
-          await incoming.setVolume((_userVolume * 100.0).clamp(0.0, 100.0));
-          await _updateMediaSession(nextTrack, duration: trackDur);
-          _broadcastState();
-
+          await incoming!
+              .setVolume((_userVolume * 100.0).clamp(0.0, 100.0))
+              .catchError((_) {});
           try {
             await outgoing.stop();
             await outgoing.dispose();
@@ -1266,13 +1434,19 @@ class AppAudioHandler {
       _isCrossfading = false;
       _crossfadeTimer?.cancel();
       _crossfadeTimer = null;
-      if (incoming != null && _crossfadePlayer == incoming) {
+      if (_crossfadePlayer == outgoing) {
         _crossfadePlayer = null;
+      }
+      if (incoming != null && _playerInstance != incoming) {
         incoming.dispose().catchError((_) {});
       }
-      outgoing
-          .setVolume((_userVolume * 100.0).clamp(0.0, 100.0))
-          .catchError((_) {});
+      if (_playerInstance == outgoing) {
+        outgoing
+            .setVolume((_userVolume * 100.0).clamp(0.0, 100.0))
+            .catchError((_) {});
+      }
+    } finally {
+      _isPreparingCrossfade = false;
     }
   }
 

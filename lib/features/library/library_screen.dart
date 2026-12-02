@@ -11,6 +11,7 @@ import '../../core/models/models.dart';
 import '../shared/track_list_tile.dart';
 import '../shared/batch_download_dialog.dart';
 import '../../core/utils/app_toast.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 import '../favourites/favourites_screen.dart';
 import '../downloads/downloads_screen.dart';
 import '../import/playlist_import_dialog.dart';
@@ -388,22 +389,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ],
                     ),
                   )
-                : AnimationLimiter(
-                    child: ListView.builder(
+                : SilkyScroll(
+                    builder: (context, controller, physics, _) =>
+                        ListView.builder(
+                      controller: controller,
+                      physics: physics,
                       itemCount: libs.length,
-                      itemBuilder: (context, index) {
-                        return AnimationConfiguration.staggeredList(
-                          position: index,
-                          duration: const Duration(milliseconds: 280),
-                          child: SlideAnimation(
-                            verticalOffset: 24.0,
-                            child: FadeInAnimation(
-                              child: _buildLibraryItem(
-                                  libs[index], isDark, true, settings),
-                            ),
-                          ),
-                        );
-                      },
+                      itemBuilder: (context, index) => _buildLibraryItem(
+                        libs[index],
+                        isDark,
+                        true,
+                        settings,
+                      ),
                     ),
                   ),
           ),
@@ -478,25 +475,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ],
                         ),
                       )
-                    : AnimationLimiter(
-                        child: ListView.builder(
+                    : SilkyScroll(
+                        builder: (context, controller, physics, _) =>
+                            ListView.builder(
+                          controller: controller,
+                          physics: physics,
                           itemCount: _addonLibraries.length,
-                          itemBuilder: (context, index) {
-                            return AnimationConfiguration.staggeredList(
-                              position: index,
-                              duration: const Duration(milliseconds: 280),
-                              child: SlideAnimation(
-                                verticalOffset: 24.0,
-                                child: FadeInAnimation(
-                                  child: _buildLibraryItem(
-                                      _addonLibraries[index],
-                                      isDark,
-                                      false,
-                                      settings),
-                                ),
-                              ),
-                            );
-                          },
+                          itemBuilder: (context, index) => _buildLibraryItem(
+                            _addonLibraries[index],
+                            isDark,
+                            false,
+                            settings,
+                          ),
                         ),
                       ),
           ),
@@ -795,8 +785,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
                 OutlinedButton.icon(
                   onPressed: () {
-                    final shuffled = List<Track>.from(tracks)..shuffle();
-                    player.playAll(shuffled);
+                    player.playAllShuffled(tracks);
                   },
                   icon: const Icon(Icons.shuffle_rounded, size: 18),
                   label: const Text('Shuffle'),
@@ -847,19 +836,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               color: isDark ? Colors.white54 : Colors.black45),
                         ),
                       )
-                    : ListView.builder(
-                        itemCount: tracks.length,
-                        itemBuilder: (context, index) {
-                          return TrackListTile(
-                            track: tracks[index],
-                            tracks: tracks,
-                            index: index,
-                            libraryId: _selectedLibrary!.id,
-                            onPlay: () =>
-                                player.playAll(tracks.sublist(index)),
-                            onRemove: () => _removeTrackFromLibrary(index),
-                          );
-                        },
+                    : SilkyScroll(
+                        builder: (context, controller, physics, _) =>
+                            ListView.builder(
+                          controller: controller,
+                          physics: physics,
+                          itemCount: tracks.length,
+                          itemBuilder: (context, index) {
+                            return TrackListTile(
+                              track: tracks[index],
+                              tracks: tracks,
+                              index: index,
+                              libraryId: _selectedLibrary!.id,
+                              onPlay: () =>
+                                  player.playAll(tracks.sublist(index)),
+                              onRemove: () => _removeTrackFromLibrary(index),
+                            );
+                          },
+                        ),
                       ),
           ),
         ],

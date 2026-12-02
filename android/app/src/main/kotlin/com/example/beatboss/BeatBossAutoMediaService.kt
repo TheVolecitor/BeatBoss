@@ -78,7 +78,11 @@ class BeatBossAutoMediaService : MediaBrowserServiceCompat() {
                 items.add(browsableItem(DOWNLOADS_ID, "Downloads", "$dlCount tracks"))
             }
             parentId == QUEUE_ID -> {
-                loadTrackItems(prefs.getString(KEY_QUEUE, null), "queue", items)
+                loadOrderedQueueItems(
+                    prefs.getString(KEY_QUEUE, null),
+                    prefs.getInt(KEY_QUEUE_INDEX, -1),
+                    items,
+                )
             }
             parentId == FAVOURITES_ID -> {
                 loadTrackItems(prefs.getString(KEY_FAVOURITES, null), "fav", items)
@@ -177,15 +181,115 @@ class BeatBossAutoMediaService : MediaBrowserServiceCompat() {
             PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
             PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
             PlaybackStateCompat.ACTION_SEEK_TO or
+            PlaybackStateCompat.ACTION_SKIP_TO_QUEUE_ITEM or
             PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
             PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
 
         mediaSession.setPlaybackState(
             PlaybackStateCompat.Builder()
                 .setActions(actions)
+                .setActiveQueueItemId(prefs.getInt(KEY_QUEUE_INDEX, -1).toLong())
                 .setState(state, positionMs, if (isPlaying) 1.0f else 0f)
                 .build(),
         )
+        syncSessionQueue(prefs)
+    }
+
+    private fun syncSessionQueue(prefs: android.content.SharedPreferences) {
+        val raw = prefs.getString(KEY_QUEUE, null)
+        val curIdx = prefs.getInt(KEY_QUEUE_INDEX, -1)
+        if (raw.isNullOrEmpty()) {
+            mediaSession.setQueue(emptyList())
+            mediaSession.setQueueTitle("Queue")
+            return
+        }
+        try {
+            val arr = JSONArray(raw)
+            val queueItems = mutableListOf<MediaSessionCompat.QueueItem>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val title = obj.optString("title", "Unknown")
+                val artist = obj.optString("artist", "")
+                val art = obj.optString("art", "")
+                val desc = MediaDescriptionCompat.Builder()
+                    .setMediaId("queue:$i")
+                    .setTitle(if (i == curIdx) "▶ $title" else title)
+                    .setSubtitle(artist)
+                    .apply {
+                        if (art.startsWith("http://") || art.startsWith("https://")) {
+                            setIconUri(Uri.parse(art))
+                        }
+                    }
+                    .build()
+                queueItems.add(MediaSessionCompat.QueueItem(desc, i.toLong()))
+            }
+            mediaSession.setQueue(queueItems)
+            val nextIdx = curIdx + 1
+            val upNextTitle = if (nextIdx in 0 until arr.length()) {
+                val nextObj = arr.optJSONObject(nextIdx)
+                val nextName = nextObj?.optString("title", "") ?: ""
+                if (nextName.isNotEmpty()) "Up Next: $nextName" else "Queue"
+            } else {
+                "Queue"
+            }
+            mediaSession.setQueueTitle(upNextTitle)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadOrderedQueueItems(
+        rawJson: String?,
+        curIdx: Int,
+        out: MutableList<MediaBrowserCompat.MediaItem>,
+    ) {
+        if (rawJson.isNullOrEmpty()) return
+        try {
+            val arr = JSONArray(rawJson)
+            if (arr.length() == 0) return
+
+            fun addEntry(i: Int, labelPrefix: String?, subPrefix: String?) {
+                val obj = arr.optJSONObject(i) ?: return
+                val title = obj.optString("title", "Unknown")
+                val artist = obj.optString("artist", "")
+                val art = obj.optString("art", "")
+                val displayTitle = if (labelPrefix != null) "$labelPrefix $title" else title
+                val displaySub = if (subPrefix != null && artist.isNotEmpty()) {
+                    "$subPrefix · $artist"
+                } else {
+                    subPrefix ?: artist
+                }
+                val desc = MediaDescriptionCompat.Builder()
+                    .setMediaId("queue:$i")
+                    .setTitle(displayTitle)
+                    .setSubtitle(displaySub)
+                    .apply {
+                        if (art.startsWith("http://") || art.startsWith("https://")) {
+                            setIconUri(Uri.parse(art))
+                        }
+                    }
+                    .build()
+                out.add(
+                    MediaBrowserCompat.MediaItem(
+                        desc,
+                        MediaBrowserCompat.MediaItem.FLAG_PLAYABLE,
+                    ),
+                )
+            }
+
+            if (curIdx in 0 until arr.length()) {
+                // Pin Now Playing first, then Up Next, then previously played tracks.
+                addEntry(curIdx, "▶", "Now Playing")
+                for (i in (curIdx + 1) until arr.length()) {
+                    addEntry(i, null, if (i == curIdx + 1) "Up Next" else null)
+                }
+                for (i in 0 until curIdx) {
+                    addEntry(i, null, "Played")
+                }
+            } else {
+                loadTrackArray(arr, "queue", out)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun browsableItem(
@@ -254,6 +358,9 @@ class BeatBossAutoMediaService : MediaBrowserServiceCompat() {
         override fun onSkipToNext() = dispatch("next")
         override fun onSkipToPrevious() = dispatch("previous")
         override fun onSeekTo(pos: Long) = dispatch("seekTo", arg = pos.toString())
+        override fun onSkipToQueueItem(id: Long) {
+            if (id >= 0) dispatch("playMediaId", arg = "queue:$id")
+        }
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
             if (!mediaId.isNullOrEmpty()) dispatch("playMediaId", arg = mediaId)
         }
@@ -277,6 +384,7 @@ class BeatBossAutoMediaService : MediaBrowserServiceCompat() {
 
         const val PREFS_NAME = "beatboss_auto_prefs"
         const val KEY_QUEUE = "auto_queue"
+        const val KEY_QUEUE_INDEX = "auto_queue_index"
         const val KEY_FAVOURITES = "auto_favourites"
         const val KEY_PLAYLISTS = "auto_playlists"
         const val KEY_DOWNLOADS = "auto_downloads"
@@ -314,10 +422,11 @@ object BeatBossAutoBridge {
     @Volatile
     private var pendingCommand: JSONObject? = null
 
-    fun saveQueue(context: Context, json: String) {
+    fun saveQueue(context: Context, json: String, currentIndex: Int = -1) {
         context.getSharedPreferences(BeatBossAutoMediaService.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(BeatBossAutoMediaService.KEY_QUEUE, json)
+            .putInt(BeatBossAutoMediaService.KEY_QUEUE_INDEX, currentIndex)
             .apply()
         BeatBossAutoMediaService.notifyUpdated(
             BeatBossAutoMediaService.ROOT_ID,

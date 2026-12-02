@@ -359,15 +359,16 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
             
             final cloudLibs = snapshot.data ?? [];
             final localLibs = context.read<LocalLibraryService>().getLibraries();
-            
-            if (cloudLibs.isEmpty && localLibs.isEmpty) {
-              return const Center(child: Text('No libraries found.'));
-            }
+            final hasAny = cloudLibs.isNotEmpty || localLibs.isNotEmpty;
 
             return Column(
               children: [
-                const Text('Select Library to Import Into:',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(
+                  hasAny
+                      ? 'Select Library to Import Into:'
+                      : 'No libraries found. Create one below to import into:',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 10),
                 Expanded(
                   child: ListView(
@@ -396,26 +397,29 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                               trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                             )),
                       ],
-                      const Divider(),
+                      if (hasAny) const Divider(),
                       ListTile(
                         leading: Icon(Icons.add_circle_outline, color: AppTheme.primaryGreen),
                         title: const Text('Create New Local Library'),
                         onTap: () async {
+                          final localLibService =
+                              context.read<LocalLibraryService>();
                           final nameController = TextEditingController();
                           final name = await showDialog<String>(
                             context: context,
-                            builder: (context) => AlertDialog(
+                            builder: (dialogContext) => AlertDialog(
                               title: const Text('New Library Name'),
                               content: TextField(controller: nameController, autofocus: true),
                               actions: [
-                                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                                TextButton(onPressed: () => Navigator.pop(context, nameController.text), child: const Text('Create')),
+                                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+                                TextButton(onPressed: () => Navigator.pop(dialogContext, nameController.text), child: const Text('Create')),
                               ],
                             ),
                           );
-                          if (name != null && name.isNotEmpty) {
-                             final newLib = await context.read<LocalLibraryService>().createLibrary(name);
-                             _startImport(newLib.id);
+                          final cleanName = name?.trim() ?? '';
+                          if (cleanName.isNotEmpty && mounted) {
+                             final newLib = await localLibService.createLibrary(cleanName);
+                             if (mounted) _startImport(newLib.id);
                           }
                         },
                       ),

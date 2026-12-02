@@ -80,15 +80,22 @@ class AudioPlayerService with ChangeNotifier {
   }
 
   String? get providerAddonName {
-    final id = _providerAddonId ??
-        _handler.currentStreamResult?.providerAddonId ??
-        _currentTrack?.addonId;
+    final id = currentProviderAddonId;
     if (id == null || id.isEmpty) return null;
     final match =
         _addonService.installedAddons.where((a) => a.id == id).firstOrNull;
     if (match != null) return _addonService.displayNameFor(match);
     return id;
   }
+
+  String? get currentProviderAddonId =>
+      _providerAddonId ??
+      _handler.resolvedProviderAddonId ??
+      _currentTrack?.addonId;
+
+  String? get currentResolvedAddonTrackId =>
+      _handler.currentStreamResult?.resolvedTrack?.id ??
+      _currentTrack?.addonTrackId;
 
   // Lyrics
   List<LyricLine> _lyrics = [];
@@ -227,7 +234,8 @@ class AudioPlayerService with ChangeNotifier {
     _handler.currentTrackStream.listen((event) {
       final track = event.track;
       if (track != null) {
-        final previousId = _currentTrack?.id;
+        final previousTrack = _currentTrack;
+        final previousId = previousTrack?.id;
         _currentTrack = track;
         _duration = event.duration;
         if (_currentTrack?.id != previousId) {
@@ -242,6 +250,11 @@ class AudioPlayerService with ChangeNotifier {
           _hasScrobbled = false;
           _lastFmService.updateNowPlaying(track);
           _listenBrainzService?.updateNowPlaying(track);
+          _updateDiscordPresence(debounced: true);
+        } else if (previousTrack?.albumCover != track.albumCover &&
+            track.albumCover != null &&
+            track.albumCover!.trim().isNotEmpty) {
+          _historyService.addPlayed(track);
           _updateDiscordPresence(debounced: true);
         }
       } else {

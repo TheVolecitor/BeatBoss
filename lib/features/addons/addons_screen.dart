@@ -8,6 +8,7 @@ import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/platform_helper.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'addon_install_dialog.dart';
 
@@ -124,8 +125,11 @@ class AddonsScreen extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
+          child: SilkyScroll(
+            builder: (context, controller, physics, _) => ListView.builder(
+              controller: controller,
+              physics: physics,
+              padding: const EdgeInsets.all(16),
             itemCount: total,
             itemBuilder: (context, index) {
               final addon = addonService.installedAddons[index];
@@ -154,6 +158,7 @@ class AddonsScreen extends StatelessWidget {
                 ),
               );
             },
+          ),
           ),
         ),
       ],

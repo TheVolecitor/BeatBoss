@@ -272,7 +272,10 @@ class RecommendationService extends ChangeNotifier {
 
   String similarArtistsShelfId(String artist) => 'fans:${normalizeKeyPart(artist)}';
 
-  /// "Fans also like <artist>": artists similar to [artist].
+  static String similarArtistsTitle(String artist) =>
+      'Fans who like $artist also like';
+
+  /// "Fans who like <artist> also like": artists similar to [artist].
   Future<RecShelf?> similarArtistsShelf(String artist, {bool force = false}) async {
     if (!sourceEnabled) return null;
     final id = similarArtistsShelfId(artist);
@@ -281,7 +284,7 @@ class RecommendationService extends ChangeNotifier {
       force: force,
       build: () async => RecShelf(
         id: id,
-        title: 'Fans also like $artist',
+        title: similarArtistsTitle(artist),
         kind: ShelfKind.artists,
         artists: await similarArtistsOf(artist, limit: 20),
         fetchedAt: DateTime.now(),

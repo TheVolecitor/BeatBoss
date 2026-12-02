@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -149,9 +150,98 @@ Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {
 
 
 
-/// Downloads [url] to [tempPath] with automatic Range-resume retries (up to 4
-/// attempts), inactivity/receive timeouts, and Content-Length verification.
-/// Returns the server's `Content-Type` header if present.
+const int _downloadChunkSize = 512 * 1024;
+const int _maxConcurrentChunks = 4;
+
+int? _parseContentRangeTotal(String? header) {
+  if (header == null || !header.contains('/')) return null;
+  final rawTotal = header.split('/').last.trim();
+  if (rawTotal == '*') return null;
+  final parsed = int.tryParse(rawTotal);
+  return (parsed != null && parsed > 0) ? parsed : null;
+}
+
+void _throwIfCancelled(CancelToken cancelToken, String url) {
+  if (cancelToken.isCancelled) {
+    throw DioException.requestCancelled(
+      requestOptions: RequestOptions(path: url),
+      reason: cancelToken.cancelError?.error ?? 'Cancelled',
+    );
+  }
+}
+
+Future<String?> _streamSingleResponse({
+  required Response<ResponseBody> response,
+  required File file,
+  required String url,
+  required CancelToken cancelToken,
+  required void Function(int received, int total) onProgress,
+  int baseOffset = 0,
+  int? expectedTotal,
+}) async {
+  final contentType = response.headers.value('content-type');
+  expectedTotal ??= _parseContentRangeTotal(response.headers.value('content-range'));
+  if (expectedTotal == null) {
+    final cl = int.tryParse(response.headers.value('content-length') ?? '');
+    if (cl != null && cl > 0) {
+      expectedTotal = baseOffset + cl;
+    }
+  }
+
+  final stream = response.data?.stream;
+  if (stream == null) {
+    throw const HttpException('Empty response stream from server');
+  }
+
+  IOSink? sink;
+  try {
+    sink = file.openWrite(
+      mode: baseOffset > 0 ? FileMode.append : FileMode.write,
+    );
+    int writtenThisAttempt = 0;
+
+    await for (final chunk in stream.timeout(
+      const Duration(seconds: 30),
+      onTimeout: (sinkCtrl) {
+        sinkCtrl.addError(
+          TimeoutException('Stream stalled for 30s during download'),
+        );
+        sinkCtrl.close();
+      },
+    )) {
+      _throwIfCancelled(cancelToken, url);
+      sink.add(chunk);
+      writtenThisAttempt += chunk.length;
+      onProgress(baseOffset + writtenThisAttempt, expectedTotal ?? -1);
+    }
+
+    await sink.flush();
+    await sink.close();
+    sink = null;
+  } finally {
+    if (sink != null) {
+      try {
+        await sink.flush();
+        await sink.close();
+      } catch (_) {}
+    }
+  }
+
+  final finalSize = await file.exists() ? await file.length() : 0;
+  if (expectedTotal != null && finalSize < expectedTotal) {
+    throw HttpException(
+      'Connection dropped early ($finalSize / $expectedTotal bytes received)',
+    );
+  }
+  if (finalSize == 0) {
+    throw const HttpException('Downloaded file is 0 bytes');
+  }
+  return contentType;
+}
+
+/// Downloads [url] to [tempPath] using concurrent bounded HTTP Range chunks
+/// when supported (bypassing single-stream CDN throttling such as YouTube
+/// `googlevideo.com` pacing), falling back cleanly to resumable streaming.
 Future<String?> downloadNativeFileWithResume({
   required Dio dio,
   required String url,
@@ -159,31 +249,282 @@ Future<String?> downloadNativeFileWithResume({
   required CancelToken cancelToken,
   required void Function(int received, int total) onProgress,
 }) async {
-  const maxAttempts = 4;
   final file = File(tempPath);
   if (await file.exists()) {
     await file.delete();
   }
 
+  // 1. Fast path: bounded multi-range download (probe bytes 0..512KB first).
+  try {
+    _throwIfCancelled(cancelToken, url);
+    final probeResp = await dio.get<ResponseBody>(
+      url,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: const {
+          'User-Agent': 'BeatBoss/1.0 (Flutter)',
+          'Accept-Encoding': 'identity',
+          'Range': 'bytes=0-${_downloadChunkSize - 1}',
+        },
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
+        validateStatus: (status) =>
+            status != null && (status == 200 || status == 206),
+      ),
+    );
+
+    final status = probeResp.statusCode ?? 200;
+    final totalBytes =
+        _parseContentRangeTotal(probeResp.headers.value('content-range'));
+    final contentType = probeResp.headers.value('content-type');
+
+    if (status == 206 && totalBytes != null) {
+      final probeStream = probeResp.data?.stream;
+      if (probeStream == null) {
+        throw const HttpException('Empty response stream from server');
+      }
+
+      final firstBuilder = BytesBuilder(copy: false);
+      int lastReported = 0;
+      await for (final chunk in probeStream.timeout(
+        const Duration(seconds: 30),
+        onTimeout: (sinkCtrl) {
+          sinkCtrl.addError(
+            TimeoutException('Stream stalled for 30s during download'),
+          );
+          sinkCtrl.close();
+        },
+      )) {
+        _throwIfCancelled(cancelToken, url);
+        firstBuilder.add(chunk);
+        if (firstBuilder.length - lastReported >= 32 * 1024 ||
+            firstBuilder.length >= totalBytes) {
+          lastReported = firstBuilder.length;
+          onProgress(firstBuilder.length.clamp(0, totalBytes), totalBytes);
+        }
+      }
+
+      final firstBytes = firstBuilder.takeBytes();
+      if (firstBytes.isEmpty) {
+        throw const HttpException('Empty initial range chunk');
+      }
+      onProgress(firstBytes.length.clamp(0, totalBytes), totalBytes);
+
+      final raf = await file.open(mode: FileMode.write);
+      bool aborted = false;
+      Future<void> writeChain = Future<void>.value();
+      try {
+        await raf.setPosition(0);
+        await raf.writeFrom(firstBytes);
+
+        if (firstBytes.length < totalBytes) {
+          final slices = <({int start, int end})>[];
+          for (int offset = firstBytes.length;
+              offset < totalBytes;
+              offset += _downloadChunkSize) {
+            final end = math.min(offset + _downloadChunkSize - 1, totalBytes - 1);
+            slices.add((start: offset, end: end));
+          }
+
+          final sliceProgress = List<int>.filled(slices.length, 0);
+          int nextSlice = 0;
+          int lastChunkReport = firstBytes.length;
+
+          Future<void> writeAt(int offset, Uint8List bytes) {
+            final future = writeChain.then((_) async {
+              if (aborted) return;
+              await raf.setPosition(offset);
+              await raf.writeFrom(bytes);
+            });
+            writeChain = future.catchError((_) {});
+            return future;
+          }
+
+          void reportAggregateProgress({bool force = false}) {
+            int sum = firstBytes.length;
+            for (final n in sliceProgress) {
+              sum += n;
+            }
+            if (force ||
+                sum - lastChunkReport >= 64 * 1024 ||
+                sum >= totalBytes) {
+              lastChunkReport = sum;
+              onProgress(sum.clamp(0, totalBytes), totalBytes);
+            }
+          }
+
+          Future<void> worker() async {
+            while (!aborted) {
+              final idx = nextSlice++;
+              if (idx >= slices.length) return;
+              final slice = slices[idx];
+              final expectedLen = slice.end - slice.start + 1;
+
+              Object? chunkErr;
+              bool done = false;
+              for (int attempt = 1; attempt <= 4 && !done && !aborted; attempt++) {
+                _throwIfCancelled(cancelToken, url);
+                sliceProgress[idx] = 0;
+                try {
+                  final resp = await dio.get<ResponseBody>(
+                    url,
+                    cancelToken: cancelToken,
+                    options: Options(
+                      responseType: ResponseType.stream,
+                      headers: {
+                        'User-Agent': 'BeatBoss/1.0 (Flutter)',
+                        'Accept-Encoding': 'identity',
+                        'Range': 'bytes=${slice.start}-${slice.end}',
+                      },
+                      connectTimeout: const Duration(seconds: 20),
+                      receiveTimeout: const Duration(seconds: 30),
+                      validateStatus: (s) => s == 206,
+                    ),
+                  );
+                  final bodyStream = resp.data?.stream;
+                  if (bodyStream == null) {
+                    throw const HttpException('Empty range stream');
+                  }
+                  final builder = BytesBuilder(copy: false);
+                  await for (final part in bodyStream.timeout(
+                    const Duration(seconds: 30),
+                    onTimeout: (sinkCtrl) {
+                      sinkCtrl.addError(
+                        TimeoutException('Range chunk stalled for 30s'),
+                      );
+                      sinkCtrl.close();
+                    },
+                  )) {
+                    if (aborted) return;
+                    _throwIfCancelled(cancelToken, url);
+                    builder.add(part);
+                    sliceProgress[idx] = builder.length;
+                    reportAggregateProgress();
+                  }
+                  final bytes = builder.takeBytes();
+                  if (bytes.length != expectedLen) {
+                    throw HttpException(
+                      'Incomplete range chunk (${bytes.length}/$expectedLen)',
+                    );
+                  }
+                  sliceProgress[idx] = bytes.length;
+                  await writeAt(slice.start, bytes);
+                  reportAggregateProgress(force: true);
+                  done = true;
+                } catch (e) {
+                  if (e is DioException && CancelToken.isCancel(e)) rethrow;
+                  chunkErr = e;
+                  if (attempt < 4 && !aborted) {
+                    await Future.delayed(
+                      Duration(milliseconds: 400 * (1 << (attempt - 1))),
+                    );
+                  }
+                }
+              }
+              if (!done && !aborted) {
+                aborted = true;
+                throw chunkErr ?? const HttpException('Range chunk failed');
+              }
+            }
+          }
+
+          final workerCount = math.min(_maxConcurrentChunks, slices.length);
+          await Future.wait([
+            for (int w = 0; w < workerCount; w++) worker(),
+          ]);
+          await writeChain;
+        }
+
+        await raf.flush();
+      } catch (_) {
+        aborted = true;
+        rethrow;
+      } finally {
+        aborted = true;
+        await writeChain.catchError((_) {});
+        await raf.close();
+      }
+
+      final finalSize = await file.exists() ? await file.length() : 0;
+      if (finalSize < totalBytes) {
+        throw HttpException(
+          'Connection dropped early ($finalSize / $totalBytes bytes received)',
+        );
+      }
+      return contentType;
+    }
+
+    // Server returned 200 OK (no Range support) or un-sized 206: stream directly.
+    try {
+      return await _streamSingleResponse(
+        response: probeResp,
+        file: file,
+        url: url,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        expectedTotal: totalBytes,
+      );
+    } catch (e) {
+      if (e is DioException && CancelToken.isCancel(e)) {
+        if (await file.exists()) {
+          try {
+            await file.delete();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+      // Fall through to resumable retry loop starting from what was written.
+    }
+  } catch (e) {
+    if (e is DioException && CancelToken.isCancel(e)) {
+      if (await file.exists()) {
+        try {
+          await file.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+    debugPrint('[Download] Range download fallback to single-stream: $e');
+    if (await file.exists()) {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
+  }
+
+  // 2. Fallback: resumable single-stream download (up to 4 attempts).
+  return _downloadSingleStreamWithResume(
+    dio: dio,
+    url: url,
+    file: file,
+    cancelToken: cancelToken,
+    onProgress: onProgress,
+  );
+}
+
+Future<String?> _downloadSingleStreamWithResume({
+  required Dio dio,
+  required String url,
+  required File file,
+  required CancelToken cancelToken,
+  required void Function(int received, int total) onProgress,
+}) async {
+  const maxAttempts = 4;
   int? expectedTotal;
   String? contentType;
   Object? lastError;
 
   for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (cancelToken.isCancelled) {
-      throw DioException.requestCancelled(
-        requestOptions: RequestOptions(path: url),
-        reason: cancelToken.cancelError?.error ?? 'Cancelled',
-      );
-    }
+    _throwIfCancelled(cancelToken, url);
 
     final existingBytes = await file.exists() ? await file.length() : 0;
     final headers = <String, dynamic>{
       'User-Agent': 'BeatBoss/1.0 (Flutter)',
+      'Accept-Encoding': 'identity',
       if (existingBytes > 0) 'Range': 'bytes=$existingBytes-',
     };
 
-    IOSink? sink;
     try {
       final response = await dio.get<ResponseBody>(
         url,
@@ -202,81 +543,32 @@ Future<String?> downloadNativeFileWithResume({
       contentType ??= response.headers.value('content-type');
 
       final isPartial = status == 206 && existingBytes > 0;
-      int baseOffset = isPartial ? existingBytes : 0;
+      final baseOffset = isPartial ? existingBytes : 0;
       if (!isPartial && existingBytes > 0) {
-        // Server ignored Range and sent full 200 OK; restart cleanly.
         await file.delete();
       }
 
       if (expectedTotal == null) {
-        final cr = response.headers.value('content-range');
-        if (cr != null && cr.contains('/')) {
-          expectedTotal = int.tryParse(cr.split('/').last.trim());
-        }
+        expectedTotal =
+            _parseContentRangeTotal(response.headers.value('content-range'));
         if (expectedTotal == null) {
-          final cl = int.tryParse(
-            response.headers.value('content-length') ?? '',
-          );
+          final cl = int.tryParse(response.headers.value('content-length') ?? '');
           if (cl != null && cl > 0) {
             expectedTotal = baseOffset + cl;
           }
         }
       }
 
-      sink = file.openWrite(
-        mode: isPartial ? FileMode.append : FileMode.write,
+      return await _streamSingleResponse(
+        response: response,
+        file: file,
+        url: url,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        baseOffset: baseOffset,
+        expectedTotal: expectedTotal,
       );
-      int writtenThisAttempt = 0;
-
-      final stream = response.data?.stream;
-      if (stream == null) {
-        throw const HttpException('Empty response stream from server');
-      }
-
-      await for (final chunk in stream.timeout(
-        const Duration(seconds: 30),
-        onTimeout: (sinkCtrl) {
-          sinkCtrl.addError(
-            TimeoutException('Stream stalled for 30s during download'),
-          );
-          sinkCtrl.close();
-        },
-      )) {
-        if (cancelToken.isCancelled) {
-          throw DioException.requestCancelled(
-            requestOptions: RequestOptions(path: url),
-            reason: cancelToken.cancelError?.error ?? 'Cancelled',
-          );
-        }
-        sink.add(chunk);
-        writtenThisAttempt += chunk.length;
-        final totalWritten = baseOffset + writtenThisAttempt;
-        onProgress(totalWritten, expectedTotal ?? -1);
-      }
-
-      await sink.flush();
-      await sink.close();
-      sink = null;
-
-      final finalSize = await file.exists() ? await file.length() : 0;
-      if (expectedTotal != null && finalSize < expectedTotal) {
-        throw HttpException(
-          'Connection dropped early ($finalSize / $expectedTotal bytes received)',
-        );
-      }
-      if (finalSize == 0) {
-        throw const HttpException('Downloaded file is 0 bytes');
-      }
-
-      return contentType;
     } catch (e, st) {
-      if (sink != null) {
-        try {
-          await sink.flush();
-          await sink.close();
-        } catch (_) {}
-      }
-
       if (e is DioException && CancelToken.isCancel(e)) {
         if (await file.exists()) {
           try {

@@ -20,6 +20,7 @@ import 'audio_stats_dialog.dart';
 import 'now_playing_actions.dart';
 import '../queue/queue_widgets.dart';
 import '../shared/marquee_text.dart';
+import '../shared/track_menu.dart';
 import 'player_seekbar.dart';
 
 class DesktopFullscreenPlayer extends StatefulWidget {
@@ -35,13 +36,23 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
   String? _hdTrackId;
   String? _hdArtworkUrl;
 
-  void _ensureFullResArtwork(String trackId, String? addonId) {
-    if (_hdTrackId == trackId) return;
-    _hdTrackId = trackId;
+  void _ensureFullResArtwork(
+    Track track,
+    String? providerAddonId,
+    String? resolvedAddonTrackId,
+  ) {
+    final ytmVideoId = YouTubeMusicAddonHandler.resolveVideoId(
+      track,
+      providerAddonId: providerAddonId,
+      resolvedAddonTrackId: resolvedAddonTrackId,
+    );
+    final lookupKey = '${track.id}|${ytmVideoId ?? ''}';
+    if (_hdTrackId == lookupKey) return;
+    _hdTrackId = lookupKey;
     _hdArtworkUrl = null;
-    if (addonId != YouTubeMusicAddonHandler.addonId) return;
-    YtMusicInnerTube().getTrackArtwork(trackId).then((url) {
-      if (!mounted || _hdTrackId != trackId || url == null || url.isEmpty) {
+    if (ytmVideoId == null) return;
+    YtMusicInnerTube().getTrackArtwork(ytmVideoId).then((url) {
+      if (!mounted || _hdTrackId != lookupKey || url == null || url.isEmpty) {
         return;
       }
       setState(() => _hdArtworkUrl = url);
@@ -64,10 +75,23 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
     final isDark = settings.isDarkMode;
-    final track =
-        context.select<AudioPlayerService, Track?>((p) => p.currentTrack);
-    final isPlaying =
-        context.select<AudioPlayerService, bool>((p) => p.isPlaying);
+    final playerMeta = context.select<
+        AudioPlayerService,
+        ({
+          Track? track,
+          bool isPlaying,
+          String? providerAddonId,
+          String? resolvedAddonTrackId,
+        })>(
+      (p) => (
+        track: p.currentTrack,
+        isPlaying: p.isPlaying,
+        providerAddonId: p.currentProviderAddonId,
+        resolvedAddonTrackId: p.currentResolvedAddonTrackId,
+      ),
+    );
+    final track = playerMeta.track;
+    final isPlaying = playerMeta.isPlaying;
 
     if (track == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -78,10 +102,12 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
       return const SizedBox.shrink();
     }
 
-    _ensureFullResArtwork(track.id, track.addonId);
-    final displayArt = (_hdTrackId == track.id && _hdArtworkUrl != null)
-        ? _hdArtworkUrl!
-        : track.displayImage;
+    _ensureFullResArtwork(
+      track,
+      playerMeta.providerAddonId,
+      playerMeta.resolvedAddonTrackId,
+    );
+    final displayArt = _hdArtworkUrl ?? track.displayImage;
 
 
     return Focus(
@@ -119,33 +145,38 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
           enabled: settings.useDynamicPlayerColors,
           builder: (context, scheme) => Stack(
           children: [
-            // Blurred background (isolated in RepaintBoundary so position ticks never re-blur)
+            // Blurred background (ImageFiltered in RepaintBoundary avoids full-screen BackdropFilter readbacks)
             RepaintBoundary(
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (settings.playerShowBgArt && displayArt.isNotEmpty)
-                    CachedNetworkImage(
-                      imageUrl: displayArt,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 200,
-                    ),
-                  if (settings.playerShowBgArt && animController != null)
-                    AnimatedArtworkSurface(
-                      controller: animController,
-                      fit: BoxFit.cover,
-                    ),
-                  BackdropFilter(
-                    filter: ImageFilter.blur(
+                  ImageFiltered(
+                    imageFilter: ImageFilter.blur(
                       sigmaX: settings.playerBgBlur,
                       sigmaY: settings.playerBgBlur,
                     ),
-                    child: ArtworkGradient(
-                      scheme: scheme,
-                      base: isDark ? Colors.black : Colors.white,
-                      opacity: settings.playerGradientOpacity,
-                      child: const SizedBox.expand(),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (settings.playerShowBgArt && displayArt.isNotEmpty)
+                          CachedNetworkImage(
+                            imageUrl: displayArt,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 160,
+                          ),
+                        if (settings.playerShowBgArt && animController != null)
+                          AnimatedArtworkSurface(
+                            controller: animController,
+                            fit: BoxFit.cover,
+                          ),
+                      ],
                     ),
+                  ),
+                  ArtworkGradient(
+                    scheme: scheme,
+                    base: isDark ? Colors.black : Colors.white,
+                    opacity: settings.playerGradientOpacity,
+                    child: const SizedBox.expand(),
                   ),
                 ],
               ),
@@ -184,6 +215,8 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                               onSelected: (value) {
                                 if (value == 'artist') {
                                   openArtistForTrack(context, track);
+                                } else if (value == 'download') {
+                                  downloadTrackWithFeedback(context, track);
                                 } else if (value == 'radio') {
                                   toggleRadio(
                                       context,
@@ -209,6 +242,16 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                         Icon(Icons.person_outline, size: 18),
                                         SizedBox(width: 10),
                                         Text('Go to Artist'),
+                                      ],
+                                    ),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: 'download',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.download_rounded, size: 18),
+                                        SizedBox(width: 10),
+                                        Text('Download'),
                                       ],
                                     ),
                                   ),

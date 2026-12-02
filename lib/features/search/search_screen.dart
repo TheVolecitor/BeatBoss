@@ -10,6 +10,7 @@ import '../../core/models/addon_models.dart';
 import '../shared/track_list_tile.dart';
 import '../import/playlist_import_dialog.dart';
 import '../../core/services/history_service.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 import '../shared/addon_detail_screen.dart';
 import '../shared/horizontal_scroll_wrapper.dart';
 
@@ -385,8 +386,11 @@ class SearchScreenState extends State<SearchScreen> {
     final topTracks = allMappedTracks.take(3).toList();
     final moreTracks = allMappedTracks.length > 3 ? allMappedTracks.sublist(3) : <Track>[];
 
-    return CustomScrollView(
-      slivers: [
+    return SilkyScroll(
+      builder: (context, controller, physics, _) => CustomScrollView(
+        controller: controller,
+        physics: physics,
+        slivers: [
         // 1. Top Results (First 3 Tracks)
         if (topTracks.isNotEmpty) ...[
           SliverToBoxAdapter(
@@ -534,8 +538,8 @@ class SearchScreenState extends State<SearchScreen> {
           ),
         ],
       ],
+      ),
     );
-
   }
 
   TextStyle _sectionStyle(bool isDark) => TextStyle(

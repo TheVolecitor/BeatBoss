@@ -1,6 +1,7 @@
 import 'package:darttubefix/darttubefix.dart';
 
 import '../models/addon_models.dart';
+import '../models/models.dart';
 import 'settings_service.dart';
 import 'user_addon_handler.dart';
 import 'ytmusic_innertube.dart';
@@ -92,7 +93,7 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
           artist: yt.author.isNotEmpty ? yt.author : 'YouTube Music',
           duration: _parseDurationSeconds(yt.duration),
           artworkURL: yt.thumbnail.isNotEmpty
-              ? yt.thumbnail
+              ? YtMusicInnerTube.upscaleThumbnail(yt.thumbnail)
               : 'https://i.ytimg.com/vi/$id/hqdefault.jpg',
           addonId: addonId,
         ));
@@ -153,6 +154,9 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
       _ytm.getPlaylistDetail(playlistId, addonId: addonId);
 
   @override
+  Future<String?> getTrackArtwork(String trackId) => _ytm.getTrackArtwork(trackId);
+
+  @override
   Future<String?> getLyrics(String artist, String title,
       {String? album, int? duration, String? trackId}) async {
     try {
@@ -173,6 +177,34 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
   }
 
   static final _ytIdRe = RegExp(r'^[0-9A-Za-z_-]{11}$');
+
+  /// Returns the YouTube Music video ID when [track] belongs to YTM, or when a
+  /// track without non-YTM artwork is actively streaming via (or resolved from) YTM.
+  static String? resolveVideoId(
+    Track track, {
+    String? providerAddonId,
+    String? resolvedAddonTrackId,
+  }) {
+    final isNativeYtm = track.addonId == addonId;
+    if (!isNativeYtm) {
+      final existingCover = track.albumCover?.trim() ?? '';
+      final hasNonYtmCover = existingCover.isNotEmpty &&
+          !existingCover.contains('i.ytimg.com') &&
+          !existingCover.contains('lh3.googleusercontent.com') &&
+          !existingCover.contains('yt3.ggpht.com') &&
+          !existingCover.contains('lh3.ggpht.com') &&
+          !existingCover.contains('yt3.googleusercontent.com');
+      if (hasNonYtmCover) return null;
+      final allowViaImported = track.addonId == 'imported';
+      if (providerAddonId != addonId && !allowViaImported) return null;
+    }
+    final candidate =
+        (resolvedAddonTrackId != null && resolvedAddonTrackId.isNotEmpty)
+            ? resolvedAddonTrackId
+            : (isNativeYtm ? track.id : track.addonTrackId);
+    if (candidate == null || !_ytIdRe.hasMatch(candidate)) return null;
+    return candidate;
+  }
 
   @override
   Future<AddonStreamResult?> getStreamResult(String trackId) async {

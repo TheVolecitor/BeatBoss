@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/recommendations/recommendation_provider.dart';
 import '../../core/recommendations/recommendation_service.dart';
@@ -12,10 +13,13 @@ import '../../core/services/last_fm_service.dart';
 import '../../core/services/listenbrainz_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/services/stream_cache_service.dart';
+import '../../core/services/update_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/platform_helper.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 import '../addons/addons_screen.dart';
 import '../player/player_seekbar.dart';
+import '../shared/update_dialog.dart';
 
 /// Settings Hub - organized into major stacks that open dedicated pages.
 class SettingsScreen extends StatelessWidget {
@@ -28,15 +32,19 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
-    final lastFm = context.watch<LastFmService>();
-    final listenBrainz = context.watch<ListenBrainzService>();
-    final addons = context.watch<AddonService>();
-    final streamCache = context.watch<StreamCacheService>();
+    final lastFmAuth =
+        context.select<LastFmService, bool>((s) => s.isAuthenticated);
+    final listenBrainzAuth =
+        context.select<ListenBrainzService, bool>((s) => s.isAuthenticated);
+    final addons = context.read<AddonService>();
+    context.select<AddonService, int>((a) => a.installedAddons.length);
+    final streamCache = context.read<StreamCacheService>();
+    context.select<StreamCacheService, int>((c) => c.entryCount);
     final isDark = settings.isDarkMode;
 
     final connectedIntegrations = [
-      if (lastFm.isAuthenticated) 'Last.fm',
-      if (listenBrainz.isAuthenticated) 'ListenBrainz',
+      if (lastFmAuth) 'Last.fm',
+      if (listenBrainzAuth) 'ListenBrainz',
     ];
     final integrationSummary = connectedIntegrations.isEmpty
         ? 'Connect Last.fm or ListenBrainz & pick recommendation source'
@@ -51,83 +59,224 @@ class SettingsScreen extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 20),
-              child: Text(
-                'Settings',
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black,
-                  fontSize: 30,
-                  fontWeight: FontWeight.bold,
+        child: SilkyScroll(
+          builder: (context, controller, physics, _) => ListView(
+            controller: controller,
+            physics: physics,
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 20),
+                child: Text(
+                  'Settings',
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black,
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-            _SettingsSection(
-              title: 'Preferences',
-              isDark: isDark,
-              children: [
-                _SettingsNavRow(
-                  icon: Icons.palette_outlined,
-                  title: 'Appearance',
-                  subtitle: '${isDark ? 'Dark' : 'Light'} · $seekLabel seekbar',
-                  isDark: isDark,
-                  onTap: () => _open(context, const _AppearanceSettingsPage()),
-                ),
-                _SettingsNavRow(
-                  icon: Icons.tune_outlined,
-                  title: 'General & Playback',
-                  subtitle:
-                      'Prefetch ${settings.enablePrefetch ? '${settings.prefetchDuration}s' : 'Off'} · Crossfade ${settings.crossfadeDuration}s',
-                  isDark: isDark,
-                  onTap: () => _open(context, const _GeneralSettingsPage()),
-                ),
-                if (!kIsWeb && PlatformHelper.isAndroid)
+              _SettingsSection(
+                title: 'Preferences',
+                isDark: isDark,
+                children: [
                   _SettingsNavRow(
-                    icon: Icons.widgets_outlined,
-                    title: 'Home Screen Widget',
-                    subtitle: 'Add BeatBoss player widget to your home screen',
+                    icon: Icons.palette_outlined,
+                    title: 'Appearance',
+                    subtitle:
+                        '${isDark ? 'Dark' : 'Light'} · $seekLabel seekbar',
                     isDark: isDark,
-                    onTap: () => _showAddWidgetSheet(context, isDark),
+                    onTap: () =>
+                        _open(context, const _AppearanceSettingsPage()),
                   ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            _SettingsSection(
-              title: 'Connections & Storage',
-              isDark: isDark,
-              children: [
-                _SettingsNavRow(
-                  icon: Icons.hub_outlined,
-                  title: 'Integrations & Recommendations',
-                  subtitle: integrationSummary,
-                  isDark: isDark,
-                  onTap: () =>
-                      _open(context, const _IntegrationsSettingsPage()),
-                ),
-                _SettingsNavRow(
-                  icon: Icons.extension_outlined,
-                  title: 'Addons & Sources',
-                  subtitle: '${addons.installedAddons.length} installed',
-                  isDark: isDark,
-                  onTap: () => _open(context, const AddonsScreen()),
-                ),
-                _SettingsNavRow(
-                  icon: Icons.folder_outlined,
-                  title: 'Downloads & Storage',
-                  subtitle:
-                      '${settings.downloadedCount} downloads${streamCache.isSupported ? ' · ${streamCache.entryCount} cached' : ''}',
-                  isDark: isDark,
-                  onTap: () => _open(context, const _StorageSettingsPage()),
-                ),
-              ],
-            ),
-          ],
+                  _SettingsNavRow(
+                    icon: Icons.tune_outlined,
+                    title: 'General & Playback',
+                    subtitle:
+                        'Prefetch ${settings.enablePrefetch ? '${settings.prefetchDuration}s' : 'Off'} · Crossfade ${settings.crossfadeDuration}s',
+                    isDark: isDark,
+                    onTap: () => _open(context, const _GeneralSettingsPage()),
+                  ),
+                  if (!kIsWeb && PlatformHelper.isAndroid)
+                    _SettingsNavRow(
+                      icon: Icons.widgets_outlined,
+                      title: 'Home Screen Widget',
+                      subtitle:
+                          'Add BeatBoss player widget to your home screen',
+                      isDark: isDark,
+                      onTap: () => _showAddWidgetSheet(context, isDark),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              _SettingsSection(
+                title: 'Connections & Storage',
+                isDark: isDark,
+                children: [
+                  _SettingsNavRow(
+                    icon: Icons.hub_outlined,
+                    title: 'Integrations & Recommendations',
+                    subtitle: integrationSummary,
+                    isDark: isDark,
+                    onTap: () =>
+                        _open(context, const _IntegrationsSettingsPage()),
+                  ),
+                  _SettingsNavRow(
+                    icon: Icons.extension_outlined,
+                    title: 'Addons & Sources',
+                    subtitle: '${addons.installedAddons.length} installed',
+                    isDark: isDark,
+                    onTap: () => _open(context, const AddonsScreen()),
+                  ),
+                  _SettingsNavRow(
+                    icon: Icons.folder_outlined,
+                    title: 'Downloads & Storage',
+                    subtitle:
+                        '${settings.downloadedCount} downloads${streamCache.isSupported ? ' · ${streamCache.entryCount} cached' : ''}',
+                    isDark: isDark,
+                    onTap: () => _open(context, const _StorageSettingsPage()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              _SettingsSection(
+                title: 'About',
+                isDark: isDark,
+                children: [
+                  ListTile(
+                    leading: Icon(
+                      Icons.info_outline_rounded,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                    title: const Text(
+                      'Version ${UpdateService.currentVersion} (Flutter)',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      'BeatBoss · Cross-platform modular music player',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
+                    ),
+                  ),
+                  if (!kIsWeb) ...[
+                    Builder(
+                      builder: (context) {
+                        final updater = context.watch<UpdateService>();
+                        final available = updater.availableUpdate;
+                        final isChecking =
+                            updater.status == UpdateStatus.checking;
+                        final subtitle = isChecking
+                            ? 'Checking for updates...'
+                            : available != null
+                                ? 'Update available: v${available.version}'
+                                : 'Check for new releases';
+                        return ListTile(
+                          leading: Icon(
+                            Icons.system_update_rounded,
+                            color: available != null
+                                ? AppTheme.primaryGreen
+                                : (isDark ? Colors.white70 : Colors.black54),
+                          ),
+                          title: const Text(
+                            'App Updates',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            subtitle,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: available != null
+                                  ? AppTheme.primaryGreen
+                                  : (isDark ? Colors.white54 : Colors.black54),
+                            ),
+                          ),
+                          trailing: FilledButton.tonal(
+                            onPressed: isChecking
+                                ? null
+                                : () => _handleCheckForUpdates(context, updater),
+                            child: isChecking
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(
+                                    available != null
+                                        ? 'Update'
+                                        : 'Check for Updates',
+                                  ),
+                          ),
+                          onTap: isChecking
+                              ? null
+                              : () => _handleCheckForUpdates(context, updater),
+                        );
+                      },
+                    ),
+                  ],
+                  ListTile(
+                    leading: Icon(
+                      Icons.code_rounded,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                    title: const Text(
+                      'Source Repository',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      'github.com/TheVolecitor/BeatBoss · CC BY-NC 4.0',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.open_in_new_rounded,
+                      size: 18,
+                      color: isDark ? Colors.white54 : Colors.black45,
+                    ),
+                    onTap: () => launchUrl(
+                      Uri.parse('https://github.com/TheVolecitor/BeatBoss'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  Future<void> _handleCheckForUpdates(
+    BuildContext context,
+    UpdateService updater,
+  ) async {
+    final info = await updater.checkForUpdates(force: true, silent: false);
+    if (!context.mounted) return;
+    if (info != null) {
+      await showUpdateDialog(context);
+    } else if (updater.status == UpdateStatus.upToDate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'You are on the latest version (v${UpdateService.currentVersion}).',
+          ),
+        ),
+      );
+    } else if (updater.status == UpdateStatus.error) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Update check failed: ${updater.errorMessage ?? 'Unknown error'}',
+          ),
+        ),
+      );
+    }
   }
 
   void _showAddWidgetSheet(BuildContext context, bool isDark) {
@@ -290,9 +439,13 @@ class _SettingsPageScaffold extends StatelessWidget {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-            children: children,
+          child: SilkyScroll(
+            builder: (context, controller, physics, _) => ListView(
+              controller: controller,
+              physics: physics,
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+              children: children,
+            ),
           ),
         ),
       ),
@@ -836,6 +989,17 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               ),
             ),
             ListTile(
+              leading: const Icon(Icons.speed_rounded),
+              title: const Text('High FPS Mode'),
+              subtitle: const Text(
+                  'Unlock native display refresh rate (90/120Hz+) for smoother motion'),
+              trailing: Switch(
+                value: settings.highFpsMode,
+                onChanged: (v) => settings.setHighFpsMode(v),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            ListTile(
               leading: const Icon(Icons.density_small_rounded),
               title: const Text('Compact Track Lists'),
               subtitle:
@@ -1111,7 +1275,7 @@ class _GeneralSettingsPage extends StatelessWidget {
             ListTile(
               leading: Icon(Icons.info_outline),
               title: Text('Version'),
-              subtitle: Text('2.0.0 (Flutter)'),
+              subtitle: Text('2.0.1 (Flutter)'),
             ),
           ],
         ),
@@ -1163,6 +1327,36 @@ class _GeneralSettingsPage extends StatelessWidget {
 class _IntegrationsSettingsPage extends StatelessWidget {
   const _IntegrationsSettingsPage();
 
+  Widget _compactDropdown<T>({
+    required T value,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?>? onChanged,
+    double maxWidth = 150,
+  }) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: DropdownButton<T>(
+        value: value,
+        isExpanded: true,
+        alignment: AlignmentDirectional.centerEnd,
+        underline: const SizedBox.shrink(),
+        selectedItemBuilder: (_) => [
+          for (final item in items)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: DefaultTextStyle.merge(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                child: item.child,
+              ),
+            ),
+        ],
+        items: items,
+        onChanged: onChanged,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
@@ -1196,9 +1390,8 @@ class _IntegrationsSettingsPage extends StatelessWidget {
               title: const Text('Homescreen Recommendation source'),
               subtitle: const Text(
                   'Where home shelves, autoplay and radio come from. Off turns them all off.'),
-              trailing: DropdownButton<String>(
+              trailing: _compactDropdown<String>(
                 value: selected,
-                underline: const SizedBox.shrink(),
                 items: [
                   for (final p in providers)
                     DropdownMenuItem(
@@ -1249,7 +1442,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
               title: const Text('Autoplay & Radio source'),
               subtitle: const Text(
                   'Source used for similar tracks and artist/song radio'),
-              trailing: DropdownButton<String>(
+              trailing: _compactDropdown<String>(
                 value: settings.autoplayProviderId ==
                             SettingsService.autoplayAuto ||
                         providers.any((p) =>
@@ -1259,7 +1452,6 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                                 .contains(RecCapability.similarTracks))
                     ? settings.autoplayProviderId
                     : SettingsService.autoplayAuto,
-                underline: const SizedBox.shrink(),
                 items: [
                   const DropdownMenuItem(
                     value: SettingsService.autoplayAuto,
@@ -1287,12 +1479,11 @@ class _IntegrationsSettingsPage extends StatelessWidget {
               title: const Text('Primary resolving method'),
               subtitle: const Text(
                   'ISRC uses resolve-isrc when supported; Title + Artist always searches by name'),
-              trailing: DropdownButton<String>(
+              trailing: _compactDropdown<String>(
                 value: settings.primaryResolveMethod ==
                         SettingsService.resolveMethodTitleArtist
                     ? SettingsService.resolveMethodTitleArtist
                     : SettingsService.resolveMethodIsrc,
-                underline: const SizedBox.shrink(),
                 items: const [
                   DropdownMenuItem(
                     value: SettingsService.resolveMethodIsrc,

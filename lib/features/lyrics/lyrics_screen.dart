@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../core/models/models.dart';
 import '../../core/theme/app_theme.dart';
@@ -136,7 +138,7 @@ class LyricsList extends StatefulWidget {
 }
 
 class _LyricsListState extends State<LyricsList> {
-  late ScrollController _autoScrollController;
+  ScrollController? _activeScrollController;
   int _prevIndex = -1;
   String? _prevTrackId;
   final Map<int, GlobalKey> _itemKeys = {};
@@ -145,60 +147,22 @@ class _LyricsListState extends State<LyricsList> {
   @override
   void initState() {
     super.initState();
-    _autoScrollController = widget.scrollController ?? ScrollController();
+    _activeScrollController = widget.scrollController;
   }
 
-  @override
-  void dispose() {
-    if (widget.scrollController == null) {
-      _autoScrollController.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
-    final track = player.currentTrack;
-
-    if (track?.id != _prevTrackId) {
-      _prevTrackId = track?.id;
-      _itemKeys.clear();
-      _prevIndex = -1;
-    }
-
-    // Auto-scroll logic (paused briefly if user just scrolled manually)
-    if (player.currentLyricIndex != _prevIndex) {
-      _prevIndex = player.currentLyricIndex;
-      final paused = _pauseAutoScrollUntil != null &&
-          DateTime.now().isBefore(_pauseAutoScrollUntil!);
-      if (_prevIndex != -1 && !paused) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _scrollToIndex(_prevIndex);
-        });
-      }
-    }
-
-    return Column(
-      children: [
-        // Quick lyrics header
-        _LyricsQuickBar(
-          isDark: widget.isDark,
-          onClose: widget.onClose,
-        ),
-        Expanded(
-          child: NotificationListener<UserScrollNotification>(
-            onNotification: (notification) {
-              _pauseAutoScrollUntil =
-                  DateTime.now().add(const Duration(seconds: 3));
-              return false;
-            },
-            child: CustomScrollView(
-              controller: _autoScrollController,
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              slivers: [
+  Widget _buildLyricsScrollView(
+    ScrollController controller,
+    ScrollPhysics physics,
+    AudioPlayerService player,
+    ({double fontSize, double dimOpacity, bool centered, bool wordSync})
+        lyricPrefs,
+    Track? track,
+  ) {
+    _activeScrollController = controller;
+    return CustomScrollView(
+      controller: controller,
+      physics: physics,
+      slivers: [
         if (widget.showHeader)
           SliverToBoxAdapter(
             child: Column(
@@ -272,23 +236,25 @@ class _LyricsListState extends State<LyricsList> {
               (context, index) {
                 final lyric = player.lyrics[index];
                 final isActive = index == player.currentLyricIndex;
-                final settings = context.watch<SettingsService>();
                 final key = _itemKeys.putIfAbsent(index, () => GlobalKey());
 
-                return _LyricRow(
-                  key: key,
-                  lyric: lyric,
-                  isActive: isActive,
-                  isDark: widget.isDark,
-                  baseSize: settings.lyricsFontSize,
-                  dimOpacity: settings.lyricsDimOpacity,
-                  centered: settings.lyricsCentered,
-                  wordSyncEnabled: settings.wordSyncedLyrics,
-                  effectivePosition: player.effectiveLyricPosition,
-                  onTap: () {
-                    _pauseAutoScrollUntil = null;
-                    player.seekToLyric(index);
-                  },
+                return RepaintBoundary(
+                  child: _LyricRow(
+                    key: key,
+                    lyric: lyric,
+                    isActive: isActive,
+                    isPlaying: player.isPlaying,
+                    isDark: widget.isDark,
+                    baseSize: lyricPrefs.fontSize,
+                    dimOpacity: lyricPrefs.dimOpacity,
+                    centered: lyricPrefs.centered,
+                    wordSyncEnabled: lyricPrefs.wordSync,
+                    effectivePosition: player.effectiveLyricPosition,
+                    onTap: () {
+                      _pauseAutoScrollUntil = null;
+                      player.seekToLyric(index);
+                    },
+                  ),
                 );
               },
               childCount: player.lyrics.length,
@@ -302,7 +268,81 @@ class _LyricsListState extends State<LyricsList> {
         // Add some bottom padding so last lines can center smoothly
         const SliverToBoxAdapter(child: SizedBox(height: 120)),
       ],
-            ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.watch<AudioPlayerService>();
+    final lyricPrefs = context.select<
+        SettingsService,
+        ({
+          double fontSize,
+          double dimOpacity,
+          bool centered,
+          bool wordSync,
+        })>(
+      (s) => (
+        fontSize: s.lyricsFontSize,
+        dimOpacity: s.lyricsDimOpacity,
+        centered: s.lyricsCentered,
+        wordSync: s.wordSyncedLyrics,
+      ),
+    );
+    final track = player.currentTrack;
+
+    if (track?.id != _prevTrackId) {
+      _prevTrackId = track?.id;
+      _itemKeys.clear();
+      _prevIndex = -1;
+    }
+
+    // Auto-scroll logic (paused briefly if user just scrolled manually)
+    if (player.currentLyricIndex != _prevIndex) {
+      _prevIndex = player.currentLyricIndex;
+      final paused = _pauseAutoScrollUntil != null &&
+          DateTime.now().isBefore(_pauseAutoScrollUntil!);
+      if (_prevIndex != -1 && !paused) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _scrollToIndex(_prevIndex);
+        });
+      }
+    }
+
+    return Column(
+      children: [
+        // Quick lyrics header
+        _LyricsQuickBar(
+          isDark: widget.isDark,
+          onClose: widget.onClose,
+        ),
+        Expanded(
+          child: NotificationListener<UserScrollNotification>(
+            onNotification: (notification) {
+              _pauseAutoScrollUntil =
+                  DateTime.now().add(const Duration(seconds: 3));
+              return false;
+            },
+            child: widget.scrollController != null
+                ? _buildLyricsScrollView(
+                    widget.scrollController!,
+                    const BouncingScrollPhysics(
+                      parent: AlwaysScrollableScrollPhysics(),
+                    ),
+                    player,
+                    lyricPrefs,
+                    track,
+                  )
+                : SilkyScroll(
+                    builder: (context, controller, physics, _) =>
+                        _buildLyricsScrollView(
+                      controller,
+                      AlwaysScrollableScrollPhysics(parent: physics),
+                      player,
+                      lyricPrefs,
+                      track,
+                    ),
+                  ),
           ),
         ),
       ],
@@ -310,7 +350,8 @@ class _LyricsListState extends State<LyricsList> {
   }
 
   void _scrollToIndex(int index) {
-    if (!mounted || !_autoScrollController.hasClients) return;
+    final scrollCtrl = _activeScrollController;
+    if (!mounted || scrollCtrl == null || !scrollCtrl.hasClients) return;
 
     final ctx = _itemKeys[index]?.currentContext;
     if (ctx != null) {
@@ -327,11 +368,11 @@ class _LyricsListState extends State<LyricsList> {
     final baseSize = context.read<SettingsService>().lyricsFontSize;
     final approxLineHeight = 28.0 + (baseSize + 2) * 1.4;
     final headerHeight = widget.showHeader ? 90.0 : 0.0;
-    final viewportHeight = _autoScrollController.position.viewportDimension;
+    final viewportHeight = scrollCtrl.position.viewportDimension;
     var target = headerHeight + (index * approxLineHeight) - viewportHeight * 0.40;
-    target = target.clamp(0.0, _autoScrollController.position.maxScrollExtent);
+    target = target.clamp(0.0, scrollCtrl.position.maxScrollExtent);
 
-    _autoScrollController.animateTo(
+    scrollCtrl.animateTo(
       target,
       duration: const Duration(milliseconds: 420),
       curve: Curves.easeOutCubic,
@@ -342,6 +383,7 @@ class _LyricsListState extends State<LyricsList> {
 class _LyricRow extends StatefulWidget {
   final LyricLine lyric;
   final bool isActive;
+  final bool isPlaying;
   final bool isDark;
   final double baseSize;
   final double dimOpacity;
@@ -354,6 +396,7 @@ class _LyricRow extends StatefulWidget {
     super.key,
     required this.lyric,
     required this.isActive,
+    required this.isPlaying,
     required this.isDark,
     required this.baseSize,
     required this.dimOpacity,
@@ -367,8 +410,66 @@ class _LyricRow extends StatefulWidget {
   State<_LyricRow> createState() => _LyricRowState();
 }
 
-class _LyricRowState extends State<_LyricRow> {
+class _LyricRowState extends State<_LyricRow>
+    with SingleTickerProviderStateMixin {
   bool _hovered = false;
+  Ticker? _syncTicker;
+  Duration _anchorPos = Duration.zero;
+  DateTime _anchorTime = DateTime.now();
+
+  bool get _shouldInterpolate =>
+      widget.isActive &&
+      widget.isPlaying &&
+      widget.wordSyncEnabled &&
+      widget.lyric.hasWordSync;
+
+  @override
+  void initState() {
+    super.initState();
+    _anchorPos = widget.effectivePosition;
+    _anchorTime = DateTime.now();
+    _syncTickerState();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LyricRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.effectivePosition != oldWidget.effectivePosition ||
+        widget.isActive != oldWidget.isActive ||
+        widget.isPlaying != oldWidget.isPlaying) {
+      _anchorPos = widget.effectivePosition;
+      _anchorTime = DateTime.now();
+    }
+    _syncTickerState();
+  }
+
+  void _syncTickerState() {
+    if (_shouldInterpolate) {
+      _syncTicker ??= createTicker((_) {
+        if (mounted) setState(() {});
+      });
+      if (!_syncTicker!.isActive) {
+        _syncTicker!.start();
+      }
+    } else {
+      _syncTicker?.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTicker?.dispose();
+    super.dispose();
+  }
+
+  Duration get _smoothPosition {
+    if (!_shouldInterpolate) return widget.effectivePosition;
+    final delta = DateTime.now().difference(_anchorTime);
+    final capped = delta > const Duration(milliseconds: 220)
+        ? const Duration(milliseconds: 220)
+        : (delta.isNegative ? Duration.zero : delta);
+    return _anchorPos + capped;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -381,8 +482,11 @@ class _LyricRowState extends State<_LyricRow> {
 
     // Keep layout fontSize constant across active/inactive states so lines never
     // suddenly wrap from 1 line to 2 lines; use paint-only AnimatedScale instead.
+    // Merge onto the ambient body text style so custom fonts apply to both
+    // active and non-active lyrics.
     final layoutFontSize = widget.baseSize + 2;
-    final textStyle = TextStyle(
+    final themeBody = Theme.of(context).textTheme.bodyMedium;
+    final textStyle = (themeBody ?? const TextStyle()).copyWith(
       color: baseColor.withValues(alpha: targetAlpha),
       fontSize: layoutFontSize,
       fontWeight: widget.isActive ? FontWeight.bold : FontWeight.w600,
@@ -409,7 +513,7 @@ class _LyricRowState extends State<_LyricRow> {
                     widget.lyric.hasWordSync)
                 ? _WordSyncedLine(
                     line: widget.lyric,
-                    position: widget.effectivePosition,
+                    position: _smoothPosition,
                     textAlign:
                         widget.centered ? TextAlign.center : TextAlign.left,
                     style: textStyle,

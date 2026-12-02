@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
@@ -30,8 +31,11 @@ class CacheScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: CustomScrollView(
-        slivers: [
+      body: SilkyScroll(
+        builder: (context, controller, physics, _) => CustomScrollView(
+          controller: controller,
+          physics: physics,
+          slivers: [
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
@@ -117,6 +121,7 @@ class CacheScreen extends StatelessWidget {
             ),
           const SliverToBoxAdapter(child: SizedBox(height: 100)),
         ],
+      ),
       ),
     );
   }

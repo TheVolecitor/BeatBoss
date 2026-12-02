@@ -79,6 +79,21 @@ class QueueModel {
 
   void clear() => replace(const [], index: -1);
 
+  /// Updates the track metadata at [index] (and its matching entry in the
+  /// pre-shuffle snapshot, if shuffled). Returns true if updated.
+  bool updateTrack(int index, Track updated) {
+    if (index < 0 || index >= _tracks.length) return false;
+    _tracks[index] = updated;
+    if (_shuffleOriginal != null && _shuffleOriginalIds != null) {
+      final entryId = _ids[index];
+      final origIndex = _shuffleOriginalIds!.indexOf(entryId);
+      if (origIndex != -1) {
+        _shuffleOriginal![origIndex] = updated;
+      }
+    }
+    return true;
+  }
+
   /// Removes the autoplay tracks that have not played yet and returns how many
   /// were removed. Autoplay tracks that already played stay as history; they
   /// stop being a separate section.

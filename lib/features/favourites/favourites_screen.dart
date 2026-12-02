@@ -11,6 +11,7 @@ import '../shared/track_list_tile.dart';
 import '../shared/batch_download_dialog.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/utils/app_toast.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 
 /// Favourites Screen - display liked songs from local storage
 class FavouritesScreen extends StatefulWidget {
@@ -79,16 +80,21 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
         Expanded(
           child: favourites.isEmpty
               ? _buildEmptyState(isDark)
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                  itemCount: favourites.length,
-                  itemBuilder: (context, index) {
-                    return TrackListTile(
-                      track: favourites[index],
-                      tracks: favourites,
-                      index: index,
-                    );
-                  },
+              : SilkyScroll(
+                  builder: (context, controller, physics, _) => ListView.builder(
+                    controller: controller,
+                    physics: physics,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 10),
+                    itemCount: favourites.length,
+                    itemBuilder: (context, index) {
+                      return TrackListTile(
+                        track: favourites[index],
+                        tracks: favourites,
+                        index: index,
+                      );
+                    },
+                  ),
                 ),
         ),
       ],

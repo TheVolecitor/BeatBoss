@@ -8,19 +8,24 @@ import android.media.MediaRouter2
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private val networkChannelName = "com.beatboss.app/network"
     private val widgetChannelName = "com.beatboss.app/home_widget"
     private val castChannelName = "com.beatboss.app/cast"
     private val autoChannelName = "com.beatboss.app/android_auto"
+    private val displayChannelName = "com.beatboss.app/display"
+    private val updaterChannelName = "com.beatboss.app/updater"
     private var networkChannel: MethodChannel? = null
     private var widgetChannel: MethodChannel? = null
     private var autoChannel: MethodChannel? = null
@@ -89,6 +94,29 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        MethodChannel(messenger, displayChannelName).setMethodCallHandler { call, result ->
+            if (call.method == "setHighFps") {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                result.success(applyHighRefreshRate(enabled))
+            } else {
+                result.notImplemented()
+            }
+        }
+
+        MethodChannel(messenger, updaterChannelName).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "installApk" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrBlank()) {
+                        result.error("INVALID_ARGS", "Missing APK path", null)
+                    } else {
+                        installApk(path, result)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         val autoChan = MethodChannel(messenger, autoChannelName)
         autoChannel = autoChan
         autoChan.setMethodCallHandler { call, result ->
@@ -99,7 +127,8 @@ class MainActivity : FlutterActivity() {
                 }
                 "syncQueue" -> {
                     val json = call.argument<String>("json") ?: "[]"
-                    BeatBossAutoBridge.saveQueue(applicationContext, json)
+                    val currentIndex = (call.argument<Number>("currentIndex") ?: -1).toInt()
+                    BeatBossAutoBridge.saveQueue(applicationContext, json, currentIndex)
                     result.success(true)
                 }
                 "syncLibrary" -> {
@@ -127,6 +156,34 @@ class MainActivity : FlutterActivity() {
         }
         registerWidgetActionReceiver()
         registerAutoActionReceiver()
+    }
+
+    private fun applyHighRefreshRate(enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        return try {
+            val lp = window.attributes
+            if (!enabled) {
+                lp.preferredDisplayModeId = 0
+                window.attributes = lp
+                return true
+            }
+            @Suppress("DEPRECATION")
+            val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                this.display ?: windowManager.defaultDisplay
+            } else {
+                windowManager.defaultDisplay
+            }
+            val bestMode = display?.supportedModes?.maxByOrNull { it.refreshRate }
+            if (bestMode != null) {
+                lp.preferredDisplayModeId = bestMode.modeId
+                window.attributes = lp
+                true
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun openMediaOutputSwitcher(): Boolean {
@@ -275,6 +332,50 @@ class MainActivity : FlutterActivity() {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.unregisterNetworkCallback(cb)
         } catch (_: Exception) {
+        }
+    }
+
+    private fun installApk(path: String, result: MethodChannel.Result) {
+        try {
+            val apkFile = File(path)
+            if (!apkFile.exists()) {
+                result.error("FILE_NOT_FOUND", "APK file does not exist: $path", null)
+                return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !packageManager.canRequestPackageInstalls()
+            ) {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(settingsIntent)
+                result.success("needs_permission")
+                return
+            }
+
+            val apkUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    apkFile
+                )
+            } else {
+                Uri.fromFile(apkFile)
+            }
+
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(installIntent)
+            result.success("launched")
+        } catch (e: Exception) {
+            result.error("INSTALL_FAILED", e.message ?: "Failed to launch APK installer", null)
         }
     }
 }

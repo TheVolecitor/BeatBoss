@@ -63,6 +63,21 @@ class YtMusicInnerTube {
       }
     }
 
+    if (best == null || best.contains('i.ytimg.com')) {
+      for (final variant in const ['maxresdefault.jpg', 'sddefault.jpg']) {
+        final probe = Uri.parse('https://i.ytimg.com/vi/$videoId/$variant');
+        try {
+          final resp = await _client.head(probe).timeout(
+                const Duration(seconds: 3),
+              );
+          if (resp.statusCode == 200) {
+            best = probe.toString();
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
     if (best != null && best.isNotEmpty) {
       _artworkCache[videoId] = best;
     }
@@ -1046,13 +1061,17 @@ class YtMusicInnerTube {
   static String? upscaleThumbnail(String? url) {
     if (url == null || url.isEmpty) return url;
     if (url.contains('lh3.googleusercontent.com') ||
-        url.contains('yt3.ggpht.com')) {
+        url.contains('yt3.ggpht.com') ||
+        url.contains('lh3.ggpht.com') ||
+        url.contains('yt3.googleusercontent.com')) {
       final resizedWh = url.replaceFirst(
           RegExp(r'=w\d+-h\d+[^?&#]*'), '=w1200-h1200-l90-rj');
       if (resizedWh != url) return resizedWh;
       return url.replaceFirst(RegExp(r'=s\d+[^?&#]*'), '=s1200');
     }
-    if (url.contains('i.ytimg.com/vi/')) {
+    // Mutating signed i.ytimg.com paths (?sqp=...&rs=...) invalidates the CDN
+    // signature and yields HTTP 404, so only rewrite unsigned URLs.
+    if (url.contains('i.ytimg.com/vi/') && !url.contains('?')) {
       return url.replaceFirst(
           RegExp(r'/(default|mqdefault|hqdefault)\.jpg'), '/sddefault.jpg');
     }

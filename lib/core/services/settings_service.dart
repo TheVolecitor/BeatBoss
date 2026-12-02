@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import '../utils/hive/hive_provider.dart';
 import 'dart:convert';
@@ -53,6 +54,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyLyricsDimOpacity = 'lyrics_dim_opacity';
   static const String _keyWordSyncedLyrics = 'word_synced_lyrics';
   static const String _keyEnableMarquee = 'enable_marquee';
+  static const String _keyHighFpsMode = 'high_fps_mode';
 
   // Local stream cache
   static const String _keyLocalCacheEnabled = 'local_cache_enabled';
@@ -84,6 +86,9 @@ class SettingsService extends ChangeNotifier {
   // Podcast skip intervals
   static const String _keyPodcastForwardSeconds = 'podcast_forward_seconds';
   static const String _keyPodcastBackwardSeconds = 'podcast_backward_seconds';
+
+  // Auto-updater
+  static const String _keySkippedUpdateVersion = 'skipped_update_version';
 
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
@@ -262,6 +267,25 @@ class SettingsService extends ChangeNotifier {
   Future<void> setEnableMarquee(bool value) async {
     await _box.put(_keyEnableMarquee, value);
     notifyListeners();
+  }
+
+  /// Unlock device display refresh rate (90/120Hz+ on Android) and higher
+  /// lyric/seekbar frame pacing.
+  bool get highFpsMode =>
+      (_box.get(_keyHighFpsMode, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setHighFpsMode(bool value) async {
+    await _box.put(_keyHighFpsMode, value);
+    await applyDisplayRefreshRate();
+    notifyListeners();
+  }
+
+  Future<void> applyDisplayRefreshRate() async {
+    if (kIsWeb || !PlatformHelper.isAndroid) return;
+    try {
+      const channel = MethodChannel('com.beatboss.app/display');
+      await channel.invokeMethod<bool>('setHighFps', {'enabled': highFpsMode});
+    } catch (_) {}
   }
 
   double get playerArtRadius =>
@@ -971,6 +995,18 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setPodcastBackwardSeconds(int seconds) async {
     await _box.put(_keyPodcastBackwardSeconds, seconds.clamp(5, 120));
+    notifyListeners();
+  }
+
+  String? get skippedUpdateVersion =>
+      _box.get(_keySkippedUpdateVersion) as String?;
+
+  Future<void> setSkippedUpdateVersion(String? version) async {
+    if (version == null || version.isEmpty) {
+      await _box.delete(_keySkippedUpdateVersion);
+    } else {
+      await _box.put(_keySkippedUpdateVersion, version);
+    }
     notifyListeners();
   }
 }

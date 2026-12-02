@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
+import 'package:silky_scroll/silky_scroll.dart';
 import 'queue_widgets.dart';
 
 /// The play queue as a reorderable list: drag the handle to move a song,
@@ -58,8 +59,11 @@ class QueueList extends StatelessWidget {
     }
 
     final autoplayStart = queueState.autoplayStart;
-    return ReorderableListView.builder(
-      buildDefaultDragHandles: false,
+    return SilkyScroll(
+      builder: (context, controller, physics, _) => ReorderableListView.builder(
+        scrollController: controller,
+        physics: physics,
+        buildDefaultDragHandles: false,
       padding: padding,
       header: header,
       itemCount: queue.length,
@@ -190,6 +194,7 @@ class QueueList extends StatelessWidget {
           ),
         );
       },
+      ),
     );
   }
 }
