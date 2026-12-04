@@ -16,24 +16,39 @@ class DashManifest {
 }
 
 class DashNativeParser {
-  static Future<DashManifest> parse(String manifestUrl) async {
-    print('[DashNativeParser] Fetching manifest: $manifestUrl');
-    final response = await http.get(Uri.parse(manifestUrl));
-    if (response.statusCode != 200) {
-      throw Exception('Failed to load MPD: ${response.statusCode}');
+  static Future<DashManifest> parse(
+    String manifestUrlOrXml, {
+    String? baseUrlHint,
+  }) async {
+    final trimmed = manifestUrlOrXml.trimLeft();
+    final String xmlString;
+    final String? effectiveManifestUrl;
+
+    if (trimmed.startsWith('<')) {
+      xmlString = manifestUrlOrXml;
+      effectiveManifestUrl = baseUrlHint;
+    } else {
+      print('[DashNativeParser] Fetching manifest: $manifestUrlOrXml');
+      final response = await http.get(Uri.parse(manifestUrlOrXml));
+      if (response.statusCode != 200) {
+        throw Exception('Failed to load MPD: ${response.statusCode}');
+      }
+      xmlString = response.body;
+      effectiveManifestUrl = manifestUrlOrXml;
     }
 
-    final xmlString = response.body;
     final document = XmlDocument.parse(xmlString);
-    
+
     // Find base URL
     String baseUrl = '';
     final baseUrlElements = document.findAllElements('BaseURL');
     if (baseUrlElements.isNotEmpty) {
       baseUrl = baseUrlElements.first.innerText.trim();
-    } else {
-      final uri = Uri.parse(manifestUrl);
-      baseUrl = '${uri.scheme}://${uri.host}${uri.path.substring(0, uri.path.lastIndexOf('/') + 1)}';
+    } else if (effectiveManifestUrl != null &&
+        effectiveManifestUrl.startsWith('http')) {
+      final uri = Uri.parse(effectiveManifestUrl);
+      baseUrl =
+          '${uri.scheme}://${uri.host}${uri.path.substring(0, uri.path.lastIndexOf('/') + 1)}';
     }
 
     // Find SegmentTemplate

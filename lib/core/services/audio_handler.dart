@@ -1054,6 +1054,58 @@ class AppAudioHandler {
     }
   }
 
+  Future<bool> _tryOpenDirectDash(
+    int requestId,
+    String mpdUrl,
+    Track activeTrack,
+  ) async {
+    final result = Completer<bool>();
+    late final StreamSubscription<dynamic> errSub;
+    late final StreamSubscription<Duration> durSub;
+
+    errSub = _player.stream.error.listen((err) {
+      print('[AudioHandler] Direct MPD error: ${err.message}');
+      if (!result.isCompleted) result.complete(false);
+    });
+    durSub = _player.stream.duration.listen((dur) {
+      if (dur > Duration.zero && !result.isCompleted) {
+        result.complete(true);
+      }
+    });
+
+    try {
+      await _player.open(
+        Media(
+          mpdUrl,
+          httpHeaders: const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+          extras: {
+            'title': activeTrack.title,
+            'artist': activeTrack.artist,
+            if (activeTrack.albumTitle != null &&
+                activeTrack.albumTitle!.isNotEmpty)
+              'album': activeTrack.albumTitle,
+          },
+        ),
+        play: true,
+      );
+      if (requestId != _lastRequestId) return false;
+      if (_player.state.duration > Duration.zero && !result.isCompleted) {
+        result.complete(true);
+      }
+      return await result.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () =>
+            _player.state.duration > Duration.zero || _player.state.playing,
+      );
+    } catch (e) {
+      print('[AudioHandler] Direct MPD open threw: $e');
+      return false;
+    } finally {
+      await errSub.cancel();
+      await durSub.cancel();
+    }
+  }
+
   Future<void> _playQueueItem(int index) async {
     if (index < 0 || index >= _q.length) return;
     final int requestId = ++_lastRequestId;
@@ -1209,6 +1261,20 @@ class AppAudioHandler {
               audioUrl.contains('.mpd'));
 
       if (isDashStream) {
+        if (!kIsWeb && audioUrl.startsWith('http')) {
+          final directOk =
+              await _tryOpenDirectDash(requestId, audioUrl, activeTrack);
+          if (requestId != _lastRequestId) return;
+          if (directOk) {
+            _isDashActive = false;
+            _isSwitchingTrack = false;
+            _failureStreak = 0;
+            _broadcastState();
+            return;
+          }
+          print('[AudioHandler] Direct MPD failed; falling back to DashStreamProxy');
+        }
+
         String? mpdXml;
         if (audioUrl.trimLeft().startsWith('<MPD') ||
             audioUrl.trimLeft().startsWith('<?xml')) {
@@ -1243,7 +1309,10 @@ class AppAudioHandler {
             _broadcastState();
             return;
           } else {
-            final manifest = await DashNativeParser.parse(mpdXml);
+            final manifest = await DashNativeParser.parse(
+              mpdXml,
+              baseUrlHint: audioUrl.startsWith('http') ? audioUrl : null,
+            );
             final proxy = DashStreamProxy(manifest);
             final localUri = await proxy.start();
             _dashProxy = proxy;

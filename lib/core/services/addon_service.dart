@@ -242,7 +242,7 @@ class AddonService extends ChangeNotifier {
   Future<AddonManifest> installAddon(String url) async {
     // Normalize URL
     final baseUrl = _normalizeBaseUrl(url);
-    final manifestUrl = '$baseUrl/manifest.json';
+    final manifestUrl = _endpointUrl(baseUrl, '/manifest.json');
 
     // Fetch manifest
     final response = await _dio.get(manifestUrl);
@@ -309,7 +309,7 @@ class AddonService extends ChangeNotifier {
       throw Exception('Addon has no URL to reload');
     }
 
-    final manifestUrl = '$baseUrl/manifest.json';
+    final manifestUrl = _endpointUrl(baseUrl, '/manifest.json');
     final response = await _dio.get(manifestUrl);
     if (response.statusCode != 200 || response.data == null) {
       throw Exception('Failed to fetch manifest from $manifestUrl');
@@ -331,7 +331,7 @@ class AddonService extends ChangeNotifier {
   /// Preview a manifest from a URL without installing it.
   Future<AddonManifest> previewManifest(String url) async {
     final baseUrl = _normalizeBaseUrl(url);
-    final manifestUrl = '$baseUrl/manifest.json';
+    final manifestUrl = _endpointUrl(baseUrl, '/manifest.json');
 
     final response = await _dio.get(manifestUrl);
     if (response.statusCode != 200 || response.data == null) {
@@ -393,7 +393,7 @@ class AddonService extends ChangeNotifier {
       AddonManifest manifest, String query, {int? limit}) async {
     try {
       final response = await _dio.get(
-        '${manifest.baseUrl}/search',
+        _endpointUrl(manifest.baseUrl!, '/search'),
         queryParameters: {
           ..._settingsQuery(manifest),
           'q': query,
@@ -459,7 +459,7 @@ class AddonService extends ChangeNotifier {
     }
     try {
       final response = await _dio.get(
-        '${manifest.baseUrl}/resolve-isrc',
+        _endpointUrl(manifest.baseUrl!, '/resolve-isrc'),
         queryParameters: {
           ..._settingsQuery(manifest),
           'isrc': clean,
@@ -524,7 +524,7 @@ class AddonService extends ChangeNotifier {
     }
     try {
       final response = await _dio.get(
-        '${manifest.baseUrl}/resolve',
+        _endpointUrl(manifest.baseUrl!, '/resolve'),
         queryParameters: {
           ..._settingsQuery(manifest),
           if (rec.isrc != null && rec.isrc!.isNotEmpty) 'isrc': rec.isrc,
@@ -793,7 +793,7 @@ class AddonService extends ChangeNotifier {
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         final response = await _dio.get(
-          '${manifest.baseUrl}/stream/$trackId',
+          _endpointUrl(manifest.baseUrl!, '/stream/$trackId'),
           queryParameters: _settingsQuery(manifest),
           options: Options(
             validateStatus: (s) =>
@@ -842,7 +842,7 @@ class AddonService extends ChangeNotifier {
         for (final cat in manifest.catalogs) {
           try {
             final response = await _dio.get(
-              '${manifest.baseUrl}/catalog/${cat.id}',
+              _endpointUrl(manifest.baseUrl!, '/catalog/${cat.id}'),
               queryParameters: {
                 ..._settingsQuery(manifest),
                 'skip': 0,
@@ -895,7 +895,7 @@ class AddonService extends ChangeNotifier {
     }
     try {
       final response = await _dio.get(
-        '${manifest.baseUrl}/album/$albumId',
+        _endpointUrl(manifest.baseUrl!, '/album/$albumId'),
         queryParameters: _settingsQuery(manifest),
       );
       if (response.statusCode == 200 && response.data != null) {
@@ -921,7 +921,7 @@ class AddonService extends ChangeNotifier {
     }
     try {
       final response = await _dio.get(
-        '${manifest.baseUrl}/artist/$artistId',
+        _endpointUrl(manifest.baseUrl!, '/artist/$artistId'),
         queryParameters: _settingsQuery(manifest),
       );
       if (response.statusCode == 200 && response.data != null) {
@@ -947,7 +947,7 @@ class AddonService extends ChangeNotifier {
     }
     try {
       final response = await _dio.get(
-        '${manifest.baseUrl}/playlist/$playlistId',
+        _endpointUrl(manifest.baseUrl!, '/playlist/$playlistId'),
         queryParameters: _settingsQuery(manifest),
       );
       if (response.statusCode == 200 && response.data != null) {
@@ -1012,7 +1012,7 @@ class AddonService extends ChangeNotifier {
 
     try {
       final response = await _dio.get(
-        '${manifest.baseUrl}/lyrics',
+        _endpointUrl(manifest.baseUrl!, '/lyrics'),
         queryParameters: {'artist': artist, 'title': title},
       );
       if (response.data != null) {
@@ -1070,7 +1070,8 @@ class AddonService extends ChangeNotifier {
 
   Future<List<MusicLibrary>> _serverGetLibraries(AddonManifest manifest) async {
     try {
-      final response = await _dio.get('${manifest.baseUrl}/libraries');
+      final response =
+          await _dio.get(_endpointUrl(manifest.baseUrl!, '/libraries'));
       if (response.statusCode == 200 && response.data != null) {
         if (response.data is List) {
           final List<dynamic> list = response.data;
@@ -1101,7 +1102,8 @@ class AddonService extends ChangeNotifier {
 
   Future<List<Track>> _serverGetLibraryTracks(AddonManifest manifest, String libraryId, {int? limit}) async {
     try {
-      final response = await _dio.get('${manifest.baseUrl}/libraries/$libraryId');
+      final response = await _dio
+          .get(_endpointUrl(manifest.baseUrl!, '/libraries/$libraryId'));
       if (response.statusCode == 200 && response.data != null) {
         if (response.data is List) {
           final List<dynamic> list = response.data;
@@ -1131,7 +1133,7 @@ class AddonService extends ChangeNotifier {
     } else {
       try {
         final response = await _dio.post(
-          '${manifest.baseUrl}/libraries',
+          _endpointUrl(manifest.baseUrl!, '/libraries'),
           data: {'name': name},
         );
         final created =
@@ -1154,7 +1156,7 @@ class AddonService extends ChangeNotifier {
     } else {
       try {
         final response = await _dio.post(
-          '${manifest.baseUrl}/libraries/$libraryId/update',
+          _endpointUrl(manifest.baseUrl!, '/libraries/$libraryId/update'),
           data: {'name': name},
         );
         return response.statusCode == 200;
@@ -1173,7 +1175,8 @@ class AddonService extends ChangeNotifier {
       return await _userHandlers[manifest.id]?.deleteLibrary(libraryId) ?? false;
     } else {
       try {
-        final response = await _dio.delete('${manifest.baseUrl}/libraries/$libraryId');
+        final response = await _dio
+            .delete(_endpointUrl(manifest.baseUrl!, '/libraries/$libraryId'));
         return response.statusCode == 200;
       } catch (e) {
         print('[AddonService] Server deleteLibrary error for ${manifest.id}: $e');
@@ -1191,7 +1194,7 @@ class AddonService extends ChangeNotifier {
     } else {
       try {
         final response = await _dio.post(
-          '${manifest.baseUrl}/libraries/$libraryId/sync',
+          _endpointUrl(manifest.baseUrl!, '/libraries/$libraryId/sync'),
           data: {'tracks': tracks.map((t) => t.toJson()).toList()},
         );
         return response.statusCode == 200;
@@ -1211,7 +1214,7 @@ class AddonService extends ChangeNotifier {
     } else {
       try {
         final response = await _dio.post(
-          '${manifest.baseUrl}/libraries/$libraryId/remove',
+          _endpointUrl(manifest.baseUrl!, '/libraries/$libraryId/remove'),
           data: {'trackId': trackId},
         );
         return response.statusCode == 200;
@@ -1267,9 +1270,27 @@ class AddonService extends ChangeNotifier {
     return {};
   }
 
-  /// Normalize a URL to a clean base (no trailing slash, strips /manifest.json)
+  /// Normalize a URL to a clean base (strips /manifest.json and trailing slash,
+  /// preserving any query parameters such as ?sources=tidal).
   String _normalizeBaseUrl(String url) {
-    var u = url.trim();
+    final trimmed = url.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.hasScheme) {
+      var path = uri.path;
+      if (path.endsWith('/manifest.json')) {
+        path = path.substring(0, path.length - '/manifest.json'.length);
+      }
+      if (path.endsWith('/')) {
+        path = path.substring(0, path.length - 1);
+      }
+      return uri
+          .replace(
+            path: path,
+            query: uri.hasQuery ? uri.query : null,
+          )
+          .toString();
+    }
+    var u = trimmed;
     if (u.endsWith('/manifest.json')) {
       u = u.substring(0, u.length - '/manifest.json'.length);
     }
@@ -1277,6 +1298,23 @@ class AddonService extends ChangeNotifier {
       u = u.substring(0, u.length - 1);
     }
     return u;
+  }
+
+  /// Appends [endpointPath] to [baseUrl] while keeping any base query parameters
+  /// intact (e.g. `?sources=tidal`).
+  String _endpointUrl(String baseUrl, String endpointPath) {
+    final suffix = endpointPath.startsWith('/') ? endpointPath : '/$endpointPath';
+    final base = Uri.tryParse(baseUrl);
+    if (base == null || !base.hasScheme) return '$baseUrl$suffix';
+    final cleanBasePath = base.path.endsWith('/')
+        ? base.path.substring(0, base.path.length - 1)
+        : base.path;
+    return base
+        .replace(
+          path: '$cleanBasePath$suffix',
+          query: base.hasQuery ? base.query : null,
+        )
+        .toString();
   }
 }
 
