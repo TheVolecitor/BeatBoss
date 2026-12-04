@@ -8,9 +8,12 @@ BUNDLE_DIR="build/linux/x64/release/bundle"
 
 [ -f "$ICON_SRC" ] || { echo "Error: $ICON_SRC not found."; exit 1; }
 
-# Ensure libmpv is installed in the build environment
+# Ensure libmpv and tray indicator dev libs are installed in the build environment
 if ! ldconfig -p 2>/dev/null | grep -q "libmpv"; then
   sudo apt-get update && sudo apt-get install -y libmpv-dev
+fi
+if ! pkg-config --exists ayatana-appindicator3-0.1 2>/dev/null && ! pkg-config --exists appindicator3-0.1 2>/dev/null; then
+  sudo apt-get update && sudo apt-get install -y libayatana-appindicator3-dev
 fi
 
 # 1. Build Flutter Linux release
@@ -41,8 +44,18 @@ MPV_SO=$(find AppDir/usr/bin/lib -name "libmpv.so*" -type f | head -n 1)
 [ -n "$MPV_SO" ] || { echo "Error: libmpv.so* not found after installing libmpv-dev."; exit 1; }
 
 ldd "$MPV_SO" | awk '/=> \// {print $3}' | while read -r dep; do
-  case "$dep" in
-    /lib/x86_64-linux-gnu/libc.so*|/lib/x86_64-linux-gnu/libm.so*|/lib/x86_64-linux-gnu/libpthread.so*|/lib/x86_64-linux-gnu/libdl.so*|/lib/x86_64-linux-gnu/librt.so*|/lib64/ld-linux-x86_64.so*)
+  base=$(basename "$dep")
+  case "$base" in
+    # Never bundle libc, libstdc++, GL/EGL/Mesa, DRM, Wayland, X11, or GLib:
+    # bundling build-host graphics/system libs causes EGL_BAD_DISPLAY / driver
+    # mismatches on users' distros.
+    libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|ld-linux*|libresolv.so*|\
+    libstdc++.so*|libgcc_s.so*|\
+    libGL.so*|libGLX.so*|libGLdispatch.so*|libOpenGL.so*|libEGL.so*|libEGL_mesa.so*|libGLESv2.so*|\
+    libgbm.so*|libdrm*.so*|libvulkan.so*|\
+    libwayland-*.so*|libX11*.so*|libXext.so*|libXfixes.so*|libXrender.so*|libXrandr.so*|libXi.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libxcb*.so*|libxkbcommon*.so*|libxshmfence.so*|\
+    libglib-2.0.so*|libgobject-2.0.so*|libgio-2.0.so*|libgmodule-2.0.so*|libgthread-2.0.so*|\
+    libfontconfig.so*|libfreetype.so*|libexpat.so*|libz.so*|libharfbuzz.so*|libpango*.so*|libcairo*.so*|libgdk*.so*|libgtk*.so*)
       ;;
     *)
       cp -L "$dep" AppDir/usr/bin/lib/ 2>/dev/null || true
@@ -54,10 +67,11 @@ done
 cat << EOD > "AppDir/${APP_NAME}.desktop"
 [Desktop Entry]
 Type=Application
-Name=${APP_NAME}
+Name=BeatBoss
 Exec=${APP_NAME}
 Icon=${APP_NAME}
-Categories=Utility;
+StartupWMClass=${APP_NAME}
+Categories=AudioVideo;Audio;Music;Player;
 Terminal=false
 EOD
 cp "AppDir/${APP_NAME}.desktop" "AppDir/usr/share/applications/${APP_NAME}.desktop"

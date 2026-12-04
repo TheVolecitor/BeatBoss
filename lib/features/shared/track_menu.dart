@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
@@ -35,28 +36,35 @@ PopupMenuItem<String> _item(String value, IconData icon, String label) {
 
 /// The entries every track menu has: queue, play next, radio, library and
 /// (optionally) download.
-List<PopupMenuEntry<String>> trackMenuItems({bool includeDownload = true}) => [
-      _item(TrackMenuAction.addQueue, Icons.queue_music, 'Add to Queue'),
-      _item(TrackMenuAction.playNext, Icons.playlist_play, 'Play Next'),
-      _item(TrackMenuAction.startRadio, Icons.radio, 'Start Radio'),
-      _item(TrackMenuAction.addLibrary, Icons.library_add, 'Add to Library'),
-      if (includeDownload)
-        _item(TrackMenuAction.download, Icons.download, 'Download'),
-      _item(TrackMenuAction.cast, Icons.cast_rounded, 'Cast'),
-    ];
+List<PopupMenuEntry<String>> trackMenuItems({
+  bool includeDownload = true,
+  AppStrings? strings,
+}) {
+  final s = strings ?? AppStrings.forCode('en');
+  return [
+    _item(TrackMenuAction.addQueue, Icons.queue_music, s.addToQueue),
+    _item(TrackMenuAction.playNext, Icons.playlist_play, s.playNext),
+    _item(TrackMenuAction.startRadio, Icons.radio, s.startRadio),
+    _item(TrackMenuAction.addLibrary, Icons.library_add, s.addToLibrary),
+    if (includeDownload)
+      _item(TrackMenuAction.download, Icons.download, s.downloadLabel),
+    _item(TrackMenuAction.cast, Icons.cast_rounded, s.castLabel),
+  ];
+}
 
 /// Runs one of the [TrackMenuAction]s. Returns false for any other action so
 /// the caller can handle its own entries.
 bool handleTrackMenuAction(BuildContext context, Track track, String action) {
   final player = context.read<AudioPlayerService>();
+  final s = AppStrings.of(context);
   switch (action) {
     case TrackMenuAction.addQueue:
       player.addToQueue(track);
-      AppToast.show(context, 'Added "${track.title}" to queue');
+      AppToast.show(context, s.addedToQueue(track.title));
       return true;
     case TrackMenuAction.playNext:
       player.playNext(track);
-      AppToast.show(context, 'Will play "${track.title}" next');
+      AppToast.show(context, s.playingNext(track.title));
       return true;
     case TrackMenuAction.startRadio:
       startRadioWithFeedback(context, player, track);
@@ -81,7 +89,8 @@ Future<void> downloadTrackWithFeedback(
     BuildContext context, Track track) async {
   final addons = context.read<AddonService>();
   final downloads = context.read<DownloadManagerService>();
-  AppToast.show(context, 'Preparing download for "${track.title}"...');
+  final s = AppStrings.of(context);
+  AppToast.show(context, s.preparingDownload(track.title));
   String? url = track.streamURL;
   var downloadTrack = track;
   if (url == null || url.isEmpty) {
@@ -100,9 +109,9 @@ Future<void> downloadTrackWithFeedback(
   if (!context.mounted) return;
   if (url != null && url.isNotEmpty) {
     downloads.downloadTrack(track: downloadTrack, streamUrl: url);
-    AppToast.show(context, 'Downloading "${track.title}"');
+    AppToast.show(context, s.downloadingTrack(track.title));
   } else {
-    AppToast.show(context, 'Failed to get download URL', isError: true);
+    AppToast.show(context, s.failedDownloadUrl, isError: true);
   }
 }
 
@@ -117,6 +126,7 @@ Future<void> showAddTracksToLibrarySheet(
   if (tracks.isEmpty) return;
   final addons = context.read<AddonService>();
   final local = context.read<LocalLibraryService>();
+  final s = AppStrings.of(context);
 
   final cloudLibraries = await addons.getLibraries();
   final localLibraries = local.getLibraries();
@@ -127,11 +137,14 @@ Future<void> showAddTracksToLibrarySheet(
     Navigator.pop(sheet);
     final ok = await action();
     if (context.mounted) {
-      final countLabel =
-          tracks.length == 1 ? '' : ' (${tracks.length} tracks)';
+      final msg = ok
+          ? (tracks.length == 1
+              ? s.addedOneToTarget(name)
+              : s.addedCountToTarget(tracks.length, name))
+          : s.failedToAdd;
       AppToast.show(
         context,
-        ok ? 'Added$countLabel to $name' : 'Failed to add',
+        msg,
         isError: !ok,
       );
     }
@@ -150,10 +163,10 @@ Future<void> showAddTracksToLibrarySheet(
         }
 
         return AlertDialog(
-          title: const Text('New Playlist'),
+          title: Text(s.newPlaylist),
           content: TextField(
             controller: controller,
-            decoration: const InputDecoration(labelText: 'Playlist Name'),
+            decoration: InputDecoration(labelText: s.playlistNameLabel),
             autofocus: true,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => submit(),
@@ -161,11 +174,11 @@ Future<void> showAddTracksToLibrarySheet(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              child: Text(s.cancel),
             ),
             ElevatedButton(
               onPressed: submit,
-              child: const Text('Create & Add'),
+              child: Text(s.createAndAdd),
             ),
           ],
         );
@@ -179,11 +192,14 @@ Future<void> showAddTracksToLibrarySheet(
       if (!added) ok = false;
     }
     if (context.mounted) {
+      final itemLabel = tracks.length == 1
+          ? tracks.first.title
+          : s.nTracksLabel(tracks.length);
       AppToast.show(
         context,
         ok
-            ? 'Created "$createdName" & added ${tracks.length == 1 ? tracks.first.title : '${tracks.length} tracks'}'
-            : 'Created "$createdName", some tracks failed to add',
+            ? s.createdAndAdded(createdName, itemLabel)
+            : s.createdSomeFailed(createdName),
         isError: !ok,
       );
     }
@@ -193,6 +209,7 @@ Future<void> showAddTracksToLibrarySheet(
     context: context,
     builder: (sheet) {
       final scheme = Theme.of(sheet).colorScheme;
+      final sheetStrings = AppStrings.of(sheet);
       Widget header(String text) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Text(text,
@@ -209,16 +226,16 @@ Future<void> showAddTracksToLibrarySheet(
         children: [
           ListTile(
             leading: Icon(Icons.add_circle_outline, color: scheme.primary),
-            title: const Text('Create New Playlist'),
+            title: Text(sheetStrings.createNewPlaylist),
             subtitle: Text(
               tracks.length == 1
-                  ? 'Create a local playlist and add this track'
-                  : 'Create a local playlist and add ${tracks.length} tracks',
+                  ? sheetStrings.createPlaylistAddOne
+                  : sheetStrings.createPlaylistAddMany(tracks.length),
             ),
             onTap: () => createAndAdd(sheet),
           ),
           if (localLibraries.isNotEmpty) ...[
-            header('LOCAL LIBRARIES'),
+            header(sheetStrings.localLibrariesHeader),
             for (final lib in localLibraries)
               ListTile(
                 leading: Icon(Icons.folder, color: scheme.primary),
@@ -234,7 +251,7 @@ Future<void> showAddTracksToLibrarySheet(
               ),
           ],
           if (cloudLibraries.isNotEmpty) ...[
-            header('CLOUD LIBRARIES'),
+            header(sheetStrings.cloudLibrariesHeader),
             for (final lib in cloudLibraries)
               ListTile(
                 leading: Icon(Icons.cloud, color: scheme.primary),
@@ -260,6 +277,7 @@ class TrackMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return PopupMenuButton<String>(
       icon: icon ??
           Container(
@@ -271,7 +289,7 @@ class TrackMenuButton extends StatelessWidget {
             child: const Icon(Icons.more_vert, size: 16, color: Colors.white),
           ),
       onSelected: (value) => handleTrackMenuAction(context, track, value),
-      itemBuilder: (_) => trackMenuItems(),
+      itemBuilder: (_) => trackMenuItems(strings: s),
     );
   }
 }

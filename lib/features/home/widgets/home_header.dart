@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
-String greetingFor(DateTime now) {
-  if (now.hour < 12) return 'Good morning';
-  if (now.hour < 18) return 'Good afternoon';
-  return 'Good evening';
+import '../../../core/l10n/app_strings.dart';
+
+String greetingFor(DateTime now, [AppStrings? s]) {
+  if (now.hour < 12) return s?.goodMorning ?? 'Good morning';
+  if (now.hour < 18) return s?.goodAfternoon ?? 'Good afternoon';
+  return s?.goodEvening ?? 'Good evening';
 }
 
 /// The time-based greeting at the top of Home.
@@ -12,8 +14,9 @@ class HomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     return Text(
-      greetingFor(DateTime.now()),
+      greetingFor(DateTime.now(), s),
       style: const TextStyle(
         fontSize: 30,
         fontWeight: FontWeight.w800,
@@ -36,6 +39,7 @@ class ConnectBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -58,18 +62,18 @@ class ConnectBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Connect $providerName',
+                Text(s.connectProvider(providerName),
                     style:
                         const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                 const SizedBox(height: 2),
-                Text('Get mixes made from your listening.',
+                Text(s.connectBannerSub,
                     style: TextStyle(
                         color: scheme.onSurfaceVariant, fontSize: 13)),
               ],
             ),
           ),
           const SizedBox(width: 8),
-          FilledButton(onPressed: onConnect, child: const Text('Connect')),
+          FilledButton(onPressed: onConnect, child: Text(s.connectLabel)),
         ],
       ),
     );

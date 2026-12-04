@@ -55,15 +55,17 @@ class PlayerSeekBar extends StatelessWidget {
         return _InteractiveTrack(
           height: 36,
           onSeek: onChanged,
-          child: _WavySeekBar(
-            progress: progress,
-            buffered: buffered,
-            isPlaying: isPlaying,
-            strokeWidth: trackHeight,
-            waveAmplitude: wavyAmplitude,
-            activeColor: accent,
-            bufferedColor: bufferColor,
-            inactiveColor: inactive,
+          child: RepaintBoundary(
+            child: _WavySeekBar(
+              progress: progress,
+              buffered: buffered,
+              isPlaying: isPlaying,
+              strokeWidth: trackHeight,
+              waveAmplitude: wavyAmplitude,
+              activeColor: accent,
+              bufferedColor: bufferColor,
+              inactiveColor: inactive,
+            ),
           ),
         );
 
@@ -71,14 +73,16 @@ class PlayerSeekBar extends StatelessWidget {
         return _InteractiveTrack(
           height: 36,
           onSeek: onChanged,
-          child: CustomPaint(
-            size: const Size(double.infinity, 36),
-            painter: _EqualizerBarsPainter(
-              progress: progress,
-              buffered: buffered,
-              activeColor: accent,
-              bufferedColor: bufferColor,
-              inactiveColor: inactive,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              size: const Size(double.infinity, 36),
+              painter: _EqualizerBarsPainter(
+                progress: progress,
+                buffered: buffered,
+                activeColor: accent,
+                bufferedColor: bufferColor,
+                inactiveColor: inactive,
+              ),
             ),
           ),
         );
@@ -136,15 +140,17 @@ class PlayerSeekBar extends StatelessWidget {
         return _InteractiveTrack(
           height: 36,
           onSeek: onChanged,
-          child: CustomPaint(
-            size: const Size(double.infinity, 36),
-            painter: _WaveformPainter(
-              progress: progress,
-              buffered: buffered,
-              seed: seed,
-              activeColor: accent,
-              bufferedColor: bufferColor,
-              inactiveColor: inactive,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              size: const Size(double.infinity, 36),
+              painter: _WaveformPainter(
+                progress: progress,
+                buffered: buffered,
+                seed: seed,
+                activeColor: accent,
+                bufferedColor: bufferColor,
+                inactiveColor: inactive,
+              ),
             ),
           ),
         );
@@ -153,12 +159,14 @@ class PlayerSeekBar extends StatelessWidget {
         return _InteractiveTrack(
           height: 36,
           onSeek: onChanged,
-          child: CustomPaint(
-            size: const Size(double.infinity, 36),
-            painter: _HeartbeatPainter(
-              progress: progress,
-              activeColor: accent,
-              inactiveColor: inactive,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              size: const Size(double.infinity, 36),
+              painter: _HeartbeatPainter(
+                progress: progress,
+                activeColor: accent,
+                inactiveColor: inactive,
+              ),
             ),
           ),
         );
@@ -493,8 +501,10 @@ class _WaveformPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _WaveformPainter old) =>
-      old.progress != progress ||
-      old.buffered != buffered ||
+      ((old.progress * 52) - 0.5).floor() !=
+          ((progress * 52) - 0.5).floor() ||
+      ((old.buffered * 52) - 0.5).floor() !=
+          ((buffered * 52) - 0.5).floor() ||
       old.seed != seed ||
       old.activeColor != activeColor;
 }

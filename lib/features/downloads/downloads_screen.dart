@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/settings_service.dart';
 
@@ -44,7 +45,7 @@ class DownloadsScreen extends StatelessWidget {
                         player.playAll(tracks);
                       },
                       icon: const Icon(Icons.play_arrow),
-                      label: const Text('Play All'),
+                      label: Text(AppStrings.of(context).playAll),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primaryGreen,
                         foregroundColor: Colors.black,
@@ -87,7 +88,7 @@ class DownloadsScreen extends StatelessWidget {
                         color: isDark ? Colors.white24 : Colors.black26),
                     const SizedBox(height: 15),
                     Text(
-                      'No downloaded songs yet',
+                      AppStrings.of(context).noDownloadsYet,
                       style: TextStyle(
                           color: isDark ? Colors.white54 : Colors.black54,
                           fontSize: 16),
@@ -108,7 +109,7 @@ class DownloadsScreen extends StatelessWidget {
                       track: track,
                       tracks: tracks,
                       index: index,
-                      removeLabel: 'Delete Download',
+                      removeLabel: AppStrings.of(context).deleteDownload,
                       onRemove: () async {
                         // Prompt delete? Or just delete?
                         // For better UX, usually just delete or simple confirm.

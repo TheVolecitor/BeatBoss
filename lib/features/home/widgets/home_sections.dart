@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/models/models.dart';
 import '../../../core/recommendations/recommendation_service.dart';
 import '../../../core/recommendations/resolved_shelf.dart';
@@ -82,7 +83,7 @@ class QuickPicksSection extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _title('Quick picks'),
+              _title(AppStrings.of(context).quickPicks),
               const ShelfSkeleton.quickPicks(),
             ],
           );
@@ -94,7 +95,7 @@ class QuickPicksSection extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _title('Quick picks'),
+            _title(AppStrings.of(context).quickPicks),
             QuickPickGrid(
               tiles: [
                 for (final entry in entries)
@@ -146,16 +147,17 @@ class MadeForYouSection extends StatelessWidget {
               ? const ShelfSkeleton.cards()
               : const SizedBox.shrink();
         }
+        final str = AppStrings.of(context);
         return ShelfSection(
-          title: 'Made for you',
+          title: str.madeForYou,
           height: 215,
           itemWidth: MixCard.width,
           children: [
             for (final shelf in shown)
               MixCard(
                 key: ValueKey(shelf.shelf?.id),
-                title: shelf.title,
-                subtitle: shelf.subtitle,
+                title: str.localizeShelfTitle(shelf.title),
+                subtitle: str.localizeShelfSubtitle(shelf.subtitle),
                 covers: shelf.covers(4),
                 onTap: () => openMix(context, shelf),
                 onPlay: () => _play(context, shelf),
@@ -197,12 +199,13 @@ class AddonCatalogSection extends StatelessWidget {
         ? addons.displayNameFor(providerAddon)
         : (addons.activeAddon?.name ?? 'your addon');
 
+    final s = AppStrings.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (tracks.isNotEmpty) ...[
           ShelfSection(
-            title: 'From $addonName',
+            title: s.fromSource(addonName),
             height: kCardRowHeight,
             children: [
               for (var i = 0; i < tracks.length; i++)
@@ -222,7 +225,7 @@ class AddonCatalogSection extends StatelessWidget {
         ],
         if (albums.isNotEmpty) ...[
           ShelfSection(
-            title: 'Albums',
+            title: s.albums,
             height: kCardRowHeight,
             children: [
               for (final album in albums)
@@ -250,7 +253,7 @@ class AddonCatalogSection extends StatelessWidget {
         ],
         if (playlists.isNotEmpty) ...[
           ShelfSection(
-            title: 'Playlists',
+            title: s.playlists,
             height: kCardRowHeight,
             children: [
               for (final playlist in playlists)
@@ -293,7 +296,7 @@ class RecentlyPlayedSection extends StatelessWidget {
   Widget build(BuildContext context) {
     if (recent.isEmpty) return const SizedBox.shrink();
     return ShelfSection(
-      title: 'Recently played',
+      title: AppStrings.of(context).recentlyPlayed,
       height: kCardRowHeight,
       children: [
         for (final track in recent)
@@ -333,6 +336,12 @@ class ChartsSection extends StatelessWidget {
 
     if (!controller.supportsChartRanges) return shelfWidget;
 
+    final s = AppStrings.of(context);
+    final ranges = [
+      ('week', s.thisWeek),
+      ('month', s.thisMonth),
+      ('all_time', s.allTime),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -342,7 +351,7 @@ class ChartsSection extends StatelessWidget {
           Wrap(
             spacing: 8,
             children: [
-              for (final (value, label) in _ranges)
+              for (final (value, label) in ranges)
                 ChoiceChip(
                   label: Text(label, style: const TextStyle(fontSize: 12)),
                   selected: controller.chartRange == value,

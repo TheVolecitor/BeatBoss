@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/local_library_service.dart';
 
@@ -33,14 +34,14 @@ class TrackListTile extends StatelessWidget {
     this.libraryId,
     this.onRemove,
     this.onPlay,
-    this.removeLabel = 'Remove from Library',
+    this.removeLabel,
     this.showInfoText = false,
     this.isSelectionMode = false,
     this.isSelected = false,
     this.onToggleSelect,
   });
 
-  final String removeLabel;
+  final String? removeLabel;
   final bool showInfoText;
   final bool isSelectionMode;
   final bool isSelected;
@@ -75,6 +76,7 @@ class TrackListTile extends StatelessWidget {
     );
     final localLibrary = context.read<LocalLibraryService>();
     final isDark = uiSettings.isDark;
+    final s = AppStrings.of(context);
 
     final isCurrentTrack = playerState.isCurrent;
     final isPlaying = playerState.isPlaying;
@@ -244,7 +246,7 @@ class TrackListTile extends StatelessWidget {
                   (onPlay ?? () => player.playSingleTrack(track))();
                 }
               },
-              tooltip: isPlaying ? 'Pause' : 'Play',
+              tooltip: isPlaying ? s.pauseLabel : s.playLabel,
             ),
             _buildDownloadButton(context, track),
             // More menu
@@ -257,18 +259,23 @@ class TrackListTile extends StatelessWidget {
                 icon: Icon(Icons.more_vert,
                     color: isDark ? Colors.white54 : Colors.black45),
                 onSelected: (value) => _handleMenuAction(context, value),
-              itemBuilder: (context) => [
-                ...trackMenuItems(includeDownload: false),
-                PopupMenuItem(
-                    value: localLibrary.isFavourite(track.id) ? 'unlike' : 'like',
-                    child: Text(localLibrary.isFavourite(track.id) ? 'Unlike (Remove)' : 'Like')),
-                if (onRemove != null)
+              itemBuilder: (ctx) {
+                final menuStrings = AppStrings.of(ctx);
+                return [
+                  ...trackMenuItems(includeDownload: false, strings: menuStrings),
                   PopupMenuItem(
-                    value: 'remove',
-                    child: Text(removeLabel,
-                        style: const TextStyle(color: Colors.red)),
-                  ),
-              ],
+                      value: localLibrary.isFavourite(track.id) ? 'unlike' : 'like',
+                      child: Text(localLibrary.isFavourite(track.id)
+                          ? menuStrings.unlikeRemove
+                          : menuStrings.likeTrack)),
+                  if (onRemove != null)
+                    PopupMenuItem(
+                      value: 'remove',
+                      child: Text(removeLabel ?? menuStrings.removeFromLibrary,
+                          style: const TextStyle(color: Colors.red)),
+                    ),
+                ];
+              },
               ),
             ),
           ],
@@ -307,6 +314,7 @@ class TrackListTile extends StatelessWidget {
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
     if (overlay == null) return;
+    final s = AppStrings.of(context);
     final position = RelativeRect.fromRect(
       Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
       Offset.zero & overlay.size,
@@ -315,17 +323,18 @@ class TrackListTile extends StatelessWidget {
       context: context,
       position: position,
       items: [
-        ...trackMenuItems(includeDownload: true),
+        ...trackMenuItems(includeDownload: true, strings: s),
         PopupMenuItem(
           value: localLibrary.isFavourite(track.id) ? 'unlike' : 'like',
           child: Text(localLibrary.isFavourite(track.id)
-              ? 'Unlike (Remove)'
-              : 'Like'),
+              ? s.unlikeRemove
+              : s.likeTrack),
         ),
         if (onRemove != null)
           PopupMenuItem(
             value: 'remove',
-            child: Text(removeLabel, style: const TextStyle(color: Colors.red)),
+            child: Text(removeLabel ?? s.removeFromLibrary,
+                style: const TextStyle(color: Colors.red)),
           ),
       ],
     );
@@ -387,7 +396,7 @@ class TrackListTile extends StatelessWidget {
         visualDensity: VisualDensity.compact,
         constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
         onPressed: () {}, // Already downloaded
-        tooltip: 'Downloaded',
+        tooltip: AppStrings.of(context).downloadedLabel,
       );
     } else if (isDownloading) {
       final progress = dlState.progress;
@@ -426,7 +435,7 @@ class TrackListTile extends StatelessWidget {
         visualDensity: VisualDensity.compact,
         constraints: const BoxConstraints(minWidth: 30, minHeight: 32),
         onPressed: () => downloadTrackWithFeedback(context, track),
-        tooltip: 'Download',
+        tooltip: AppStrings.of(context).downloadLabel,
       );
     }
   }
@@ -434,6 +443,7 @@ class TrackListTile extends StatelessWidget {
   void _handleMenuAction(BuildContext context, String action) {
     if (handleTrackMenuAction(context, track, action)) return;
     final localLibrary = context.read<LocalLibraryService>();
+    final s = AppStrings.of(context);
 
     switch (action) {
       case 'like':
@@ -443,7 +453,7 @@ class TrackListTile extends StatelessWidget {
             final isFav = localLibrary.isFavourite(track.id);
             AppToast.show(
               context,
-              isFav ? 'Added to Liked Songs' : 'Removed from Liked Songs',
+              isFav ? s.addedToLikedSongs : s.removedFromLikedSongs,
             );
           }
         });
@@ -492,37 +502,60 @@ class _MusicVisualizerState extends State<_MusicVisualizer>
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: widget.size,
-      width: widget.size * 1.2,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, child) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: List.generate(4, (index) {
-              // Calculate index into our hardcoded table with staggered offsets
-              final byteOffset = (index * 3);
-              final tableIndex = ((_controller.value * _waveData.length).floor() + byteOffset) % _waveData.length;
-              final double waveVal = _waveData[tableIndex];
-              
-              // Base height scaling to keep bars varied
-              final double baseFactor = 0.2 + (index % 3) * 0.1;
-              final double heightFactor = (baseFactor + waveVal * 0.7).clamp(0.2, 1.0);
-              
-              return Container(
-                width: widget.size / 5,
-                height: widget.size * heightFactor,
-                decoration: BoxDecoration(
-                  color: widget.color.withOpacity(0.7 + (waveVal * 0.3)),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              );
-            }),
-          );
-        },
+    return RepaintBoundary(
+      child: SizedBox(
+        height: widget.size,
+        width: widget.size * 1.2,
+        child: CustomPaint(
+          painter: _MusicVisualizerPainter(
+            animation: _controller,
+            color: widget.color,
+          ),
+        ),
       ),
     );
   }
+}
+
+class _MusicVisualizerPainter extends CustomPainter {
+  final Animation<double> animation;
+  final Color color;
+
+  _MusicVisualizerPainter({
+    required this.animation,
+    required this.color,
+  }) : super(repaint: animation);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final barWidth = size.width / 6;
+    final gap = (size.width - barWidth * 4) / 5;
+    final radius = const Radius.circular(2);
+    final paint = Paint();
+    final waveLen = _MusicVisualizerState._waveData.length;
+    final phase = (animation.value * waveLen).floor();
+
+    for (var i = 0; i < 4; i++) {
+      final tableIndex = (phase + i * 3) % waveLen;
+      final waveVal = _MusicVisualizerState._waveData[tableIndex];
+      final baseFactor = 0.2 + (i % 3) * 0.1;
+      final heightFactor = (baseFactor + waveVal * 0.7).clamp(0.2, 1.0);
+      final barHeight = size.height * heightFactor;
+      final left = gap + i * (barWidth + gap);
+      final top = size.height - barHeight;
+
+      paint.color = color.withOpacity(0.7 + (waveVal * 0.3));
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, top, barWidth, barHeight),
+          radius,
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MusicVisualizerPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.animation != animation;
 }

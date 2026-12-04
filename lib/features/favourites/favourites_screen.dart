@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/local_library_service.dart';
 import '../../core/services/audio_player_service.dart';
@@ -58,7 +59,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
               IconButton(
                 icon: const Icon(Icons.download_rounded),
                 color: isDark ? Colors.white70 : Colors.black54,
-                tooltip: 'Download All Favourites',
+                tooltip: AppStrings.of(context).downloadAllFavourites,
                 onPressed: () {
                   showDialog(
                     context: context,
@@ -70,7 +71,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
               IconButton(
                 icon: const Icon(Icons.cloud_upload_rounded),
                 color: AppTheme.primaryGreen,
-                tooltip: 'Sync to Cloud',
+                tooltip: AppStrings.of(context).syncToCloud,
                 onPressed: () => _handleSync(context, favourites),
               ),
             ],
@@ -163,7 +164,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
           ),
           const SizedBox(height: 20),
           Text(
-            'No liked songs yet',
+            AppStrings.of(context).noLikedSongsYet,
             style: TextStyle(
               color: isDark ? Colors.white54 : Colors.black45,
               fontSize: 18,
@@ -172,7 +173,7 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Like songs to see them here',
+            AppStrings.of(context).likeSongsHint,
             style: TextStyle(
               color: isDark ? Colors.white30 : Colors.black38,
               fontSize: 14,

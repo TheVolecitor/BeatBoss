@@ -77,7 +77,7 @@ class _HomeScreenState extends State<HomeScreen>
           return SilkyScroll(
             builder: (context, controller, physics, _) => CustomScrollView(
               controller: controller,
-              cacheExtent: 2000,
+              cacheExtent: 350,
               physics: AlwaysScrollableScrollPhysics(parent: physics),
               slivers: [
               SliverPadding(

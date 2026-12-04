@@ -80,7 +80,13 @@ class TrackResolver {
   }
 
   Future<void> init() async {
-    _box = await Hive.openBox(_boxName);
+    try {
+      _box = await Hive.openBox(_boxName);
+    } catch (_) {
+      // Recover from corrupted/incompatible cached entries (e.g. unknown typeId).
+      await Hive.deleteBoxFromDisk(_boxName);
+      _box = await Hive.openBox(_boxName);
+    }
   }
 
   /// The addon searches go to (for log messages).

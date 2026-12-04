@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
@@ -166,17 +167,18 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
       Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
       Offset.zero & overlay.size,
     );
+    final s = AppStrings.of(context);
     final action = await showMenu<String>(
       context: context,
       position: position,
-      items: const [
+      items: [
         PopupMenuItem(
           value: 'add_library',
           child: Row(
             children: [
-              Icon(Icons.library_add, size: 18),
-              SizedBox(width: 10),
-              Text('Add Album to Library'),
+              const Icon(Icons.library_add, size: 18),
+              const SizedBox(width: 10),
+              Text(s.addAlbumToLibrary),
             ],
           ),
         ),
@@ -184,9 +186,9 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
           value: 'download',
           child: Row(
             children: [
-              Icon(Icons.download_rounded, size: 18),
-              SizedBox(width: 10),
-              Text('Download Album'),
+              const Icon(Icons.download_rounded, size: 18),
+              const SizedBox(width: 10),
+              Text(s.downloadAlbum),
             ],
           ),
         ),
@@ -217,7 +219,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
   Widget _buildAlbums() {
     if (!_isArtist || _albums.isEmpty) return const SizedBox.shrink();
     return ShelfSection(
-      title: 'Albums',
+      title: AppStrings.of(context).albums,
       height: 215,
       children: [
         for (final album in _albums)
@@ -247,8 +249,9 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
 
   Widget _buildPlaylists() {
     if (!_isArtist || _playlists.isEmpty) return const SizedBox.shrink();
+    final s = AppStrings.of(context);
     return ShelfSection(
-      title: 'Playlists',
+      title: s.playlists,
       height: 215,
       children: [
         for (final playlist in _playlists)
@@ -256,7 +259,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             key: ValueKey('playlist:${playlist.id}'),
             imageUrl: playlist.artworkURL,
             title: playlist.title,
-            subtitle: playlist.creator ?? 'Playlist',
+            subtitle: playlist.creator ?? s.playlistLabel,
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
@@ -280,11 +283,12 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
       return const SizedBox.shrink();
     }
     final artistName = (_title ?? widget.initialTitle ?? '').trim();
-    final title = artistName.isNotEmpty
+    final s = AppStrings.of(context);
+    final rawTitle = artistName.isNotEmpty
         ? RecommendationService.similarArtistsTitle(artistName)
         : fans.title;
     return ShelfSection(
-      title: title,
+      title: s.localizeShelfTitle(rawTitle),
       height: 205,
       children: [
         for (final a in fans.artists)
@@ -292,7 +296,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             key: ValueKey(a.name),
             imageUrl: a.imageUrl,
             title: a.name,
-            subtitle: 'Artist',
+            subtitle: s.artistLabel,
             circle: true,
             onTap: () => _openSimilarArtist(a.name),
           ),
@@ -482,7 +486,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                               elevation: 0,
                             ),
                             icon: const Icon(Icons.play_arrow),
-                            label: const Text('PLAY ALL', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            label: Text(AppStrings.of(context).playAll.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                           ),
                         ),
                       if (_isArtist && _tracks.isNotEmpty) ...[
@@ -498,7 +502,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
                             ),
                             icon: const Icon(Icons.radio),
-                            label: const Text('ARTIST RADIO', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            label: Text(AppStrings.of(context).artistRadio.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                           ),
                         ),
                       ],
@@ -595,13 +599,13 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             if (_tracks.isNotEmpty) ...[
               IconButton(
                 icon: const Icon(Icons.library_add_rounded),
-                tooltip: 'Add All to Library',
+                tooltip: AppStrings.of(context).addAllToLibrary,
                 onPressed: () =>
                     showAddTracksToLibrarySheet(context, _tracks),
               ),
               IconButton(
                 icon: const Icon(Icons.download),
-                tooltip: 'Download All',
+                tooltip: AppStrings.of(context).downloadAll,
                 onPressed: () {
                   showDialog(
                     context: context,
@@ -625,7 +629,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
                 ),
                 icon: const Icon(Icons.play_arrow),
-                label: const Text('PLAY ALL', style: TextStyle(fontWeight: FontWeight.bold)),
+                label: Text(AppStrings.of(context).playAll.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
             ),
           ),
@@ -640,7 +644,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
                 ),
                 icon: const Icon(Icons.radio),
-                label: const Text('ARTIST RADIO', style: TextStyle(fontWeight: FontWeight.bold)),
+                label: Text(AppStrings.of(context).artistRadio.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
             ),
           ),
@@ -779,6 +783,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     final textColor = isDark ? Colors.white : Colors.black87;
     final subColor = isDark ? Colors.white60 : Colors.black54;
     final selected = _selectedTracks;
+    final s = AppStrings.of(context);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -788,7 +793,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
           Row(
             children: [
               Text(
-                _isArtist ? 'Top Songs' : 'Tracks',
+                _isArtist ? s.topSongs : s.tracksLabel,
                 style: TextStyle(
                   color: textColor,
                   fontSize: 20,
@@ -814,7 +819,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                       : Icons.checklist_rounded,
                   size: 18,
                 ),
-                label: Text(_selectionMode ? 'Done' : 'Select'),
+                label: Text(_selectionMode ? s.doneLabel : s.selectLabel),
               ),
             ],
           ),
@@ -838,15 +843,15 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                       });
                     },
                     child: Text(_selectedTrackIds.length == _tracks.length
-                        ? 'Clear All'
-                        : 'Select All'),
+                        ? s.clearAllLabel
+                        : s.selectAllLabel),
                   ),
                   if (selected.isNotEmpty) ...[
                     ElevatedButton.icon(
                       onPressed: () =>
                           showAddTracksToLibrarySheet(context, selected),
                       icon: const Icon(Icons.library_add_rounded, size: 16),
-                      label: Text('Add (${selected.length})'),
+                      label: Text(s.addCountLabel(selected.length)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primaryGreen,
                         foregroundColor: Colors.black,
@@ -861,7 +866,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                         );
                       },
                       icon: const Icon(Icons.download_rounded, size: 16),
-                      label: Text('Download (${selected.length})'),
+                      label: Text(s.downloadCountLabel(selected.length)),
                     ),
                   ],
                 ],

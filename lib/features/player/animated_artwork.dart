@@ -76,7 +76,11 @@ class _AnimatedArtworkScopeState extends State<AnimatedArtworkScope> {
     final old = _controller;
     _controller = null;
     if (old != null) {
-      old.dispose();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        try {
+          old.dispose();
+        } catch (_) {}
+      });
     }
   }
 
@@ -174,14 +178,16 @@ class AnimatedArtworkSurface extends StatelessWidget {
         c.value.size.height > 0;
 
     Widget child = ready
-        ? IgnorePointer(
-            child: FittedBox(
-              fit: fit,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(
-                width: c.value.size.width,
-                height: c.value.size.height,
-                child: VideoPlayer(c),
+        ? RepaintBoundary(
+            child: IgnorePointer(
+              child: FittedBox(
+                fit: fit,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(
+                  width: c.value.size.width,
+                  height: c.value.size.height,
+                  child: VideoPlayer(c),
+                ),
               ),
             ),
           )
@@ -194,11 +200,13 @@ class AnimatedArtworkSurface extends StatelessWidget {
       );
     }
 
-    return AnimatedOpacity(
-      opacity: ready ? 1.0 : 0.0,
-      duration: const Duration(milliseconds: 450),
-      curve: Curves.easeOut,
-      child: child,
+    return RepaintBoundary(
+      child: AnimatedOpacity(
+        opacity: ready ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOut,
+        child: child,
+      ),
     );
   }
 }

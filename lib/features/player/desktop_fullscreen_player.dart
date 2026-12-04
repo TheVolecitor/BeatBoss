@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/models/addon_models.dart';
 import '../../core/services/audio_player_service.dart';
+import '../../core/services/desktop_tray_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/utils/linux_memory_trim.dart';
 import '../../core/services/youtube_music_addon_handler.dart';
@@ -95,11 +97,22 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
 
     if (track == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
-        }
+        if (!mounted) return;
+        final nav = Navigator.of(context, rootNavigator: true);
+        if (nav.canPop()) nav.pop();
       });
-      return const SizedBox.shrink();
+      return Scaffold(
+        backgroundColor:
+            isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+        body: Center(
+          child: TextButton.icon(
+            onPressed: () =>
+                Navigator.of(context, rootNavigator: true).maybePop(),
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            label: const Text('Back'),
+          ),
+        ),
+      );
     }
 
     _ensureFullResArtwork(
@@ -155,22 +168,13 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                       sigmaX: settings.playerBgBlur,
                       sigmaY: settings.playerBgBlur,
                     ),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (settings.playerShowBgArt && displayArt.isNotEmpty)
-                          CachedNetworkImage(
+                    child: settings.playerShowBgArt && displayArt.isNotEmpty
+                        ? CachedNetworkImage(
                             imageUrl: displayArt,
                             fit: BoxFit.cover,
                             memCacheWidth: 160,
-                          ),
-                        if (settings.playerShowBgArt && animController != null)
-                          AnimatedArtworkSurface(
-                            controller: animController,
-                            fit: BoxFit.cover,
-                          ),
-                      ],
-                    ),
+                          )
+                        : const SizedBox.expand(),
                   ),
                   ArtworkGradient(
                     scheme: scheme,
@@ -207,7 +211,21 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                               color: isDark ? Colors.white : Colors.black,
                               onPressed: () => Navigator.of(context).pop(),
                             ),
-                            PopupMenuButton<String>(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (context.read<DesktopTrayService>().isSupported)
+                                  IconButton(
+                                    tooltip: AppStrings.of(context).miniplayer,
+                                    icon: Icon(
+                                      Icons.picture_in_picture_alt_rounded,
+                                      color: isDark ? Colors.white70 : Colors.black54,
+                                    ),
+                                    onPressed: () => context
+                                        .read<DesktopTrayService>()
+                                        .enterMiniPlayer(),
+                                  ),
+                                PopupMenuButton<String>(
                               icon: Icon(
                                 Icons.more_vert_rounded,
                                 color: isDark ? Colors.white70 : Colors.black54,
@@ -229,29 +247,30 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                       value.substring('seekbar:'.length));
                                 }
                               },
-                              itemBuilder: (_) {
+                              itemBuilder: (ctx) {
+                                final s = AppStrings.of(ctx);
                                 final radioActive = context
                                         .read<AudioPlayerService>()
                                         .radioSeed !=
                                     null;
                                 return [
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'artist',
                                     child: Row(
                                       children: [
-                                        Icon(Icons.person_outline, size: 18),
-                                        SizedBox(width: 10),
-                                        Text('Go to Artist'),
+                                        const Icon(Icons.person_outline, size: 18),
+                                        const SizedBox(width: 10),
+                                        Text(s.goToArtist),
                                       ],
                                     ),
                                   ),
-                                  const PopupMenuItem(
+                                  PopupMenuItem(
                                     value: 'download',
                                     child: Row(
                                       children: [
-                                        Icon(Icons.download_rounded, size: 18),
-                                        SizedBox(width: 10),
-                                        Text('Download'),
+                                        const Icon(Icons.download_rounded, size: 18),
+                                        const SizedBox(width: 10),
+                                        Text(s.downloadLabel),
                                       ],
                                     ),
                                   ),
@@ -268,26 +287,26 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                         ),
                                         const SizedBox(width: 10),
                                         Text(radioActive
-                                            ? 'Stop Radio'
-                                            : 'Start Radio'),
+                                            ? s.stopRadio
+                                            : s.startRadio),
                                       ],
                                     ),
                                   ),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'cast',
                                   child: Row(
                                     children: [
-                                      Icon(Icons.cast_rounded, size: 18),
-                                      SizedBox(width: 10),
-                                      Text('Cast / Output'),
+                                      const Icon(Icons.cast_rounded, size: 18),
+                                      const SizedBox(width: 10),
+                                      Text(s.castOutput),
                                     ],
                                   ),
                                 ),
                                 const PopupMenuDivider(),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   enabled: false,
-                                  child: Text('Seekbar Style',
-                                      style: TextStyle(
+                                  child: Text(s.seekbarStyle,
+                                      style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold)),
                                 ),
@@ -312,6 +331,8 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                   ),
                               ];
                               },
+                            ),
+                              ],
                             ),
                           ],
                         ),
@@ -443,36 +464,42 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                         Column(
                           children: [
                             // Seek Bar
-                            Consumer<AudioPlayerService>(
-                              builder: (context, player, _) => Row(
-                                children: [
-                                  Text(
-                                    _formatDuration(player.position),
-                                    style: TextStyle(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.5), fontSize: 14),
-                                  ),
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                                      child: PlayerSeekBar(
-                                        style: settings.seekbarStyle,
-                                        value: player.sliderValue,
-                                        bufferedValue: player.bufferedSliderValue,
-                                        seed: track.id,
-                                        isDark: isDark,
-                                        isPlaying: player.isPlaying,
-                                        accentColor: scheme.primary,
-                                        trackHeight: settings.seekbarHeight,
-                                        wavyAmplitude: settings.wavyAmplitude,
-                                        onChanged: player.seekToSlider,
+                            Builder(
+                              builder: (context) {
+                                final player = context.read<AudioPlayerService>();
+                                return ValueListenableBuilder<Duration>(
+                                  valueListenable: player.positionNotifier,
+                                  builder: (context, pos, _) => Row(
+                                    children: [
+                                      Text(
+                                        _formatDuration(pos),
+                                        style: TextStyle(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.5), fontSize: 14),
                                       ),
-                                    ),
+                                      Expanded(
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                                          child: PlayerSeekBar(
+                                            style: settings.seekbarStyle,
+                                            value: player.sliderValue,
+                                            bufferedValue: player.bufferedSliderValue,
+                                            seed: track.id,
+                                            isDark: isDark,
+                                            isPlaying: isPlaying,
+                                            accentColor: scheme.primary,
+                                            trackHeight: settings.seekbarHeight,
+                                            wavyAmplitude: settings.wavyAmplitude,
+                                            onChanged: player.seekToSlider,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        _formatDuration(player.duration),
+                                        style: TextStyle(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.5), fontSize: 14),
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    _formatDuration(player.duration),
-                                    style: TextStyle(color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.5), fontSize: 14),
-                                  ),
-                                ],
-                              ),
+                                );
+                              },
                             ),
                             const SizedBox(height: 16),
                             // Buttons
@@ -627,16 +654,16 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                           padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
                           child: Row(
                             children: [
-                              _buildTabItem('Queue', 0, isDark),
+                              _buildTabItem(AppStrings.of(context).queue, 0, isDark),
                               const SizedBox(width: 32),
-                              _buildTabItem('Lyrics', 1, isDark),
+                              _buildTabItem(AppStrings.of(context).lyrics, 1, isDark),
                               const Spacer(),
                               if (_selectedIndex == 0)
                                 TextButton(
                                   onPressed: () => context
                                       .read<AudioPlayerService>()
                                       .clearQueueKeepCurrent(),
-                                  child: const Text('Clear Queue'),
+                                  child: Text(AppStrings.of(context).clearQueue),
                                 ),
                             ],
                           ),

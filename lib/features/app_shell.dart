@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import '../core/l10n/app_strings.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/app_toast.dart';
 import '../core/services/audio_player_service.dart';
@@ -246,9 +247,9 @@ class _AppShellState extends State<AppShell> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Importing Playlist...',
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                      Text(
+                        AppStrings.of(context).importingPlaylist,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       IconButton(
                         icon: const Icon(Icons.close, size: 18),
@@ -272,7 +273,10 @@ class _AppShellState extends State<AppShell> {
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    '${importService.importedCount} / ${importService.totalTracks} Tracks',
+                    AppStrings.of(context).nOfTotalTracks(
+                      importService.importedCount,
+                      importService.totalTracks,
+                    ),
                     style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
                 ],
@@ -402,18 +406,19 @@ class _AppShellState extends State<AppShell> {
   }
 
   List<Widget> _buildNavItems(bool isDark) {
+    final s = AppStrings.of(context);
     return [
-      _sidebarSectionLabel('DISCOVER', isDark),
-      _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, 'Home', isDark),
-      _buildNavItem(3, Icons.search_rounded, Icons.search_rounded, 'Search', isDark),
+      _sidebarSectionLabel(s.discover, isDark),
+      _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, s.home, isDark),
+      _buildNavItem(3, Icons.search_rounded, Icons.search_rounded, s.search, isDark),
 
-      _sidebarSectionLabel('LIBRARY', isDark),
-      _buildNavItem(1, Icons.library_music_outlined, Icons.library_music_rounded, 'Your Library', isDark),
-      _buildActionItem(Icons.add_box_outlined, 'Create Library', isDark,
+      _sidebarSectionLabel(s.librarySection, isDark),
+      _buildNavItem(1, Icons.library_music_outlined, Icons.library_music_rounded, s.library, isDark),
+      _buildActionItem(Icons.add_box_outlined, s.createLibrary, isDark,
           onTap: _showCreateLibraryDialog),
 
-      _sidebarSectionLabel('SYSTEM', isDark),
-      _buildNavItem(2, Icons.settings_outlined, Icons.settings_rounded, 'Settings', isDark),
+      _sidebarSectionLabel(s.systemSection, isDark),
+      _buildNavItem(2, Icons.settings_outlined, Icons.settings_rounded, s.settings, isDark),
     ];
   }
 
@@ -519,6 +524,7 @@ class _AppShellState extends State<AppShell> {
 
   void _showCreateLibraryDialog() {
     final controller = TextEditingController();
+    final s = AppStrings.of(context);
 
     showDialog(
       context: context,
@@ -527,43 +533,44 @@ class _AppShellState extends State<AppShell> {
           children: [
             Icon(Icons.add_box, color: AppTheme.primaryGreen),
             const SizedBox(width: 10),
-            const Text('New Library'),
+            Text(s.newLibrary),
           ],
         ),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(
-            labelText: 'Library Name',
-            border: OutlineInputBorder(),
+          decoration: InputDecoration(
+            labelText: s.libraryNameLabel,
+            border: const OutlineInputBorder(),
           ),
           autofocus: true,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+            child: Text(s.cancel),
           ),
           ElevatedButton(
             onPressed: () async {
               if (controller.text.isNotEmpty) {
+                final name = controller.text;
                 final addonService = context.read<AddonService>();
-                final success = await addonService.createLibrary(controller.text);
+                final success = await addonService.createLibrary(name);
 
                 if (mounted) {
                   Navigator.pop(dialogContext);
                   if (success) {
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text('Created library "${controller.text}"')));
+                        content: Text(s.createdLibraryToast(name))));
                     // Navigate to Library screen to see it
                     setState(() => _selectedIndex = 1);
                   } else {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('Failed to create library. Ensure a Sync Addon is configured.')));
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(s.createLibraryAddonError)));
                   }
                 }
               }
             },
-            child: const Text('Create'),
+            child: Text(s.createLabel),
           ),
         ],
       ),
@@ -594,10 +601,10 @@ class _AppShellState extends State<AppShell> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildModernNavItem(0, Icons.home_rounded, Icons.home_rounded, 'Home', activeIndex == 0, isDark),
-                _buildModernNavItem(1, Icons.library_music_rounded, Icons.library_music_rounded, 'Library', activeIndex == 1, isDark),
-                _buildModernNavItem(3, Icons.search_rounded, Icons.search_rounded, 'Search', activeIndex == 3, isDark),
-                _buildModernNavItem(2, Icons.settings_rounded, Icons.settings_rounded, 'Settings', activeIndex == 2, isDark),
+                _buildModernNavItem(0, Icons.home_rounded, Icons.home_rounded, AppStrings.of(context).home, activeIndex == 0, isDark),
+                _buildModernNavItem(1, Icons.library_music_rounded, Icons.library_music_rounded, AppStrings.of(context).library, activeIndex == 1, isDark),
+                _buildModernNavItem(3, Icons.search_rounded, Icons.search_rounded, AppStrings.of(context).search, activeIndex == 3, isDark),
+                _buildModernNavItem(2, Icons.settings_rounded, Icons.settings_rounded, AppStrings.of(context).settings, activeIndex == 2, isDark),
               ],
             ),
           ),

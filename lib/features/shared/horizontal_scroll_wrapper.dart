@@ -142,10 +142,13 @@ class _HorizontalScrollWrapperState extends State<HorizontalScrollWrapper> {
               child: SilkyScroll(
                 controller: _controller,
                 direction: Axis.horizontal,
-                builder: (context, controller, physics, _) =>
+                builder: (context, controller, _, __) =>
                     ScrollConfiguration(
                   behavior: ScrollConfiguration.of(context).copyWith(
-                    physics: physics,
+                    physics: const ClampingScrollPhysics(
+                      parent: RangeMaintainingScrollPhysics(),
+                    ),
+                    overscroll: false,
                   ),
                   child: widget.builder(context, controller),
                 ),

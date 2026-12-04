@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/models/models.dart';
 import '../../../core/recommendations/rec_models.dart';
 import '../../../core/recommendations/recommendation_service.dart';
@@ -128,9 +129,10 @@ class TrackShelfSection extends StatelessWidget {
         if (cards.isEmpty && !shelf.isResolving && !hasUnpreviewed) {
           return const SizedBox.shrink();
         }
+        final str = AppStrings.of(context);
         return ShelfSection(
-          title: title ?? shelf.title,
-          subtitle: shelf.subtitle,
+          title: str.localizeShelfTitle(title ?? shelf.title),
+          subtitle: str.localizeShelfSubtitle(shelf.subtitle),
           height: kCardRowHeight,
           onSeeAll: () => openMix(context, shelf, loadMore: loadMore),
           children: cards.isNotEmpty
@@ -139,7 +141,7 @@ class TrackShelfSection extends StatelessWidget {
                   Center(
                     child: OutlinedButton(
                       onPressed: () => openMix(context, shelf, loadMore: loadMore),
-                      child: const Text('Explore all tracks'),
+                      child: Text(str.exploreAllTracks),
                     ),
                   ),
                 ],
@@ -170,10 +172,11 @@ class FansSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     final artistName = artist?.trim();
     final title = (artistName != null && artistName.isNotEmpty)
-        ? RecommendationService.similarArtistsTitle(artistName)
-        : shelf.title;
+        ? s.fansAlsoLike(artistName)
+        : s.localizeShelfTitle(shelf.title);
     return ShelfSection(
       title: title,
       height: kCardRowHeight,
@@ -183,7 +186,7 @@ class FansSection extends StatelessWidget {
             key: ValueKey(artist.name),
             imageUrl: artist.imageUrl,
             title: artist.name,
-            subtitle: 'Artist radio',
+            subtitle: s.artistRadio,
             circle: true,
             onTap: () => _radio(context, artist.name),
           ),

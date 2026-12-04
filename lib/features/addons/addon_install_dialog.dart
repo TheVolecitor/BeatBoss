@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/models/addon_models.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -54,6 +55,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final s = AppStrings.of(context);
 
     return Container(
       decoration: BoxDecoration(
@@ -70,7 +72,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Install Addon',
+                s.installAddon,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               IconButton(
@@ -84,7 +86,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
             TextField(
               controller: _urlController,
               decoration: InputDecoration(
-                labelText: 'Addon URL',
+                labelText: s.addonUrlLabel,
                 hintText: 'https://...',
                 prefixIcon: const Icon(Icons.link),
                 errorText: _error,
@@ -92,9 +94,9 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
               onSubmitted: (_) => _fetchManifest(),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Enter the URL of an manifest compatible addon to install it.',
-              style: TextStyle(fontSize: 13, color: Colors.grey),
+            Text(
+              s.addonManifestHint,
+              style: const TextStyle(fontSize: 13, color: Colors.grey),
             ),
             const SizedBox(height: 24),
             ElevatedButton(
@@ -109,7 +111,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
                       child: CircularProgressIndicator(
                           color: Colors.black, strokeWidth: 2),
                     )
-                  : const Text('Fetch Manifest'),
+                  : Text(s.fetchManifest),
             ),
           ] else ...[
             _buildPreviewCard(_previewManifest!, isDark),
@@ -122,7 +124,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
-                    child: const Text('Cancel'),
+                    child: Text(s.cancel),
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -139,7 +141,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
                             child: CircularProgressIndicator(
                                 color: Colors.black, strokeWidth: 2),
                           )
-                        : const Text('Install'),
+                        : Text(s.installLabel),
                   ),
                 ),
               ],

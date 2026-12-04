@@ -26,11 +26,13 @@ class MarqueeText extends StatefulWidget {
   State<MarqueeText> createState() => _MarqueeTextState();
 }
 
-class _MarqueeTextState extends State<MarqueeText> {
-  final ScrollController _scroll = ScrollController();
+class _MarqueeTextState extends State<MarqueeText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim = AnimationController(vsync: this);
   int _runToken = 0;
   double _lastMaxExtent = 0;
   double? _cachedTextWidth;
+  double? _cachedTextHeight;
   TextStyle? _cachedEffectiveStyle;
   TextScaler? _cachedTextScaler;
   TextDirection? _cachedTextDirection;
@@ -38,7 +40,7 @@ class _MarqueeTextState extends State<MarqueeText> {
   @override
   void dispose() {
     _runToken++;
-    _scroll.dispose();
+    _anim.dispose();
     super.dispose();
   }
 
@@ -49,9 +51,9 @@ class _MarqueeTextState extends State<MarqueeText> {
       _runToken++;
       _lastMaxExtent = 0;
       _cachedTextWidth = null;
-      if (_scroll.hasClients) {
-        _scroll.jumpTo(0);
-      }
+      _cachedTextHeight = null;
+      _anim.stop();
+      _anim.value = 0.0;
     }
   }
 
@@ -65,25 +67,27 @@ class _MarqueeTextState extends State<MarqueeText> {
   Future<void> _loop(int token, double maxExtent) async {
     while (mounted && token == _runToken && maxExtent > 1.0) {
       await Future.delayed(widget.pauseDuration);
-      if (!mounted || token != _runToken || !_scroll.hasClients) return;
+      if (!mounted || token != _runToken) return;
 
       final scrollMs =
           ((maxExtent / widget.velocity) * 1000).round().clamp(1200, 12000);
-      await _scroll.animateTo(
-        maxExtent,
-        duration: Duration(milliseconds: scrollMs),
-        curve: Curves.linear,
-      );
-      if (!mounted || token != _runToken || !_scroll.hasClients) return;
+      _anim.duration = Duration(milliseconds: scrollMs);
+      try {
+        await _anim.forward(from: 0.0).orCancel;
+      } on TickerCanceled {
+        return;
+      }
+      if (!mounted || token != _runToken) return;
 
       await Future.delayed(const Duration(milliseconds: 1200));
-      if (!mounted || token != _runToken || !_scroll.hasClients) return;
+      if (!mounted || token != _runToken) return;
 
-      await _scroll.animateTo(
-        0,
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOut,
-      );
+      _anim.duration = const Duration(milliseconds: 450);
+      try {
+        await _anim.animateBack(0.0, curve: Curves.easeOut).orCancel;
+      } on TickerCanceled {
+        return;
+      }
     }
   }
 
@@ -99,6 +103,8 @@ class _MarqueeTextState extends State<MarqueeText> {
     if (!enabled) {
       _runToken++;
       _lastMaxExtent = 0;
+      _anim.stop();
+      _anim.value = 0.0;
       return Text(
         widget.text,
         style: widget.style,
@@ -126,6 +132,7 @@ class _MarqueeTextState extends State<MarqueeText> {
         final textDir = Directionality.of(context);
         final textScaler = MediaQuery.textScalerOf(context);
         if (_cachedTextWidth == null ||
+            _cachedTextHeight == null ||
             _cachedEffectiveStyle != effectiveStyle ||
             _cachedTextDirection != textDir ||
             _cachedTextScaler != textScaler) {
@@ -136,6 +143,7 @@ class _MarqueeTextState extends State<MarqueeText> {
             textScaler: textScaler,
           )..layout();
           _cachedTextWidth = painter.width;
+          _cachedTextHeight = painter.height;
           _cachedEffectiveStyle = effectiveStyle;
           _cachedTextDirection = textDir;
           _cachedTextScaler = textScaler;
@@ -145,6 +153,8 @@ class _MarqueeTextState extends State<MarqueeText> {
         if (overflow <= 2.0) {
           _runToken++;
           _lastMaxExtent = 0;
+          _anim.stop();
+          _anim.value = 0.0;
           return Text(
             widget.text,
             style: widget.style,
@@ -154,19 +164,39 @@ class _MarqueeTextState extends State<MarqueeText> {
           );
         }
 
-        _scheduleLoop(overflow + 8.0);
+        final childWidth = _cachedTextWidth! + 8.0;
+        final scrollExtent = childWidth - maxW;
+        final endFraction = -scrollExtent / childWidth;
+        _scheduleLoop(scrollExtent);
         return RepaintBoundary(
-          child: SingleChildScrollView(
-            controller: _scroll,
-            scrollDirection: Axis.horizontal,
-            physics: const NeverScrollableScrollPhysics(),
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8.0),
-              child: Text(
-                widget.text,
-                style: widget.style,
-                maxLines: 1,
-                softWrap: false,
+          child: SizedBox(
+            width: maxW,
+            height: _cachedTextHeight!,
+            child: ClipRect(
+              child: SlideTransition(
+                position: _anim.drive(
+                  Tween<Offset>(
+                    begin: Offset.zero,
+                    end: Offset(endFraction, 0),
+                  ),
+                ),
+                child: OverflowBox(
+                  minWidth: childWidth,
+                  maxWidth: childWidth,
+                  minHeight: _cachedTextHeight!,
+                  maxHeight: _cachedTextHeight!,
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(
+                    width: childWidth,
+                    height: _cachedTextHeight!,
+                    child: Text(
+                      widget.text,
+                      style: widget.style,
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -175,4 +205,3 @@ class _MarqueeTextState extends State<MarqueeText> {
     );
   }
 }
-

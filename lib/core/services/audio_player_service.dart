@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:mpv_audio_kit/mpv_audio_kit.dart' show Player;
+
+import 'diagnostic_log_service.dart';
 import 'dart:async';
 
 import '../models/models.dart';
@@ -9,6 +11,7 @@ import 'audio_handler.dart';
 import 'history_service.dart';
 import 'last_fm_service.dart';
 import 'listenbrainz_service.dart';
+import 'settings_service.dart';
 
 import 'discord_rpc_service.dart';
 
@@ -141,6 +144,10 @@ class AudioPlayerService with ChangeNotifier {
   Duration get effectiveLyricPosition =>
       _position + Duration(milliseconds: _lyricsOffsetMs);
 
+  /// Fires on throttled position updates so seekbars and active word-synced
+  /// lyrics can update without rebuilding the rest of the player UI.
+  final ValueNotifier<Duration> positionNotifier = ValueNotifier(Duration.zero);
+
 
   int get sliderValue {
     if (_duration.inMilliseconds > 0) {
@@ -164,7 +171,9 @@ class AudioPlayerService with ChangeNotifier {
   final LastFmService _lastFmService;
   final ListenBrainzService? _listenBrainzService;
   final DiscordRpcService _discordRpcService; // Discord
+  final SettingsService? _settingsService;
   bool _hasScrobbled = false;
+  String _lastDiscordPrefsKey = '';
 
   AudioPlayerService({
     required AppAudioHandler handler,
@@ -173,13 +182,33 @@ class AudioPlayerService with ChangeNotifier {
     required LastFmService lastFmService,
     ListenBrainzService? listenBrainzService,
     required DiscordRpcService discordRpcService,
+    SettingsService? settingsService,
   })  : _handler = handler,
         _addonService = addonService,
         _historyService = historyService,
         _lastFmService = lastFmService,
         _listenBrainzService = listenBrainzService,
-        _discordRpcService = discordRpcService {
+        _discordRpcService = discordRpcService,
+        _settingsService = settingsService {
+    _lastDiscordPrefsKey = _discordPrefsSignature();
+    _settingsService?.addListener(_onSettingsChanged);
     _init();
+  }
+
+  String _discordPrefsSignature() {
+    final s = _settingsService;
+    if (s == null) return '';
+    return '${s.discordRpcEnabled}|${s.discordShowAddonName}|${s.discordTimerMode}|'
+        '${s.discordShowAlbum}|${s.discordShowCoverArt}|${s.discordShowPauseState}|'
+        '${s.discordClearOnPause}|${s.discordShowButtons}';
+  }
+
+  void _onSettingsChanged() {
+    final sig = _discordPrefsSignature();
+    if (sig != _lastDiscordPrefsKey) {
+      _lastDiscordPrefsKey = sig;
+      _updateDiscordPresence(debounced: false);
+    }
   }
 
   void _init() {
@@ -201,6 +230,7 @@ class AudioPlayerService with ChangeNotifier {
         _loadingNewTrack = false;
       }
       _position = _loadingNewTrack ? Duration.zero : state.position;
+      positionNotifier.value = _position;
       if (state.duration > Duration.zero) {
         _duration = state.duration;
       }
@@ -239,8 +269,12 @@ class AudioPlayerService with ChangeNotifier {
         _currentTrack = track;
         _duration = event.duration;
         if (_currentTrack?.id != previousId) {
+          DiagnosticLogService.logInfo(
+            'Track changed: ${track.title} - ${track.artist} (id=${track.id}, addon=${track.addonId})',
+          );
           _loadingNewTrack = true;
           _position = Duration.zero;
+          positionNotifier.value = Duration.zero;
           _bufferedPosition = Duration.zero;
           _providerAddonId = null;
 
@@ -262,6 +296,7 @@ class AudioPlayerService with ChangeNotifier {
         _loadingNewTrack = false;
         _duration = Duration.zero;
         _position = Duration.zero;
+        positionNotifier.value = Duration.zero;
         _bufferedPosition = Duration.zero;
       }
       notifyListeners();
@@ -275,11 +310,13 @@ class AudioPlayerService with ChangeNotifier {
       notifyListeners();
     });
 
-    // Throttle position updates to 200ms (or 65ms for word-synced lyrics)
+    // Throttle position updates to 200ms (or 100ms for word-synced lyrics)
+    // via [positionNotifier] so widgets watching AudioPlayerService don't
+    // rebuild on every position tick unless the active lyric line changes.
     var lastNotify = DateTime.now();
     _handler.positionStream.listen((pos) {
       _position = _loadingNewTrack ? Duration.zero : pos;
-      _updateCurrentLyric();
+      final lyricChanged = _updateCurrentLyric();
 
       if (!_hasScrobbled && _currentTrack != null && _duration.inSeconds > 30) {
         final thresholdSeconds = (_duration.inSeconds / 2).clamp(0, 240).toDouble();
@@ -291,11 +328,15 @@ class AudioPlayerService with ChangeNotifier {
         }
       }
 
-      final notifyIntervalMs = hasWordSyncLyrics ? 65 : 200;
-      if (DateTime.now().difference(lastNotify).inMilliseconds >
+      if (lyricChanged) {
+        notifyListeners();
+      }
+
+      final notifyIntervalMs = hasWordSyncLyrics ? 100 : 200;
+      if (DateTime.now().difference(lastNotify).inMilliseconds >=
           notifyIntervalMs) {
         lastNotify = DateTime.now();
-        notifyListeners();
+        positionNotifier.value = _position;
       }
     });
 
@@ -557,11 +598,16 @@ class AudioPlayerService with ChangeNotifier {
 
           final words = <LyricWord>[];
           for (int i = 0; i < parsedWords.length; i++) {
+            final start = parsedWords[i].start;
             final nextStart =
                 (i + 1 < parsedWords.length) ? parsedWords[i + 1].start : null;
+            Duration? end = nextStart;
+            if (end != null && end - start > const Duration(milliseconds: 900)) {
+              end = start + const Duration(milliseconds: 900);
+            }
             words.add(LyricWord(
-              start: parsedWords[i].start,
-              end: nextStart,
+              start: start,
+              end: end,
               text: parsedWords[i].text,
             ));
           }
@@ -588,9 +634,11 @@ class AudioPlayerService with ChangeNotifier {
         final updatedWords = List<LyricWord>.from(line.words);
         final last = updatedWords.last;
         if (last.end == null) {
+          final maxLastEnd = last.start + const Duration(milliseconds: 600);
+          final clampedEnd = nextTs < maxLastEnd ? nextTs : maxLastEnd;
           updatedWords[updatedWords.length - 1] = LyricWord(
             start: last.start,
-            end: nextTs,
+            end: clampedEnd,
             text: last.text,
           );
         }
@@ -627,9 +675,9 @@ class AudioPlayerService with ChangeNotifier {
     notifyListeners();
   }
 
-  void _updateCurrentLyric() {
-    if (_lyrics.isEmpty) return;
-    if (_lyrics.every((l) => l.timestamp == Duration.zero)) return;
+  bool _updateCurrentLyric() {
+    if (_lyrics.isEmpty) return false;
+    if (_lyrics.every((l) => l.timestamp == Duration.zero)) return false;
     final effectivePos = _position + Duration(milliseconds: _lyricsOffsetMs);
     int newIndex = -1;
     for (int i = 0; i < _lyrics.length; i++) {
@@ -641,8 +689,9 @@ class AudioPlayerService with ChangeNotifier {
     }
     if (newIndex != _currentLyricIndex) {
       _currentLyricIndex = newIndex;
-      // notifyListeners() is called in position stream listener
+      return true;
     }
+    return false;
   }
 
   Future<void> seekToLyric(int index) async {
@@ -665,16 +714,35 @@ class AudioPlayerService with ChangeNotifier {
   }
 
   void _performDiscordUpdate() {
+    final s = _settingsService;
+    if (s != null && !s.discordRpcEnabled) {
+      _discordRpcService.clearPresence();
+      return;
+    }
     if (_currentTrack == null) {
       _discordRpcService.clearPresence();
       return;
     }
     try {
+      final options = s == null
+          ? const DiscordRpcOptions()
+          : DiscordRpcOptions(
+              enabled: s.discordRpcEnabled,
+              showAddonName: s.discordShowAddonName,
+              addonName: providerAddonName,
+              timerMode: s.discordTimerMode,
+              showAlbum: s.discordShowAlbum,
+              showCoverArt: s.discordShowCoverArt,
+              showPauseState: s.discordShowPauseState,
+              clearOnPause: s.discordClearOnPause,
+              showButtons: s.discordShowButtons,
+            );
       _discordRpcService.updatePresence(
         track: _currentTrack!,
         isPlaying: _isPlaying,
         position: _position,
         duration: _duration,
+        options: options,
       );
     } catch (e) {
       print('[DiscordRPC] Update error: $e');
@@ -683,8 +751,10 @@ class AudioPlayerService with ChangeNotifier {
 
   @override
   void dispose() {
+    _settingsService?.removeListener(_onSettingsChanged);
     _discordDebounceTimer?.cancel();
     _stopTicker();
+    positionNotifier.dispose();
     _discordRpcService.dispose();
     super.dispose();
   }

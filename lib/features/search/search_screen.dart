@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/settings_service.dart';
@@ -107,7 +108,7 @@ class SearchScreenState extends State<SearchScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'Search',
+                    AppStrings.of(context).search,
                     style: TextStyle(
                       color: isDark ? Colors.white : Colors.black,
                       fontSize: 28,
@@ -119,8 +120,8 @@ class SearchScreenState extends State<SearchScreen> {
               ElevatedButton.icon(
                 onPressed: () => PlaylistImportDialog.show(context),
                 icon: const Icon(Icons.playlist_add, color: Colors.black),
-                label: const Text('IMPORT',
-                    style: TextStyle(
+                label: Text(AppStrings.of(context).importLabel.toUpperCase(),
+                    style: const TextStyle(
                         color: Colors.black, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryGreen,
@@ -142,7 +143,7 @@ class SearchScreenState extends State<SearchScreen> {
             focusNode: _focusNode,
             autofocus: true,
             decoration: InputDecoration(
-              hintText: 'Search for tracks, albums, artists...',
+              hintText: AppStrings.of(context).searchHint,
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
@@ -206,7 +207,7 @@ class SearchScreenState extends State<SearchScreen> {
               const SizedBox(width: 8),
             ],
             Text(
-              'Searching via ${active.name}',
+              AppStrings.of(context).searchingVia(active.name),
               style: TextStyle(fontSize: 12, color: isDark ? Colors.white70 : Colors.black87),
             ),
             const SizedBox(width: 4),
@@ -278,13 +279,13 @@ class SearchScreenState extends State<SearchScreen> {
             Icon(Icons.extension_off, size: 80, color: isDark ? Colors.white24 : Colors.black26),
             const SizedBox(height: 20),
             Text(
-              'No active search provider',
+              AppStrings.of(context).noActiveSearchProvider,
               style: TextStyle(color: isDark ? Colors.white54 : Colors.black45, fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Please select or install an addon to search.',
-              style: TextStyle(color: Colors.grey, fontSize: 14),
+            Text(
+              AppStrings.of(context).selectOrInstallAddon,
+              style: const TextStyle(color: Colors.grey, fontSize: 14),
             ),
             const SizedBox(height: 24),
             ElevatedButton.icon(
@@ -298,7 +299,7 @@ class SearchScreenState extends State<SearchScreen> {
                 }
               },
               icon: const Icon(Icons.add),
-              label: const Text('Please install an addon'),
+              label: Text(AppStrings.of(context).installAddonPrompt),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryGreen,
                 foregroundColor: Colors.black,
@@ -327,7 +328,7 @@ class SearchScreenState extends State<SearchScreen> {
               Icon(Icons.search, size: 80, color: isDark ? Colors.white24 : Colors.black26),
               const SizedBox(height: 20),
               Text(
-                'Search for your favourite music',
+                AppStrings.of(context).searchForFavouriteMusic,
                 style: TextStyle(color: isDark ? Colors.white54 : Colors.black45, fontSize: 16),
               ),
             ],
@@ -340,7 +341,7 @@ class SearchScreenState extends State<SearchScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Text(
-                'Recent Searches',
+                AppStrings.of(context).recentSearches,
                 style: TextStyle(
                   color: isDark ? Colors.white : Colors.black,
                   fontSize: 18,
@@ -353,17 +354,20 @@ class SearchScreenState extends State<SearchScreen> {
                 itemCount: recents.length,
                 itemBuilder: (context, index) {
                   final term = recents[index];
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.history, color: isDark ? Colors.white54 : Colors.black45),
-                    title: Text(term, style: TextStyle(color: isDark ? Colors.white70 : Colors.black87)),
-                    onTap: () {
-                      _searchController.text = term;
-                      _search(term);
-                    },
-                    trailing: IconButton(
-                        icon: Icon(Icons.north_west, size: 16, color: isDark ? Colors.white30 : Colors.black26),
-                        onPressed: () { _searchController.text = term; }),
+                  return Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.history, color: isDark ? Colors.white54 : Colors.black45),
+                      title: Text(term, style: TextStyle(color: isDark ? Colors.white70 : Colors.black87)),
+                      onTap: () {
+                        _searchController.text = term;
+                        _search(term);
+                      },
+                      trailing: IconButton(
+                          icon: Icon(Icons.north_west, size: 16, color: isDark ? Colors.white30 : Colors.black26),
+                          onPressed: () { _searchController.text = term; }),
+                    ),
                   );
                 },
               ),
@@ -375,7 +379,7 @@ class SearchScreenState extends State<SearchScreen> {
 
     if (_results!.isEmpty) {
       return Center(
-        child: Text('No results found', style: TextStyle(color: isDark ? Colors.white54 : Colors.black45)),
+        child: Text(AppStrings.of(context).noResultsFound, style: TextStyle(color: isDark ? Colors.white54 : Colors.black45)),
       );
     }
 
@@ -396,7 +400,7 @@ class SearchScreenState extends State<SearchScreen> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text('Top Results', style: _sectionStyle(isDark)),
+              child: Text(AppStrings.of(context).topResults, style: _sectionStyle(isDark)),
             ),
           ),
           SliverList(
@@ -418,7 +422,7 @@ class SearchScreenState extends State<SearchScreen> {
         if (_results!.artists.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: HorizontalScrollWrapper(
-              title: 'Artists',
+              title: AppStrings.of(context).artists,
               titleStyle: _sectionStyle(isDark),
               listHeight: 140,
               itemWidth: 100, // Artists have 100 width
@@ -443,7 +447,7 @@ class SearchScreenState extends State<SearchScreen> {
         if (_results!.albums.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: HorizontalScrollWrapper(
-              title: 'Albums',
+              title: AppStrings.of(context).albums,
               titleStyle: _sectionStyle(isDark),
               listHeight: 210,
               itemWidth: 140, // Albums have 140 width
@@ -468,7 +472,7 @@ class SearchScreenState extends State<SearchScreen> {
         if (_results!.playlists.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: HorizontalScrollWrapper(
-              title: 'Playlists',
+              title: AppStrings.of(context).playlists,
               titleStyle: _sectionStyle(isDark),
               listHeight: 210,
               itemWidth: 140, // Playlists have 140 width
@@ -493,7 +497,7 @@ class SearchScreenState extends State<SearchScreen> {
         if (_results!.podcasts.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: HorizontalScrollWrapper(
-              title: 'Podcasts',
+              title: AppStrings.of(context).podcasts,
               titleStyle: _sectionStyle(isDark),
               listHeight: 210,
               itemWidth: 140,
@@ -520,7 +524,7 @@ class SearchScreenState extends State<SearchScreen> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text('More Tracks', style: _sectionStyle(isDark)),
+              child: Text(AppStrings.of(context).moreTracks, style: _sectionStyle(isDark)),
             ),
           ),
           SliverList(

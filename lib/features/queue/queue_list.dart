@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
 import 'package:silky_scroll/silky_scroll.dart';
@@ -45,11 +46,12 @@ class QueueList extends StatelessWidget {
     );
     final scheme = Theme.of(context).colorScheme;
     final queue = queueState.queue;
+    final s = AppStrings.of(context);
 
     if (queue.isEmpty) {
       return Center(
         child: Text(
-          'Queue is empty',
+          s.queueIsEmpty,
           style: TextStyle(
             color: scheme.onSurfaceVariant,
             fontSize: large ? 18 : null,
@@ -142,14 +144,14 @@ class QueueList extends StatelessWidget {
                 IconButton(
                   icon: const Icon(Icons.remove_circle_outline),
                   color: scheme.error,
-                  tooltip: 'Remove from queue',
+                  tooltip: s.unlikeRemove,
                   onPressed: () => player.removeFromQueue(index),
                 ),
                 if (large)
                   IconButton(
                     icon: const Icon(Icons.play_arrow),
                     color: scheme.primary,
-                    tooltip: 'Play',
+                    tooltip: s.playLabel,
                     onPressed: () => player.playFromQueue(index),
                   ),
               ],
@@ -187,7 +189,7 @@ class QueueList extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (index == 0 && autoplayStart != null)
-                const QueueSectionLabel('Your queue'),
+                QueueSectionLabel(s.queue),
               if (index == autoplayStart) const AutoplaySectionLabel(),
               Padding(padding: EdgeInsets.only(bottom: gap), child: row),
             ],

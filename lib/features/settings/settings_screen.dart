@@ -1,9 +1,11 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/recommendations/recommendation_provider.dart';
 import '../../core/recommendations/recommendation_service.dart';
 import '../../core/services/addon_service.dart';
@@ -20,6 +22,7 @@ import 'package:silky_scroll/silky_scroll.dart';
 import '../addons/addons_screen.dart';
 import '../player/player_seekbar.dart';
 import '../shared/update_dialog.dart';
+import 'logs_screen.dart';
 
 /// Settings Hub - organized into major stacks that open dedicated pages.
 class SettingsScreen extends StatelessWidget {
@@ -50,6 +53,7 @@ class SettingsScreen extends StatelessWidget {
         ? 'Connect Last.fm or ListenBrainz & pick recommendation source'
         : 'Connected: ${connectedIntegrations.join(', ')}';
 
+    final strings = AppStrings.of(context);
     final seekLabel = PlayerSeekBar.styles
             .where((s) => s.id == settings.seekbarStyle)
             .map((s) => s.label)
@@ -68,7 +72,7 @@ class SettingsScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 20),
                 child: Text(
-                  'Settings',
+                  strings.settings,
                   style: TextStyle(
                     color: isDark ? Colors.white : Colors.black,
                     fontSize: 30,
@@ -77,32 +81,54 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
               _SettingsSection(
-                title: 'Preferences',
+                title: strings.appAndPlayback,
                 isDark: isDark,
                 children: [
                   _SettingsNavRow(
                     icon: Icons.palette_outlined,
-                    title: 'Appearance',
+                    title: strings.appearance,
                     subtitle:
-                        '${isDark ? 'Dark' : 'Light'} · $seekLabel seekbar',
+                        '${isDark ? strings.darkLabel : strings.lightLabel} · $seekLabel',
                     isDark: isDark,
                     onTap: () =>
                         _open(context, const _AppearanceSettingsPage()),
                   ),
                   _SettingsNavRow(
                     icon: Icons.tune_outlined,
-                    title: 'General & Playback',
+                    title: strings.generalAndPlayback,
                     subtitle:
-                        'Prefetch ${settings.enablePrefetch ? '${settings.prefetchDuration}s' : 'Off'} · Crossfade ${settings.crossfadeDuration}s',
+                        '${settings.enablePrefetch ? strings.nSeconds(settings.prefetchDuration) : strings.offLabel} · ${strings.crossfadeDuration} ${settings.crossfadeDuration}s',
                     isDark: isDark,
                     onTap: () => _open(context, const _GeneralSettingsPage()),
                   ),
+                  if (!kIsWeb &&
+                      (PlatformHelper.isWindows || PlatformHelper.isLinux))
+                    ListTile(
+                      leading: const Icon(Icons.dock_rounded),
+                      title: Text(
+                        strings.dockToTrayOnClose,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        settings.closeToTray
+                            ? strings.dockCloseSubOn
+                            : strings.dockCloseSubOff,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.white54 : Colors.black54,
+                        ),
+                      ),
+                      trailing: Switch(
+                        value: settings.closeToTray,
+                        onChanged: (val) => settings.setCloseToTray(val),
+                        activeThumbColor: AppTheme.primaryGreen,
+                      ),
+                    ),
                   if (!kIsWeb && PlatformHelper.isAndroid)
                     _SettingsNavRow(
                       icon: Icons.widgets_outlined,
-                      title: 'Home Screen Widget',
-                      subtitle:
-                          'Add BeatBoss player widget to your home screen',
+                      title: strings.homeScreenWidget,
+                      subtitle: strings.homeScreenWidgetSub,
                       isDark: isDark,
                       onTap: () => _showAddWidgetSheet(context, isDark),
                     ),
@@ -110,12 +136,12 @@ class SettingsScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               _SettingsSection(
-                title: 'Connections & Storage',
+                title: strings.connectionsAndStorage,
                 isDark: isDark,
                 children: [
                   _SettingsNavRow(
                     icon: Icons.hub_outlined,
-                    title: 'Integrations & Recommendations',
+                    title: strings.integrationsAndRecs,
                     subtitle: integrationSummary,
                     isDark: isDark,
                     onTap: () =>
@@ -123,16 +149,16 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   _SettingsNavRow(
                     icon: Icons.extension_outlined,
-                    title: 'Addons & Sources',
-                    subtitle: '${addons.installedAddons.length} installed',
+                    title: strings.addonsAndSources,
+                    subtitle: strings.installedCount(addons.installedAddons.length),
                     isDark: isDark,
                     onTap: () => _open(context, const AddonsScreen()),
                   ),
                   _SettingsNavRow(
                     icon: Icons.folder_outlined,
-                    title: 'Downloads & Storage',
+                    title: strings.downloadsAndStorage,
                     subtitle:
-                        '${settings.downloadedCount} downloads${streamCache.isSupported ? ' · ${streamCache.entryCount} cached' : ''}',
+                        '${settings.downloadedCount} ${strings.downloads.toLowerCase()}${streamCache.isSupported ? ' · ${streamCache.entryCount} ${strings.cache.toLowerCase()}' : ''}',
                     isDark: isDark,
                     onTap: () => _open(context, const _StorageSettingsPage()),
                   ),
@@ -140,7 +166,7 @@ class SettingsScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               _SettingsSection(
-                title: 'About',
+                title: strings.about,
                 isDark: isDark,
                 children: [
                   ListTile(
@@ -148,9 +174,9 @@ class SettingsScreen extends StatelessWidget {
                       Icons.info_outline_rounded,
                       color: isDark ? Colors.white70 : Colors.black54,
                     ),
-                    title: const Text(
-                      'Version ${UpdateService.currentVersion} (Flutter)',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    title: Text(
+                      '${strings.versionLabel} ${UpdateService.currentVersion} (Flutter)',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     subtitle: Text(
                       'BeatBoss · Cross-platform modular music player',
@@ -168,10 +194,10 @@ class SettingsScreen extends StatelessWidget {
                         final isChecking =
                             updater.status == UpdateStatus.checking;
                         final subtitle = isChecking
-                            ? 'Checking for updates...'
+                            ? strings.checkingUpdates
                             : available != null
-                                ? 'Update available: v${available.version}'
-                                : 'Check for new releases';
+                                ? strings.updateAvailableVer(available.version)
+                                : strings.checkNewReleases;
                         return ListTile(
                           leading: Icon(
                             Icons.system_update_rounded,
@@ -179,9 +205,9 @@ class SettingsScreen extends StatelessWidget {
                                 ? AppTheme.primaryGreen
                                 : (isDark ? Colors.white70 : Colors.black54),
                           ),
-                          title: const Text(
-                            'App Updates',
-                            style: TextStyle(fontWeight: FontWeight.w600),
+                          title: Text(
+                            strings.appUpdates,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
                             subtitle,
@@ -206,8 +232,8 @@ class SettingsScreen extends StatelessWidget {
                                   )
                                 : Text(
                                     available != null
-                                        ? 'Update'
-                                        : 'Check for Updates',
+                                        ? strings.updateNow
+                                        : strings.checkForUpdates,
                                   ),
                           ),
                           onTap: isChecking
@@ -219,12 +245,36 @@ class SettingsScreen extends StatelessWidget {
                   ],
                   ListTile(
                     leading: Icon(
+                      Icons.bug_report_outlined,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                    title: Text(
+                      strings.crashAndAppLogs,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      settings.enableDiagnosticLogging
+                          ? 'Active · view or export local logs'
+                          : 'Off · enable on demand to capture crashes',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: isDark ? Colors.white54 : Colors.black45,
+                    ),
+                    onTap: () => _open(context, const BeatBossLogsScreen()),
+                  ),
+                  ListTile(
+                    leading: Icon(
                       Icons.code_rounded,
                       color: isDark ? Colors.white70 : Colors.black54,
                     ),
-                    title: const Text(
-                      'Source Repository',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    title: Text(
+                      strings.sourceRepository,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     subtitle: Text(
                       'github.com/TheVolecitor/BeatBoss · CC BY-NC 4.0',
@@ -464,6 +514,42 @@ class _AppearanceSettingsPage extends StatefulWidget {
 }
 
 class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
+  Future<void> _showCustomAccentPicker(
+    BuildContext context,
+    SettingsService settings,
+    Color initialColor,
+  ) async {
+    var picked = initialColor;
+    final s = AppStrings.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.customColor),
+        content: SingleChildScrollView(
+          child: ColorPicker(
+            pickerColor: picked,
+            onColorChanged: (color) => picked = color,
+            enableAlpha: false,
+            hexInputBar: true,
+            pickerAreaHeightPercent: 0.7,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () {
+              settings.setAccentColor(picked.toARGB32());
+              Navigator.of(ctx).pop();
+            },
+            child: Text(s.apply),
+          ),
+        ],
+      ),
+    );
+  }
   int _previewValue = 420;
   bool _importingFont = false;
 
@@ -501,19 +587,20 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
+    final s = AppStrings.of(context);
     final isDark = settings.isDarkMode;
 
     return _SettingsPageScaffold(
-      title: 'Appearance',
+      title: s.appearance,
       children: [
         _SettingsSection(
-          title: 'Theme & Colors',
+          title: s.themeAndColors,
           isDark: isDark,
           children: [
             ListTile(
               leading: const Icon(Icons.dark_mode_outlined),
-              title: const Text('Dark Mode'),
-              subtitle: const Text('Switch between dark and light surface'),
+              title: Text(s.darkMode),
+              subtitle: Text(s.darkModeSub),
               trailing: Switch(
                 value: isDark,
                 onChanged: (_) => settings.toggleTheme(),
@@ -522,9 +609,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.auto_awesome_outlined),
-              title: const Text('Album-Art Dynamic Colors'),
-              subtitle: const Text(
-                  'Tint fullscreen player from current track artwork'),
+              title: Text(s.dynamicPlayerColors),
+              subtitle: Text(s.dynamicPlayerColorsSub),
               trailing: Switch(
                 value: settings.useDynamicPlayerColors,
                 onChanged: (v) => settings.setUseDynamicPlayerColors(v),
@@ -533,7 +619,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.palette_outlined),
-              title: const Text('Accent Color'),
+              title: Text(s.accentColor),
               subtitle: Padding(
                 padding: const EdgeInsets.only(top: 10, bottom: 4),
                 child: Wrap(
@@ -569,15 +655,91 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                           ),
                         ),
                       ),
+                    Builder(
+                      builder: (context) {
+                        final isCustom = !AppTheme.accentPresets.any(
+                          (p) => p.color.toARGB32() == settings.accentColorValue,
+                        );
+                        final currentColor = Color(settings.accentColorValue);
+                        return GestureDetector(
+                          onTap: () => _showCustomAccentPicker(
+                            context,
+                            settings,
+                            currentColor,
+                          ),
+                          child: Tooltip(
+                            message: 'Custom Color',
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: isCustom
+                                    ? currentColor
+                                    : (isDark
+                                        ? Colors.white.withValues(alpha: 0.1)
+                                        : Colors.black.withValues(alpha: 0.08)),
+                                shape: BoxShape.circle,
+                                border: isCustom
+                                    ? Border.all(
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black,
+                                        width: 2.5,
+                                      )
+                                    : Border.all(
+                                        color: isDark
+                                            ? Colors.white24
+                                            : Colors.black26,
+                                        width: 1,
+                                      ),
+                              ),
+                              child: Icon(
+                                Icons.colorize_rounded,
+                                size: 15,
+                                color: isCustom
+                                    ? (currentColor.computeLuminance() > 0.5
+                                        ? Colors.black
+                                        : Colors.white)
+                                    : (isDark
+                                        ? Colors.white70
+                                        : Colors.black54),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.language_rounded),
+              title: Text(AppStrings.of(context).languageSettingTitle),
+              subtitle: Text(AppStrings.of(context).languageSettingSubtitle),
+              trailing: DropdownButton<String>(
+                value: AppStrings.supportedLanguages
+                        .any((l) => l.code == settings.localeCode)
+                    ? settings.localeCode
+                    : 'en',
+                underline: const SizedBox.shrink(),
+                items: [
+                  for (final lang in AppStrings.supportedLanguages)
+                    DropdownMenuItem(
+                      value: lang.code,
+                      child: Text(lang.displayLabel),
+                    ),
+                ],
+                onChanged: (code) {
+                  if (code != null) settings.setLocaleCode(code);
+                },
               ),
             ),
           ],
         ),
         const SizedBox(height: 20),
         _SettingsSection(
-          title: 'Typography & Fonts',
+          title: s.typographyAndFonts,
           isDark: isDark,
           children: [
             Padding(
@@ -654,7 +816,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        'Text Size',
+                        s.textSize,
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -670,7 +832,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
                           icon: const Icon(Icons.restart_alt_rounded, size: 15),
-                          label: const Text('Reset'),
+                          label: Text(s.reset),
                         ),
                     ],
                   ),
@@ -722,7 +884,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                   Row(
                     children: [
                       Text(
-                        'App Font',
+                        s.appFont,
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -750,7 +912,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                         label: Text(
                           _importingFont
                               ? 'Importing...'
-                              : 'Import .ttf / .otf',
+                              : s.importFont,
                         ),
                       ),
                     ],
@@ -787,7 +949,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
         ),
         const SizedBox(height: 20),
         _SettingsSection(
-          title: 'Fullscreen Player & Seekbar',
+          title: s.fullscreenPlayerAndSeekbar,
           isDark: isDark,
           children: [
             Padding(
@@ -796,7 +958,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Seekbar Style',
+                    s.seekbarStyle,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -853,7 +1015,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.line_weight_rounded),
-              title: const Text('Seekbar Thickness'),
+              title: Text(s.seekbarThickness),
               subtitle: Text('${settings.seekbarHeight.toStringAsFixed(1)} px'),
               trailing: SizedBox(
                 width: 150,
@@ -870,7 +1032,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             if (settings.seekbarStyle == 'wavy')
               ListTile(
                 leading: const Icon(Icons.waves_rounded),
-                title: const Text('Wavy Squiggle Height'),
+                title: Text(s.wavySquiggleHeight),
                 subtitle:
                     Text('${settings.wavyAmplitude.toStringAsFixed(1)} px'),
                 trailing: SizedBox(
@@ -887,18 +1049,18 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               ),
             ListTile(
               leading: const Icon(Icons.rounded_corner_rounded),
-              title: const Text('Cover Art Corners'),
-              subtitle: const Text('Roundness of fullscreen album art'),
+              title: Text(s.coverArtCorners),
+              subtitle: Text(s.coverArtCornersSub),
               trailing: DropdownButton<double>(
                 value:
                     const [6.0, 16.0, 26.0].contains(settings.playerArtRadius)
                         ? settings.playerArtRadius
                         : 16.0,
                 underline: const SizedBox.shrink(),
-                items: const [
-                  DropdownMenuItem(value: 6.0, child: Text('Sharp')),
-                  DropdownMenuItem(value: 16.0, child: Text('Rounded')),
-                  DropdownMenuItem(value: 26.0, child: Text('Soft')),
+                items: [
+                  DropdownMenuItem(value: 6.0, child: Text(s.sharp)),
+                  DropdownMenuItem(value: 16.0, child: Text(s.rounded)),
+                  DropdownMenuItem(value: 26.0, child: Text(s.soft)),
                 ],
                 onChanged: (v) {
                   if (v != null) settings.setPlayerArtRadius(v);
@@ -907,8 +1069,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.layers_outlined),
-              title: const Text('Cover Art Drop Shadow'),
-              subtitle: const Text('Soft shadow behind fullscreen album art'),
+              title: Text(s.coverArtShadow),
+              subtitle: Text(s.coverArtShadowSub),
               trailing: Switch(
                 value: settings.playerArtShadow,
                 onChanged: (v) => settings.setPlayerArtShadow(v),
@@ -917,9 +1079,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.wallpaper_outlined),
-              title: const Text('Blurred Artwork Backdrop'),
-              subtitle:
-                  const Text('Show blurred cover behind fullscreen gradient'),
+              title: Text(s.blurredBackdrop),
+              subtitle: Text(s.blurredBackdropSub),
               trailing: Switch(
                 value: settings.playerShowBgArt,
                 onChanged: (v) => settings.setPlayerShowBgArt(v),
@@ -928,9 +1089,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.motion_photos_on_outlined),
-              title: const Text('Animated Cover Art'),
-              subtitle: const Text(
-                  'Play animated album art when available and animate fullscreen bloom'),
+              title: Text(s.animatedCoverArt),
+              subtitle: Text(s.animatedCoverArtSub),
               trailing: Switch(
                 value: settings.animatedCoverArt,
                 onChanged: (v) => settings.setAnimatedCoverArt(v),
@@ -939,9 +1099,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.blur_on_outlined),
-              title: const Text('Background Blur'),
-              subtitle: Text(
-                  '${settings.playerBgBlur.round()} px fullscreen artwork blur'),
+              title: Text(s.backgroundBlur),
+              subtitle: Text('${settings.playerBgBlur.round()} px'),
               trailing: SizedBox(
                 width: 150,
                 child: Slider(
@@ -956,9 +1115,9 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.opacity_outlined),
-              title: const Text('Backdrop Dim'),
-              subtitle: Text(
-                  '${(settings.playerGradientOpacity * 100).round()}% tint over blurred art'),
+              title: Text(s.backdropDim),
+              subtitle:
+                  Text('${(settings.playerGradientOpacity * 100).round()}%'),
               trailing: SizedBox(
                 width: 150,
                 child: Slider(
@@ -975,13 +1134,13 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
         ),
         const SizedBox(height: 20),
         _SettingsSection(
-          title: 'Lists, Cards & Lyrics',
+          title: s.listsCardsLyrics,
           isDark: isDark,
           children: [
             ListTile(
               leading: const Icon(Icons.text_rotation_none_rounded),
-              title: const Text('Marquee Long Titles & Artists'),
-              subtitle: const Text('Scroll overflowing names after a 3s pause'),
+              title: Text(s.marqueeTitle),
+              subtitle: Text(s.marqueeSub),
               trailing: Switch(
                 value: settings.enableMarquee,
                 onChanged: (v) => settings.setEnableMarquee(v),
@@ -990,9 +1149,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.speed_rounded),
-              title: const Text('High FPS Mode'),
-              subtitle: const Text(
-                  'Unlock native display refresh rate (90/120Hz+) for smoother motion'),
+              title: Text(s.highFpsMode),
+              subtitle: Text(s.highFpsModeSub),
               trailing: Switch(
                 value: settings.highFpsMode,
                 onChanged: (v) => settings.setHighFpsMode(v),
@@ -1001,9 +1159,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.density_small_rounded),
-              title: const Text('Compact Track Lists'),
-              subtitle:
-                  const Text('Tighter row spacing in playlists and search'),
+              title: Text(s.compactTrackLists),
+              subtitle: Text(s.compactTrackListsSub),
               trailing: Switch(
                 value: settings.compactTrackList,
                 onChanged: (v) => settings.setCompactTrackList(v),
@@ -1012,8 +1169,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.image_outlined),
-              title: const Text('Show Track Art in Lists'),
-              subtitle: const Text('Display album thumbnails beside songs'),
+              title: Text(s.showTrackArt),
+              subtitle: Text(s.showTrackArtSub),
               trailing: Switch(
                 value: settings.showTrackArtInLists,
                 onChanged: (v) => settings.setShowTrackArtInLists(v),
@@ -1022,8 +1179,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.high_quality_outlined),
-              title: const Text('Show Quality & Source Badges'),
-              subtitle: const Text('Display Hi-Res, bitrate and addon tags'),
+              title: Text(s.showQualityBadges),
+              subtitle: Text(s.showQualityBadgesSub),
               trailing: Switch(
                 value: settings.showQualityBadges,
                 onChanged: (v) => settings.setShowQualityBadges(v),
@@ -1032,9 +1189,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.subtitles_outlined),
-              title: const Text('Word-Synced Lyrics'),
-              subtitle: const Text(
-                  'Highlight words in real time when word timings are available'),
+              title: Text(s.wordSyncedLyrics),
+              subtitle: Text(s.wordSyncedLyricsSub),
               trailing: Switch(
                 value: settings.wordSyncedLyrics,
                 onChanged: (v) => settings.setWordSyncedLyrics(v),
@@ -1043,17 +1199,17 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.crop_square_rounded),
-              title: const Text('Card Corner Radius'),
-              subtitle: const Text('Shape of list rows and settings cards'),
+              title: Text(s.cardCornerRadius),
+              subtitle: Text(s.cardCornerRadiusSub),
               trailing: DropdownButton<double>(
                 value: const [4.0, 12.0, 20.0].contains(settings.cardRadius)
                     ? settings.cardRadius
                     : 12.0,
                 underline: const SizedBox.shrink(),
-                items: const [
-                  DropdownMenuItem(value: 4.0, child: Text('Sharp')),
-                  DropdownMenuItem(value: 12.0, child: Text('Default')),
-                  DropdownMenuItem(value: 20.0, child: Text('Soft')),
+                items: [
+                  DropdownMenuItem(value: 4.0, child: Text(s.sharp)),
+                  DropdownMenuItem(value: 12.0, child: Text(s.defaultLabel)),
+                  DropdownMenuItem(value: 20.0, child: Text(s.soft)),
                 ],
                 onChanged: (v) {
                   if (v != null) settings.setCardRadius(v);
@@ -1062,9 +1218,9 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.text_fields_rounded),
-              title: const Text('Lyrics Text Size'),
+              title: Text(s.lyricsTextSize),
               subtitle: Text(
-                  '${settings.lyricsFontSize.round()} pt · Active line ${(settings.lyricsFontSize + 8).round()} pt'),
+                  '${settings.lyricsFontSize.round()} pt / ${(settings.lyricsFontSize + 8).round()} pt'),
               trailing: SizedBox(
                 width: 150,
                 child: Slider(
@@ -1079,10 +1235,10 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.format_align_center_rounded),
-              title: const Text('Center-Align Lyrics'),
+              title: Text(s.centerAlignLyrics),
               subtitle: Text(settings.lyricsCentered
-                  ? 'Centered karaoke layout'
-                  : 'Left-aligned lyrics layout'),
+                  ? s.centeredKaraoke
+                  : s.leftAlignedLyrics),
               trailing: Switch(
                 value: settings.lyricsCentered,
                 onChanged: (v) => settings.setLyricsCentered(v),
@@ -1091,7 +1247,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.contrast_outlined),
-              title: const Text('Inactive Lyrics Brightness'),
+              title: Text(s.inactiveLyricsBrightness),
               subtitle: Text(
                   '${(settings.lyricsDimOpacity * 100).round()}% opacity for non-active lines'),
               trailing: SizedBox(
@@ -1122,18 +1278,19 @@ class _GeneralSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
     final isDark = settings.isDarkMode;
+    final s = AppStrings.of(context);
 
     return _SettingsPageScaffold(
-      title: 'General & Playback',
+      title: s.generalAndPlayback,
       children: [
         _SettingsSection(
-          title: 'Playback',
+          title: s.playbackSection,
           isDark: isDark,
           children: [
             ListTile(
               leading: const Icon(Icons.bolt),
-              title: const Text('Instant Track Switching (Prefetch)'),
-              subtitle: const Text('Load next track before current ends'),
+              title: Text(s.instantTrackSwitching),
+              subtitle: Text(s.instantTrackSwitchingSub),
               trailing: Switch(
                 value: settings.enablePrefetch,
                 onChanged: (val) => settings.setEnablePrefetch(val),
@@ -1143,8 +1300,8 @@ class _GeneralSettingsPage extends StatelessWidget {
             if (settings.enablePrefetch)
               ListTile(
                 leading: const SizedBox(width: 24),
-                title: const Text('Prefetch Duration'),
-                subtitle: Text('${settings.prefetchDuration} seconds'),
+                title: Text(s.prefetchDuration),
+                subtitle: Text(s.nSeconds(settings.prefetchDuration)),
                 trailing: _buildStepper(
                   currentValue: settings.prefetchDuration,
                   step: 5,
@@ -1155,13 +1312,13 @@ class _GeneralSettingsPage extends StatelessWidget {
               ),
             ListTile(
               leading: const Icon(Icons.swap_horiz),
-              title: const Text('Crossfade Duration'),
+              title: Text(s.crossfadeDuration),
               subtitle: Text(
                 settings.bitPerfectMode
-                    ? 'Disabled while Bit-Perfect Mode is active'
+                    ? s.disabledBitPerfect
                     : (settings.crossfadeDuration > 0
-                        ? '${settings.crossfadeDuration} seconds'
-                        : 'Off'),
+                        ? s.nSeconds(settings.crossfadeDuration)
+                        : s.offLabel),
               ),
               trailing: _buildStepper(
                 currentValue: settings.crossfadeDuration,
@@ -1173,8 +1330,8 @@ class _GeneralSettingsPage extends StatelessWidget {
             ),
             ListTile(
               leading: const Icon(Icons.replay_10),
-              title: const Text('Podcast Skip Backward'),
-              subtitle: Text('${settings.podcastBackwardSeconds} seconds'),
+              title: Text(s.podcastSkipBack),
+              subtitle: Text(s.nSeconds(settings.podcastBackwardSeconds)),
               trailing: _buildStepper(
                 currentValue: settings.podcastBackwardSeconds,
                 step: 5,
@@ -1185,8 +1342,8 @@ class _GeneralSettingsPage extends StatelessWidget {
             ),
             ListTile(
               leading: const Icon(Icons.forward_30),
-              title: const Text('Podcast Skip Forward'),
-              subtitle: Text('${settings.podcastForwardSeconds} seconds'),
+              title: Text(s.podcastSkipForward),
+              subtitle: Text(s.nSeconds(settings.podcastForwardSeconds)),
               trailing: _buildStepper(
                 currentValue: settings.podcastForwardSeconds,
                 step: 5,
@@ -1200,14 +1357,14 @@ class _GeneralSettingsPage extends StatelessWidget {
         if (!kIsWeb) ...[
           const SizedBox(height: 20),
           _SettingsSection(
-            title: 'Audio Output & Equalizer',
+            title: s.audioOutputAndEq,
             isDark: isDark,
             children: [
               ListTile(
                 leading: const Icon(Icons.high_quality_outlined),
-                title: const Text('Bit-Perfect / Exclusive Mode'),
-                subtitle: const Text(
-                  'Exclusive hardware access; bypasses mixer, crossfade & EQ',
+                title: Text(s.bitPerfectMode),
+                subtitle: Text(
+                  s.bitPerfectModeSub,
                 ),
                 trailing: Switch(
                   value: settings.bitPerfectMode,
@@ -1217,10 +1374,10 @@ class _GeneralSettingsPage extends StatelessWidget {
               ),
               ListTile(
                 leading: const Icon(Icons.speaker_outlined),
-                title: const Text('Audio Output Driver'),
+                title: Text(s.audioOutputDriver),
                 subtitle: Text(
                   settings.audioDriver == 'auto'
-                      ? 'Auto (recommended)'
+                      ? s.autoRecommended
                       : settings.audioDriver,
                 ),
                 trailing: DropdownButton<String>(
@@ -1228,20 +1385,20 @@ class _GeneralSettingsPage extends StatelessWidget {
                   underline: const SizedBox.shrink(),
                   dropdownColor:
                       isDark ? const Color(0xFF282828) : Colors.white,
-                  items: const [
-                    DropdownMenuItem(value: 'auto', child: Text('Auto')),
-                    DropdownMenuItem(
+                  items: [
+                    DropdownMenuItem(value: 'auto', child: Text(s.autoLabel)),
+                    const DropdownMenuItem(
                         value: 'wasapi', child: Text('WASAPI (Windows)')),
-                    DropdownMenuItem(
+                    const DropdownMenuItem(
                         value: 'coreaudio',
                         child: Text('CoreAudio (macOS/iOS)')),
-                    DropdownMenuItem(
+                    const DropdownMenuItem(
                         value: 'pipewire', child: Text('PipeWire (Linux)')),
-                    DropdownMenuItem(
+                    const DropdownMenuItem(
                         value: 'pulse', child: Text('PulseAudio (Linux)')),
-                    DropdownMenuItem(
+                    const DropdownMenuItem(
                         value: 'alsa', child: Text('ALSA (Linux)')),
-                    DropdownMenuItem(
+                    const DropdownMenuItem(
                         value: 'aaudio', child: Text('AAudio (Android)')),
                   ],
                   onChanged: (val) {
@@ -1251,12 +1408,12 @@ class _GeneralSettingsPage extends StatelessWidget {
               ),
               _SettingsNavRow(
                 icon: Icons.equalizer_outlined,
-                title: 'Equalizer',
+                title: s.equalizer,
                 subtitle: settings.bitPerfectMode
-                    ? 'Bypassed while Bit-Perfect Mode is active'
+                    ? s.bypassedBitPerfect
                     : (settings.equalizerEnabled
-                        ? 'On · ${settings.equalizerPreset}'
-                        : 'Off'),
+                        ? '${s.onLabel} · ${settings.equalizerPreset}'
+                        : s.offLabel),
                 isDark: isDark,
                 onTap: () => Navigator.push(
                   context,
@@ -1267,18 +1424,6 @@ class _GeneralSettingsPage extends StatelessWidget {
             ],
           ),
         ],
-        const SizedBox(height: 20),
-        _SettingsSection(
-          title: 'About',
-          isDark: isDark,
-          children: const [
-            ListTile(
-              leading: Icon(Icons.info_outline),
-              title: Text('Version'),
-              subtitle: Text('2.0.1 (Flutter)'),
-            ),
-          ],
-        ),
       ],
     );
   }
@@ -1368,9 +1513,10 @@ class _IntegrationsSettingsPage extends StatelessWidget {
             ? settings.recProviderId
             : providers.first.id);
     final sourceName = context.read<RecommendationService>().active.displayName;
+    final s = AppStrings.of(context);
 
     return _SettingsPageScaffold(
-      title: 'Integrations & Recommendations',
+      title: s.integrationsAndRecs,
       children: [
         _SettingsSection(
           title: 'Scrobbling & Accounts',
@@ -1411,9 +1557,8 @@ class _IntegrationsSettingsPage extends StatelessWidget {
             ListTile(
               enabled: settings.recSourceEnabled,
               leading: const Icon(Icons.recommend_outlined),
-              title: const Text('Personal recommendations'),
-              subtitle: Text(
-                  'Uses your $sourceName account to fetch mixes and shelves for Home'),
+              title: Text(s.personalRecs),
+              subtitle: Text(s.personalRecsSub(sourceName)),
               trailing: Switch(
                 value: settings.useLastFmRecommendations,
                 onChanged: settings.recSourceEnabled
@@ -1425,9 +1570,8 @@ class _IntegrationsSettingsPage extends StatelessWidget {
             ListTile(
               enabled: settings.recSourceEnabled,
               leading: const Icon(Icons.auto_awesome),
-              title: const Text('Autoplay similar songs'),
-              subtitle: const Text(
-                  'Keep the queue going with similar songs when playback ends'),
+              title: Text(s.autoplaySimilar),
+              subtitle: Text(s.autoplaySimilarSub),
               trailing: Switch(
                 value: settings.autoplaySimilar,
                 onChanged: settings.recSourceEnabled
@@ -1439,9 +1583,8 @@ class _IntegrationsSettingsPage extends StatelessWidget {
             ListTile(
               enabled: settings.recSourceEnabled && settings.autoplaySimilar,
               leading: const Icon(Icons.queue_music_outlined),
-              title: const Text('Autoplay & Radio source'),
-              subtitle: const Text(
-                  'Source used for similar tracks and artist/song radio'),
+              title: Text(s.autoplayRadioSource),
+              subtitle: Text(s.autoplayRadioSourceSub),
               trailing: _compactDropdown<String>(
                 value: settings.autoplayProviderId ==
                             SettingsService.autoplayAuto ||
@@ -1453,9 +1596,9 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                     ? settings.autoplayProviderId
                     : SettingsService.autoplayAuto,
                 items: [
-                  const DropdownMenuItem(
+                  DropdownMenuItem(
                     value: SettingsService.autoplayAuto,
-                    child: Text('Auto'),
+                    child: Text(s.autoLabel),
                   ),
                   for (final p in providers)
                     if ((!p.needsLogin || p.isLoggedIn) &&
@@ -1476,22 +1619,21 @@ class _IntegrationsSettingsPage extends StatelessWidget {
             ),
             ListTile(
               leading: const Icon(Icons.manage_search_outlined),
-              title: const Text('Primary resolving method'),
-              subtitle: const Text(
-                  'ISRC uses resolve-isrc when supported; Title + Artist always searches by name'),
+              title: Text(s.primaryResolveMethod),
+              subtitle: Text(s.primaryResolveMethodSub),
               trailing: _compactDropdown<String>(
                 value: settings.primaryResolveMethod ==
                         SettingsService.resolveMethodTitleArtist
                     ? SettingsService.resolveMethodTitleArtist
                     : SettingsService.resolveMethodIsrc,
-                items: const [
-                  DropdownMenuItem(
+                items: [
+                  const DropdownMenuItem(
                     value: SettingsService.resolveMethodIsrc,
                     child: Text('ISRC'),
                   ),
                   DropdownMenuItem(
                     value: SettingsService.resolveMethodTitleArtist,
-                    child: Text('Title + Artist'),
+                    child: Text(s.titlePlusArtist),
                   ),
                 ],
                 onChanged: (method) {
@@ -1503,9 +1645,8 @@ class _IntegrationsSettingsPage extends StatelessWidget {
             ),
             ListTile(
               leading: const Icon(Icons.extension_outlined),
-              title: const Text('Addon recommendations'),
-              subtitle: const Text(
-                  'Show featured tracks, albums and playlists from your addon on Home'),
+              title: Text(s.addonRecommendations),
+              subtitle: Text(s.addonRecommendationsSub),
               trailing: Switch(
                 value: settings.useAddonCatalogRecommendations,
                 onChanged: (val) =>
@@ -1515,6 +1656,141 @@ class _IntegrationsSettingsPage extends StatelessWidget {
             ),
           ],
         ),
+        if (!kIsWeb &&
+            (PlatformHelper.isWindows ||
+                PlatformHelper.isLinux ||
+                PlatformHelper.isMacOS)) ...[
+          const SizedBox(height: 20),
+          _SettingsSection(
+            title: s.discordRpc,
+            isDark: isDark,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.headset_mic_outlined),
+                title: Text(s.enableDiscordRpc),
+                subtitle: Text(s.discordRpcSub),
+                trailing: Switch(
+                  value: settings.discordRpcEnabled,
+                  onChanged: (val) => settings.setDiscordRpcEnabled(val),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                enabled: settings.discordRpcEnabled,
+                leading: const Icon(Icons.extension_rounded),
+                title: Text(s.showAddonName),
+                subtitle: Text(s.showAddonNameSub),
+                trailing: Switch(
+                  value: settings.discordShowAddonName,
+                  onChanged: settings.discordRpcEnabled
+                      ? (val) => settings.setDiscordShowAddonName(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                enabled: settings.discordRpcEnabled,
+                leading: const Icon(Icons.timer_outlined),
+                title: Text(s.timerDisplay),
+                subtitle: Text(s.timerDisplaySub),
+                trailing: _compactDropdown<String>(
+                  value: const ['bar', 'elapsed', 'off']
+                          .contains(settings.discordTimerMode)
+                      ? settings.discordTimerMode
+                      : 'bar',
+                  items: [
+                    DropdownMenuItem(value: 'bar', child: Text(s.progressBar)),
+                    DropdownMenuItem(
+                        value: 'elapsed', child: Text(s.basicTimer)),
+                    DropdownMenuItem(value: 'off', child: Text(s.offLabel)),
+                  ],
+                  onChanged: settings.discordRpcEnabled
+                      ? (mode) {
+                          if (mode != null) settings.setDiscordTimerMode(mode);
+                        }
+                      : null,
+                ),
+              ),
+              ListTile(
+                enabled: settings.discordRpcEnabled,
+                leading: const Icon(Icons.album_outlined),
+                title: Text(s.showAlbumName),
+                subtitle: Text(s.showAlbumNameSub),
+                trailing: Switch(
+                  value: settings.discordShowAlbum,
+                  onChanged: settings.discordRpcEnabled
+                      ? (val) => settings.setDiscordShowAlbum(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                enabled: settings.discordRpcEnabled,
+                leading: const Icon(Icons.image_outlined),
+                title: Text(s.showCoverArt),
+                subtitle: Text(s.showCoverArtSub),
+                trailing: Switch(
+                  value: settings.discordShowCoverArt,
+                  onChanged: settings.discordRpcEnabled
+                      ? (val) => settings.setDiscordShowCoverArt(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                enabled: settings.discordRpcEnabled,
+                leading: const Icon(Icons.pause_circle_outline),
+                title: Text(s.showPlayPauseBadge),
+                subtitle: Text(s.showPlayPauseBadgeSub),
+                trailing: Switch(
+                  value: settings.discordShowPauseState,
+                  onChanged: settings.discordRpcEnabled
+                      ? (val) => settings.setDiscordShowPauseState(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                enabled: settings.discordRpcEnabled,
+                leading: const Icon(Icons.visibility_off_outlined),
+                title: Text(s.clearOnPause),
+                subtitle: Text(s.clearOnPauseSub),
+                trailing: Switch(
+                  value: settings.discordClearOnPause,
+                  onChanged: settings.discordRpcEnabled
+                      ? (val) => settings.setDiscordClearOnPause(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                enabled: settings.discordRpcEnabled,
+                leading: const Icon(Icons.link_rounded),
+                title: Text(s.showVisitButton),
+                trailing: Switch(
+                  value: settings.discordShowButtons,
+                  onChanged: settings.discordRpcEnabled
+                      ? (val) => settings.setDiscordShowButtons(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                enabled: settings.discordRpcEnabled,
+                leading: const Icon(Icons.text_fields_rounded),
+                title: Text(s.titleArtistOnly),
+                subtitle: Text(s.titleArtistOnlySub),
+                trailing: Switch(
+                  value: settings.discordTitleArtistOnly,
+                  onChanged: settings.discordRpcEnabled
+                      ? (val) => settings.setDiscordTitleArtistOnly(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -1542,16 +1818,16 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
   String _formatMb(int mb) => mb >= 1024 ? '${mb ~/ 1024} GB' : '$mb MB';
 
   void _clearStreamCache() {
+    final s = AppStrings.of(context);
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Clear Cache?'),
-        content: const Text(
-            'This deletes the cached copies of streamed tracks. Your downloaded tracks are not affected.'),
+        title: Text(s.clearCacheConfirmTitle),
+        content: Text(s.clearCacheConfirmBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+            child: Text(s.cancel),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
@@ -1565,7 +1841,7 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                 );
               }
             },
-            child: const Text('Clear'),
+            child: Text(s.clearLabel),
           ),
         ],
       ),
@@ -1573,16 +1849,16 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
   }
 
   void _clearDownloads() {
+    final s = AppStrings.of(context);
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Clear Downloaded Tracks?'),
-        content: const Text(
-            'This will delete all downloaded tracks from your device. This cannot be undone.'),
+        title: Text(s.clearDownloadsConfirmTitle),
+        content: Text(s.clearDownloadsConfirmBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+            child: Text(s.cancel),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
@@ -1596,7 +1872,7 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                 );
               }
             },
-            child: const Text('Clear'),
+            child: Text(s.clearLabel),
           ),
         ],
       ),
@@ -1609,17 +1885,18 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
     final downloadManager = context.watch<DownloadManagerService>();
     final streamCache = context.watch<StreamCacheService>();
     final isDark = settings.isDarkMode;
+    final s = AppStrings.of(context);
 
     return _SettingsPageScaffold(
-      title: 'Downloads & Storage',
+      title: s.downloadsAndStorage,
       children: [
         _SettingsSection(
-          title: 'Downloads',
+          title: s.downloads,
           isDark: isDark,
           children: [
             ListTile(
               leading: const Icon(Icons.folder_open),
-              title: const Text('Download Location'),
+              title: Text(s.downloadLocation),
               subtitle: FutureBuilder<String>(
                 future: settings.getDownloadLocation(),
                 builder: (context, snapshot) => Text(
@@ -1635,7 +1912,7 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                       children: [
                         if (settings.hasCustomDownloadLocation)
                           IconButton(
-                            tooltip: 'Reset to default',
+                            tooltip: s.reset,
                             icon:
                                 const Icon(Icons.restart_alt_rounded, size: 20),
                             onPressed: () async {
@@ -1656,7 +1933,7 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                   ? null
                   : () async {
                       final picked = await FilePicker.platform.getDirectoryPath(
-                        dialogTitle: 'Select Download Location',
+                        dialogTitle: s.downloadLocation,
                       );
                       if (picked == null || picked.trim().isEmpty) return;
                       await settings.setDownloadLocation(picked.trim());
@@ -1670,12 +1947,12 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
             ),
             ListTile(
               leading: const Icon(Icons.download_done),
-              title: const Text('Downloaded Tracks'),
-              subtitle: Text('${settings.downloadedCount} tracks'),
+              title: Text(s.downloadedTracks),
+              subtitle: Text('${settings.downloadedCount}'),
             ),
             ListTile(
               leading: const Icon(Icons.storage),
-              title: const Text('Storage Used'),
+              title: Text(s.storageUsed),
               subtitle: FutureBuilder<int>(
                 future: settings.getStorageSize(),
                 builder: (context, snapshot) =>
@@ -1689,12 +1966,12 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                     height: 24,
                     child: CircularProgressIndicator(strokeWidth: 2)),
                 title: Text(
-                    '${downloadManager.activeDownloads.length} Active Downloads'),
+                    '${downloadManager.activeDownloads.length} ${s.downloads}'),
               ),
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.red),
-              title: const Text('Clear Downloads',
-                  style: TextStyle(
+              title: Text(s.clearDownloads,
+                  style: const TextStyle(
                       color: Colors.red, fontWeight: FontWeight.w600)),
               onTap: _clearDownloads,
             ),
@@ -1703,23 +1980,21 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
         if (streamCache.isSupported) ...[
           const SizedBox(height: 20),
           _SettingsSection(
-            title: 'Local Stream Cache',
+            title: s.localStreamCache,
             isDark: isDark,
             children: [
               SwitchListTile(
                 secondary: const Icon(Icons.cached),
-                title: const Text('Enable local cache'),
-                subtitle: const Text(
-                    'Keep streamed tracks on this device so they replay faster and offline'),
+                title: Text(s.enableLocalCache),
+                subtitle: Text(s.enableLocalCacheSub),
                 value: settings.localCacheEnabled,
                 onChanged: (value) => settings.setLocalCacheEnabled(value),
               ),
               if (settings.localCacheEnabled)
                 ListTile(
                   leading: const Icon(Icons.data_usage),
-                  title: const Text('Cache size limit'),
-                  subtitle: const Text(
-                      'When full, the least recently played tracks are removed'),
+                  title: Text(s.cacheSizeLimit),
+                  subtitle: Text(s.cacheSizeLimitSub),
                   trailing: DropdownButton<int>(
                     value:
                         kCacheSizeOptionsMb.contains(settings.localCacheMaxMb)
@@ -1738,16 +2013,16 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
               if (settings.localCacheEnabled || streamCache.entryCount > 0)
                 ListTile(
                   leading: const Icon(Icons.folder_zip_outlined),
-                  title: const Text('Cache Used'),
+                  title: Text(s.cacheUsed),
                   subtitle: Text(
-                      '${_formatBytes(streamCache.usedBytes)} of ${_formatBytes(streamCache.maxBytes)} · ${streamCache.entryCount} tracks'),
+                      '${_formatBytes(streamCache.usedBytes)} / ${_formatBytes(streamCache.maxBytes)} · ${streamCache.entryCount}'),
                 ),
               if (streamCache.entryCount > 0)
                 ListTile(
                   leading: const Icon(Icons.delete_sweep_outlined,
                       color: Colors.red),
-                  title: const Text('Clear Cache',
-                      style: TextStyle(
+                  title: Text(s.clearCache,
+                      style: const TextStyle(
                           color: Colors.red, fontWeight: FontWeight.w600)),
                   onTap: _clearStreamCache,
                 ),
@@ -1787,17 +2062,18 @@ class _SettingsSection extends StatelessWidget {
             ),
           ),
         ),
-        Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+        Material(
+          color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
+            side: BorderSide(
               color: isDark
                   ? Colors.white.withValues(alpha: 0.06)
                   : Colors.black.withValues(alpha: 0.06),
               width: 1,
             ),
           ),
+          clipBehavior: Clip.antiAlias,
           child: ListTileTheme(
             data: const ListTileThemeData(
               contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),

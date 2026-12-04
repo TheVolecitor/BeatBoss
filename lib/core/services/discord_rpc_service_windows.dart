@@ -1,9 +1,9 @@
-import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:win32/win32.dart';
 import '../models/models.dart';
+import 'discord_rpc_payload.dart';
 import 'discord_rpc_service.dart';
 
 class DiscordRpcServiceWindows implements DiscordRpcService {
@@ -36,9 +36,6 @@ class DiscordRpcServiceWindows implements DiscordRpcService {
         print('[DiscordRPC] Connected to pipe.');
         _sendHandshake();
         _isInitialized = true;
-      } else {
-        // Suppress print to avoid log noise if Discord isn't running
-        // print('[DiscordRPC] Failed to connect: ${GetLastError()}');
       }
     } finally {
       calloc.free(lpszPipeName);
@@ -46,11 +43,10 @@ class DiscordRpcServiceWindows implements DiscordRpcService {
   }
 
   void _sendHandshake() {
-    final handshake = {
+    _sendFrame(0, {
       'v': 1,
       'client_id': _appId,
-    };
-    _sendFrame(0, handshake);
+    });
   }
 
   @override
@@ -59,49 +55,29 @@ class DiscordRpcServiceWindows implements DiscordRpcService {
     required bool isPlaying,
     Duration? position,
     Duration? duration,
+    DiscordRpcOptions options = const DiscordRpcOptions(),
   }) {
+    if (!options.enabled) {
+      clearPresence();
+      return;
+    }
+
     if (_hPipe == INVALID_HANDLE_VALUE) {
-      // Try reconnecting if pipe was lost
       _connect();
       if (_hPipe == INVALID_HANDLE_VALUE) return;
     }
 
-    final int startTimestamp = (isPlaying && position != null)
-        ? DateTime.now().millisecondsSinceEpoch - position.inMilliseconds
-        : 0;
+    final activity = buildDiscordActivity(
+      track: track,
+      isPlaying: isPlaying,
+      position: position,
+      duration: duration,
+      options: options,
+    );
 
-    final int? endTimestamp =
-        (isPlaying && position != null && duration != null)
-            ? DateTime.now().millisecondsSinceEpoch +
-                (duration.inMilliseconds - position.inMilliseconds)
-            : null;
-
-    final Map<String, dynamic> activity = {
-      'type': 2, // Listening to
-      'details': _truncate(track.title, 120),
-      'state': _truncate(track.artist, 120),
-      'assets': {
-        'large_image': track.albumCover ?? 'logo',
-        'large_text': _truncate(track.albumTitle ?? 'BeatBoss', 120),
-        'small_image': isPlaying ? 'play' : 'pause',
-        'small_text': isPlaying ? 'Playing' : 'Paused',
-      },
-      'buttons': [
-        {
-          'label': 'Visit BeatBoss',
-          'url': 'https://beatboss.thevolecitor.qzz.io/',
-        },
-      ],
-    };
-
-    if (isPlaying && endTimestamp != null) {
-      activity['timestamps'] = {
-        'start': startTimestamp,
-        'end': endTimestamp,
-      };
-    } else {
-      // Explicitly nullify to remove timer on pause
-      activity['timestamps'] = null;
+    if (activity == null) {
+      clearPresence();
+      return;
     }
 
     final payload = {
@@ -119,29 +95,16 @@ class DiscordRpcServiceWindows implements DiscordRpcService {
   void _sendFrame(int opcode, Map<String, dynamic> jsonBody) {
     if (_hPipe == INVALID_HANDLE_VALUE) return;
 
-    final jsonStr = jsonEncode(jsonBody);
-    final jsonBytes = utf8.encode(jsonStr);
-    final length = jsonBytes.length;
-
-    // Buffer: Opcode (4) + Length (4) + Payload (N)
-    final totalSize = 8 + length;
-    final buffer = calloc<Uint8>(totalSize);
+    final bytes = encodeDiscordIpcFrame(opcode, jsonBody);
+    final buffer = calloc<Uint8>(bytes.length);
 
     try {
-      final data = buffer.cast<Uint32>();
-      data[0] = opcode; // Little endian by default on Windows/x86/x64
-      data[1] = length;
-
-      final payloadPtr = buffer + 8;
-      for (var i = 0; i < length; i++) {
-        payloadPtr[i] = jsonBytes[i];
-      }
-
+      buffer.asTypedList(bytes.length).setAll(0, bytes);
       final lpNumberOfBytesWritten = calloc<DWORD>();
       final result = WriteFile(
         _hPipe,
         buffer,
-        totalSize,
+        bytes.length,
         lpNumberOfBytesWritten,
         nullptr,
       );
@@ -161,15 +124,14 @@ class DiscordRpcServiceWindows implements DiscordRpcService {
   void clearPresence() {
     if (_hPipe == INVALID_HANDLE_VALUE) return;
 
-    final payload = {
+    _sendFrame(1, {
       'cmd': 'SET_ACTIVITY',
       'args': {
         'pid': pid,
         'activity': null,
       },
       'nonce': DateTime.now().millisecondsSinceEpoch.toString(),
-    };
-    _sendFrame(1, payload);
+    });
   }
 
   void _close() {
@@ -184,10 +146,5 @@ class DiscordRpcServiceWindows implements DiscordRpcService {
   void dispose() {
     clearPresence();
     _close();
-  }
-
-  String _truncate(String text, int maxLength) {
-    if (text.length <= maxLength) return text;
-    return '${text.substring(0, maxLength - 3)}...';
   }
 }

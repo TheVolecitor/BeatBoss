@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/utils/app_toast.dart';
@@ -47,7 +48,7 @@ Future<void> openArtistForTrack(BuildContext context, Track track) async {
   }
   // The track doesn't carry an artist id, so look the artist up by name.
   if (!await openArtistByName(context, track.artist) && context.mounted) {
-    AppToast.show(context, 'No artist page found for ${track.artist}',
+    AppToast.show(context, AppStrings.of(context).noArtistPageFound(track.artist),
         isError: true);
   }
 }
@@ -71,7 +72,7 @@ class GoToArtistButton extends StatelessWidget {
       icon: const Icon(Icons.person_outline),
       iconSize: iconSize,
       color: color,
-      tooltip: 'Go to artist',
+      tooltip: AppStrings.of(context).goToArtist,
       onPressed: () => openArtistForTrack(context, track),
     );
   }
@@ -97,11 +98,12 @@ class RadioButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final player = context.watch<AudioPlayerService>();
     final on = player.radioSeed != null;
+    final s = AppStrings.of(context);
     return IconButton(
       icon: const Icon(Icons.radio),
       iconSize: iconSize,
       color: on ? activeColor : color,
-      tooltip: on ? 'Stop radio' : 'Start radio',
+      tooltip: on ? s.stopRadio : s.startRadio,
       onPressed: () => toggleRadio(context, player, track),
     );
   }

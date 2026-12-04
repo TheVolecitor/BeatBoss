@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/services/download_manager_service.dart';
 import '../../core/services/addon_service.dart';
@@ -60,9 +61,10 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
   }
 
   void _startDownload() async {
+    final s = AppStrings.of(context);
     setState(() {
       _started = true;
-      _statusMessage = 'Starting batch download...';
+      _statusMessage = s.startingBatchDownload;
     });
 
     final dlService = context.read<DownloadManagerService>();
@@ -80,7 +82,7 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
       final batch = _toDownload.sublist(i, end);
 
       setState(() {
-        _statusMessage = 'Downloading ${i + 1} - $end of $_total...';
+        _statusMessage = s.downloadingRange(i + 1, end, _total);
       });
 
       if (_stopRequested) break;
@@ -116,7 +118,7 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
 
     if (mounted) {
       setState(() {
-        _statusMessage = 'Finished! $_completed successful, $_failed failed.';
+        _statusMessage = s.batchFinished(_completed, _failed);
       });
       // Delay to let user see result
       await Future.delayed(const Duration(seconds: 2));
@@ -128,6 +130,7 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
     // Prevent back button unless finished or stopped
     // If _stopRequested is true, we allow popping.
     // If !_started is true (initial state), we allow popping.
@@ -140,12 +143,11 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Please stop downloads before closing.')),
+          SnackBar(content: Text(s.stopDownloadsBeforeClosing)),
         );
       },
       child: AlertDialog(
-        title: const Text('Download All'),
+        title: Text(s.downloadAll),
         content: _calculating
             ? const SizedBox(
                 height: 100,
@@ -156,27 +158,29 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Found ${widget.tracks.length} songs.'),
+                      Text(s.foundNSongs(widget.tracks.length)),
                       if (_alreadyDownloadedCount > 0)
                         Padding(
                           padding: const EdgeInsets.only(top: 8.0),
                           child: Text(
-                              '$_alreadyDownloadedCount songs are already downloaded and will be skipped.',
+                              s.alreadyDownloadedSkipped(
+                                  _alreadyDownloadedCount),
                               style: const TextStyle(color: Colors.orange)),
                         ),
                       const SizedBox(height: 15),
                       Text(
                         _toDownload.isNotEmpty
-                            ? 'Ready to download ${_toDownload.length} songs.'
-                            : 'All songs are already downloaded!',
+                            ? s.readyToDownloadN(_toDownload.length)
+                            : s.allSongsDownloaded,
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       if (_toDownload.isNotEmpty)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 8.0),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8.0),
                           child: Text(
-                            'Please stay on this screen while downloading.',
-                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                            s.stayOnScreenHint,
+                            style: const TextStyle(
+                                fontSize: 12, color: Colors.grey),
                           ),
                         ),
                     ],
@@ -191,12 +195,12 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
                       ),
                       const SizedBox(height: 15),
                       Text(_stopRequested
-                          ? 'Download Stopped'
+                          ? s.downloadStopped
                           : '$_statusMessage'),
                       const SizedBox(height: 5),
-                      Text('$_completed / $_total completed'),
+                      Text(s.completedOfTotal(_completed, _total)),
                       if (_failed > 0)
-                        Text('$_failed failed',
+                        Text(s.nFailed(_failed),
                             style: const TextStyle(color: Colors.red)),
                     ],
                   ),
@@ -204,17 +208,17 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
           if (!_started && !_stopRequested) ...[
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
+              child: Text(s.cancel),
             ),
             if (_toDownload.isNotEmpty)
               ElevatedButton(
                 onPressed: _startDownload,
-                child: Text('Download ${_toDownload.length} Songs'),
+                child: Text(s.downloadNSongs(_toDownload.length)),
               ),
           ] else if (_stopRequested || (_completed + _failed == _total)) ...[
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
+              child: Text(s.closeLabel),
             ),
           ] else ...[
             // Running state
@@ -224,7 +228,7 @@ class _BatchDownloadDialogState extends State<BatchDownloadDialog> {
                 setState(() => _stopRequested = true);
               },
               style: TextButton.styleFrom(foregroundColor: Colors.red),
-              child: const Text('Stop Now'),
+              child: Text(s.stopNow),
             ),
           ],
         ],

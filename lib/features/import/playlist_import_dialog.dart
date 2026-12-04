@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/youtube_service.dart';
 import '../../core/services/spotify_service.dart';
@@ -183,8 +184,8 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
   void _goToLibrarySelection() {
     final selectedCount = _selectedItems.values.where((e) => e).length;
     if (selectedCount == 0) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('No tracks selected')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppStrings.of(context).noTracksSelected)));
       return;
     }
     setState(() => _step = 2);
@@ -228,25 +229,26 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
     final isDark = settings.isDarkMode;
+    final s = AppStrings.of(context);
 
     return AlertDialog(
       title: Row(
         children: [
           Icon(Icons.playlist_play, color: AppTheme.primaryGreen),
           const SizedBox(width: 10),
-          const Text('Playlist Import'),
+          Text(s.playlistImportTitle),
         ],
       ),
       content: SizedBox(
         width: 600,
         height: 400,
-        child: _buildContent(isDark),
+        child: _buildContent(isDark, s),
       ),
-      actions: _buildActions(),
+      actions: _buildActions(s),
     );
   }
 
-  Widget _buildContent(bool isDark) {
+  Widget _buildContent(bool isDark, AppStrings s) {
     if (_isLoading) {
       return Center(
           child: CircularProgressIndicator(color: AppTheme.primaryGreen));
@@ -257,15 +259,13 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Enter a YouTube, Spotify, Tidal, or Apple Music playlist URL, or import a CSV file.',
-            ),
+            Text(s.playlistImportIntro),
             const SizedBox(height: 16),
             TextField(
               controller: _urlController,
-              decoration: const InputDecoration(
-                hintText: 'Playlist URL (YouTube, Spotify, Tidal, Apple Music)...',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintText: s.playlistUrlHint,
+                border: const OutlineInputBorder(),
               ),
               onSubmitted: (_) => _fetchPlaylist(),
             ),
@@ -276,7 +276,7 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Text(
-                    'OR',
+                    s.orLabel,
                     style: TextStyle(
                       fontSize: 11,
                       color: isDark ? Colors.white54 : Colors.black54,
@@ -297,9 +297,9 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                   visualDensity: VisualDensity.compact,
                 ),
                 icon: const Icon(Icons.table_chart_outlined, size: 16),
-                label: const Text(
-                  'Import from CSV file',
-                  style: TextStyle(fontSize: 13),
+                label: Text(
+                  s.importFromCsvFile,
+                  style: const TextStyle(fontSize: 13),
                 ),
               ),
             ),
@@ -316,7 +316,7 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Found ${_playlistItems.length} tracks'),
+                Text(s.foundNTracks(_playlistItems.length)),
                 TextButton(
                   onPressed: () {
                     setState(() {
@@ -324,7 +324,7 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                       _selectedItems.updateAll((key, val) => !allSelected);
                     });
                   },
-                  child: const Text('Toggle All'),
+                  child: Text(s.toggleAll),
                 )
               ],
             ),
@@ -365,8 +365,8 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
               children: [
                 Text(
                   hasAny
-                      ? 'Select Library to Import Into:'
-                      : 'No libraries found. Create one below to import into:',
+                      ? s.selectLibraryToImport
+                      : s.noLibrariesCreateBelow,
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 10),
@@ -374,9 +374,14 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                   child: ListView(
                     children: [
                       if (localLibs.isNotEmpty) ...[
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                          child: Text('LOCAL LIBRARIES', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16.0, vertical: 8.0),
+                          child: Text(s.localLibrariesHeader,
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.grey)),
                         ),
                         ...localLibs.map((lib) => ListTile(
                               leading: Icon(Icons.folder, color: AppTheme.primaryGreen),
@@ -386,9 +391,14 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                             )),
                       ],
                       if (cloudLibs.isNotEmpty) ...[
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                          child: Text('CLOUD LIBRARIES', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16.0, vertical: 8.0),
+                          child: Text(s.cloudLibrariesHeader,
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.grey)),
                         ),
                         ...cloudLibs.map((lib) => ListTile(
                               leading: Icon(Icons.cloud, color: AppTheme.primaryGreen),
@@ -400,7 +410,7 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                       if (hasAny) const Divider(),
                       ListTile(
                         leading: Icon(Icons.add_circle_outline, color: AppTheme.primaryGreen),
-                        title: const Text('Create New Local Library'),
+                        title: Text(s.createNewLocalLibrary),
                         onTap: () async {
                           final localLibService =
                               context.read<LocalLibraryService>();
@@ -408,11 +418,11 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                           final name = await showDialog<String>(
                             context: context,
                             builder: (dialogContext) => AlertDialog(
-                              title: const Text('New Library Name'),
+                              title: Text(s.newLibraryName),
                               content: TextField(controller: nameController, autofocus: true),
                               actions: [
-                                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-                                TextButton(onPressed: () => Navigator.pop(dialogContext, nameController.text), child: const Text('Create')),
+                                TextButton(onPressed: () => Navigator.pop(dialogContext), child: Text(s.cancel)),
+                                TextButton(onPressed: () => Navigator.pop(dialogContext, nameController.text), child: Text(s.createLabel)),
                               ],
                             ),
                           );
@@ -437,8 +447,9 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
             return Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Text('Importing Tracks...',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(s.importingTracksTitle,
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 20),
                 LinearProgressIndicator(
                   value: importService.progress,
@@ -447,12 +458,14 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
                   minHeight: 10,
                 ),
                 const SizedBox(height: 10),
-                Text('${importService.importedCount} / ${importService.totalTracks} matched'),
+                Text(s.matchedOfTotal(
+                    importService.importedCount, importService.totalTracks)),
                 const SizedBox(height: 20),
                 if (importService.statusMessage == 'Done!') ...[
                   Icon(Icons.check_circle, color: AppTheme.primaryGreen, size: 48),
                   const SizedBox(height: 10),
-                  const Text('Import Complete!', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(s.importComplete,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
                 ] else
                   Text(importService.statusMessage,
                       textAlign: TextAlign.center,
@@ -468,7 +481,7 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
     }
   }
 
-  List<Widget> _buildActions() {
+  List<Widget> _buildActions(AppStrings s) {
     if (_step == 3) {
       final importService = context.watch<ImportService>();
       return [
@@ -476,14 +489,14 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
           onPressed: () {
             importService.stopImport();
           },
-          child: const Text('Stop', style: TextStyle(color: Colors.red)),
+          child: Text(s.stopLabel, style: const TextStyle(color: Colors.red)),
         ),
         ElevatedButton(
           onPressed: () {
             importService.setBackground(true);
             Navigator.pop(context); // Hide dialog
           },
-          child: const Text('Run in background'),
+          child: Text(s.runInBackground),
         ),
       ];
     }
@@ -492,22 +505,22 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
       if (_step > 0)
         TextButton(
           onPressed: () => setState(() => _step--),
-          child: const Text('Back'),
+          child: Text(s.backLabel),
         )
       else
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(s.cancel),
         ),
       if (_step == 0)
         ElevatedButton(
           onPressed: _fetchPlaylist,
-          child: const Text('Next'),
+          child: Text(s.nextLabel),
         ),
       if (_step == 1)
         ElevatedButton(
           onPressed: _goToLibrarySelection,
-          child: const Text('Next'),
+          child: Text(s.nextLabel),
         ),
     ];
   }

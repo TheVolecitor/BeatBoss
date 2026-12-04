@@ -1,7 +1,11 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <propkey.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <windows.h>
+
+#include <string>
 
 #include "flutter_window.h"
 #include "utils.h"
@@ -39,15 +43,68 @@ void RegisterWindowsAppIdentity() {
         reinterpret_cast<const BYTE*>(kDisplayName),
         static_cast<DWORD>(sizeof(kDisplayName)));
     if (len > 0 && len < MAX_PATH) {
+      std::wstring icon_uri = std::wstring(exe_path) + L",0";
       ::RegSetValueExW(
           key,
           L"IconUri",
           0,
           REG_SZ,
-          reinterpret_cast<const BYTE*>(exe_path),
-          static_cast<DWORD>((len + 1) * sizeof(wchar_t)));
+          reinterpret_cast<const BYTE*>(icon_uri.c_str()),
+          static_cast<DWORD>((icon_uri.size() + 1) * sizeof(wchar_t)));
     }
+    constexpr wchar_t kBgColor[] = L"0";
+    ::RegSetValueExW(
+        key,
+        L"IconBackgroundColor",
+        0,
+        REG_SZ,
+        reinterpret_cast<const BYTE*>(kBgColor),
+        static_cast<DWORD>(sizeof(kBgColor)));
     ::RegCloseKey(key);
+  }
+
+  // Windows 11 SMTC also resolves unpackaged Win32 app names from a Start Menu
+  // shortcut carrying System.AppUserModel.ID.
+  if (len > 0 && len < MAX_PATH) {
+    PWSTR programs_path = nullptr;
+    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr,
+                                         &programs_path)) &&
+        programs_path != nullptr) {
+      std::wstring shortcut_path =
+          std::wstring(programs_path) + L"\\BeatBoss.lnk";
+      ::CoTaskMemFree(programs_path);
+
+      IShellLinkW* shell_link = nullptr;
+      if (SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr,
+                                       CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+                                       reinterpret_cast<void**>(&shell_link))) &&
+          shell_link != nullptr) {
+        shell_link->SetPath(exe_path);
+        shell_link->SetIconLocation(exe_path, 0);
+
+        IPropertyStore* prop_store = nullptr;
+        if (SUCCEEDED(shell_link->QueryInterface(
+                IID_IPropertyStore, reinterpret_cast<void**>(&prop_store))) &&
+            prop_store != nullptr) {
+          PROPVARIANT pv;
+          ::PropVariantInit(&pv);
+          pv.vt = VT_LPWSTR;
+          pv.pwszVal = const_cast<LPWSTR>(kAppUserModelId);
+          prop_store->SetValue(PKEY_AppUserModel_ID, pv);
+          prop_store->Commit();
+          prop_store->Release();
+        }
+
+        IPersistFile* persist_file = nullptr;
+        if (SUCCEEDED(shell_link->QueryInterface(
+                IID_IPersistFile, reinterpret_cast<void**>(&persist_file))) &&
+            persist_file != nullptr) {
+          persist_file->Save(shortcut_path.c_str(), TRUE);
+          persist_file->Release();
+        }
+        shell_link->Release();
+      }
+    }
   }
 }
 
@@ -67,6 +124,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   RegisterWindowsAppIdentity();
 
   flutter::DartProject project(L"data");
+
+  // Disable Impeller on Windows to avoid ANGLE EGL_CONTEXT_LOST crashes in
+  // gpu_surface_gl_impeller when resizing windows or rendering video textures.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();

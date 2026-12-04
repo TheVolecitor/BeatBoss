@@ -5,15 +5,20 @@ import 'package:mpv_audio_kit/mpv_audio_kit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_log_handler/flutter_log_handler.dart';
 import 'package:provider/provider.dart';
+import 'core/l10n/app_strings.dart';
 import 'core/utils/hive/hive_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/services/animated_artwork_service.dart';
 import 'core/services/android_auto_service.dart';
 import 'core/services/artwork_palette_service.dart';
+import 'core/services/diagnostic_log_service.dart';
 import 'core/services/settings_service.dart';
 import 'core/services/audio_player_service.dart';
 import 'core/services/audio_handler.dart';
+import 'core/services/desktop_tray_service.dart';
 import 'core/services/download_manager_service.dart';
 import 'core/services/stream_cache_service.dart';
 import 'core/services/discord_rpc_service.dart';
@@ -31,6 +36,7 @@ import 'core/recommendations/recommendation_service.dart';
 import 'core/recommendations/ytmusic_recommendation_provider.dart';
 
 import 'features/app_shell.dart';
+import 'features/player/mini_player_view.dart';
 
 import 'core/services/history_service.dart';
 import 'core/services/import_service.dart';
@@ -47,7 +53,7 @@ void main() async {
   try {
     initLinuxMemoryTuning();
     WidgetsFlutterBinding.ensureInitialized();
-    
+
     // Severely restrict ImageCache to keep RAM low (Max 40MB / 100 images)
     PaintingBinding.instance.imageCache.maximumSizeBytes = 40 * 1024 * 1024;
     PaintingBinding.instance.imageCache.maximumSize = 100;
@@ -64,6 +70,11 @@ void main() async {
     // 1. Settings (needed globally)
     final settingsService = SettingsService();
     await settingsService.init();
+
+    // Initialize crash & diagnostic logging only when enabled by user
+    await DiagnosticLogService.initIfEnabled(
+      settingsService.enableDiagnosticLogging,
+    );
 
     // 2. Core Services
     final downloadManager =
@@ -83,12 +94,12 @@ void main() async {
     await historyService.init();
 
     final importService = ImportService(); // New background import service
-    
+
     final localLibraryService = LocalLibraryService();
     await localLibraryService.init();
 
     final addonService = AddonService(settingsService: settingsService);
-    
+
     final lrcLibHandler = LrcLibAddonHandler();
     addonService.registerUserHandler('net.lrclib', lrcLibHandler);
 
@@ -176,6 +187,7 @@ void main() async {
       lastFmService: lastFmService,
       listenBrainzService: listenBrainzService,
       discordRpcService: discordRpcService, // Inject
+      settingsService: settingsService,
     );
 
     final androidAutoService = AndroidAutoService(
@@ -187,8 +199,20 @@ void main() async {
     unawaited(androidAutoService.init());
     unawaited(settingsService.applyDisplayRefreshRate());
 
+    final desktopTrayService = DesktopTrayService();
+    unawaited(
+      desktopTrayService.init(
+        settings: settingsService,
+        player: audioPlayerService,
+      ),
+    );
+
     final navigationService = NavigationService();
     final updateService = UpdateService(settingsService);
+
+    // Keep decoded cover-art textures bounded to prevent 500MB+ RAM spikes.
+    PaintingBinding.instance.imageCache.maximumSize = 120;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 60 << 20;
 
     // Set system UI style
     SystemChrome.setSystemUIOverlayStyle(
@@ -218,6 +242,7 @@ void main() async {
           ChangeNotifierProvider.value(value: recommendationService),
           ChangeNotifierProvider.value(value: navigationService),
           ChangeNotifierProvider.value(value: updateService),
+          ChangeNotifierProvider.value(value: desktopTrayService),
           Provider.value(value: discordRpcService),
           Provider.value(value: youtubeService),
           Provider.value(value: spotifyService),
@@ -239,11 +264,19 @@ class BeatBossApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
+    final isMiniPlayer =
+        context.select<DesktopTrayService, bool>((t) => t.isMiniPlayer);
     final themeMode = settings.isDarkMode ? ThemeMode.dark : ThemeMode.light;
 
     return MaterialApp(
       title: 'BeatBoss',
       debugShowCheckedModeBanner: false,
+      locale: Locale(settings.localeCode),
+      supportedLocales: AppStrings.supportedLocales,
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      navigatorObservers: [
+        if (settings.enableDiagnosticLogging) RouteTracker(),
+      ],
       theme: AppTheme.buildLightTheme(fontFamily: settings.fontFamily),
       darkTheme: AppTheme.buildDarkTheme(fontFamily: settings.fontFamily),
       themeMode: themeMode,
@@ -253,7 +286,13 @@ class BeatBossApp extends StatelessWidget {
             (media.textScaler.scale(1.0) * settings.fontScale).clamp(0.7, 2.0);
         return MediaQuery(
           data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),
-          child: child ?? const SizedBox.shrink(),
+          child: isMiniPlayer
+              ? Navigator(
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (_) => const MiniPlayerView(),
+                  ),
+                )
+              : (child ?? const SizedBox.shrink()),
         );
       },
       scrollBehavior: const _SmoothScrollBehavior(),
@@ -276,8 +315,8 @@ class _SmoothScrollBehavior extends MaterialScrollBehavior {
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
-    final isDesktop = !kIsWeb &&
-        (PlatformHelper.isWindows || PlatformHelper.isLinux);
+    final isDesktop =
+        !kIsWeb && (PlatformHelper.isWindows || PlatformHelper.isLinux);
     if (isDesktop) {
       return const ClampingScrollPhysics(
         parent: RangeMaintainingScrollPhysics(),

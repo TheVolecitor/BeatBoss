@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
@@ -42,7 +43,7 @@ class QueueScreen extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  'Current Queue',
+                  AppStrings.of(context).queue,
                   style: TextStyle(
                     color: isDark ? Colors.white : Colors.black,
                     fontSize: 24,
@@ -52,7 +53,7 @@ class QueueScreen extends StatelessWidget {
                 const Spacer(),
                 TextButton(
                   onPressed: player.clearQueueKeepCurrent,
-                  child: const Text('Clear Queue'),
+                  child: Text(AppStrings.of(context).clearQueue),
                 ),
               ],
             ),

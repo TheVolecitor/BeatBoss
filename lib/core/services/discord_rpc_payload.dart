@@ -1,0 +1,109 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import '../models/models.dart';
+import 'discord_rpc_service.dart';
+
+String _truncate(String text, int maxLength) {
+  if (text.length <= maxLength) return text;
+  return '${text.substring(0, maxLength - 3)}...';
+}
+
+/// Builds the Discord `SET_ACTIVITY` `activity` payload from [track] and
+/// [options], or returns `null` when presence should be cleared.
+Map<String, dynamic>? buildDiscordActivity({
+  required Track track,
+  required bool isPlaying,
+  Duration? position,
+  Duration? duration,
+  required DiscordRpcOptions options,
+}) {
+  if (!options.enabled || (options.clearOnPause && !isPlaying)) {
+    return null;
+  }
+
+  final assets = <String, dynamic>{};
+  if (options.showCoverArt &&
+      track.albumCover != null &&
+      track.albumCover!.isNotEmpty) {
+    assets['large_image'] = track.albumCover!;
+  } else if (options.showCoverArt) {
+    assets['large_image'] = 'logo';
+  }
+
+  if (options.showAlbum &&
+      track.albumTitle != null &&
+      track.albumTitle!.trim().isNotEmpty) {
+    assets['large_text'] = _truncate(track.albumTitle!.trim(), 120);
+  } else if (assets.containsKey('large_image')) {
+    assets['large_text'] = 'BeatBoss';
+  }
+
+  if (options.showPauseState) {
+    assets['small_image'] = isPlaying ? 'play' : 'pause';
+    assets['small_text'] = isPlaying ? 'Playing' : 'Paused';
+  }
+
+  final activity = <String, dynamic>{
+    'type': 2, // Listening to
+    'details': _truncate(track.title, 120),
+    'state': _truncate(track.artist, 120),
+  };
+
+  if (options.showAddonName &&
+      options.addonName != null &&
+      options.addonName!.trim().isNotEmpty) {
+    final firstWord = options.addonName!.trim().split(RegExp(r'\s+')).first;
+    if (firstWord.isNotEmpty) {
+      activity['name'] = _truncate('BeatBoss with $firstWord', 120);
+    }
+  }
+
+  if (assets.isNotEmpty) {
+    activity['assets'] = assets;
+  }
+
+  if (options.showButtons) {
+    activity['buttons'] = const [
+      {
+        'label': 'Visit BeatBoss',
+        'url': 'https://beatboss.thevolecitor.qzz.io/',
+      },
+    ];
+  }
+
+  if (isPlaying && options.timerMode != 'off') {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final posMs = position?.inMilliseconds ?? 0;
+    final startTimestamp = nowMs - posMs;
+
+    if (options.timerMode == 'bar' &&
+        duration != null &&
+        duration > Duration.zero) {
+      activity['timestamps'] = {
+        'start': startTimestamp,
+        'end': nowMs + (duration.inMilliseconds - posMs),
+      };
+    } else {
+      activity['timestamps'] = {
+        'start': startTimestamp,
+      };
+    }
+  } else {
+    activity['timestamps'] = null;
+  }
+
+  return activity;
+}
+
+Uint8List encodeDiscordIpcFrame(int opcode, Map<String, dynamic> jsonBody) {
+  final jsonBytes = utf8.encode(jsonEncode(jsonBody));
+  final header = ByteData(8)
+    ..setUint32(0, opcode, Endian.little)
+    ..setUint32(4, jsonBytes.length, Endian.little);
+  final frame = Uint8List(8 + jsonBytes.length);
+  frame.setRange(0, 8, header.buffer.asUint8List());
+  frame.setRange(8, frame.length, jsonBytes);
+  return frame;
+}
+

@@ -416,6 +416,7 @@ class _LyricRowState extends State<_LyricRow>
   Ticker? _syncTicker;
   Duration _anchorPos = Duration.zero;
   DateTime _anchorTime = DateTime.now();
+  ValueNotifier<Duration>? _positionNotifier;
 
   bool get _shouldInterpolate =>
       widget.isActive &&
@@ -423,12 +424,34 @@ class _LyricRowState extends State<_LyricRow>
       widget.wordSyncEnabled &&
       widget.lyric.hasWordSync;
 
+  void _onPositionTick() {
+    if (!mounted) return;
+    _anchorPos = context.read<AudioPlayerService>().effectiveLyricPosition;
+    _anchorTime = DateTime.now();
+  }
+
+  void _syncPositionListener() {
+    final notifier = _shouldInterpolate
+        ? context.read<AudioPlayerService>().positionNotifier
+        : null;
+    if (notifier == _positionNotifier) return;
+    _positionNotifier?.removeListener(_onPositionTick);
+    _positionNotifier = notifier;
+    _positionNotifier?.addListener(_onPositionTick);
+  }
+
   @override
   void initState() {
     super.initState();
     _anchorPos = widget.effectivePosition;
     _anchorTime = DateTime.now();
     _syncTickerState();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncPositionListener();
   }
 
   @override
@@ -440,6 +463,7 @@ class _LyricRowState extends State<_LyricRow>
       _anchorPos = widget.effectivePosition;
       _anchorTime = DateTime.now();
     }
+    _syncPositionListener();
     _syncTickerState();
   }
 
@@ -458,6 +482,7 @@ class _LyricRowState extends State<_LyricRow>
 
   @override
   void dispose() {
+    _positionNotifier?.removeListener(_onPositionTick);
     _syncTicker?.dispose();
     super.dispose();
   }

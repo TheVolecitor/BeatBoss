@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_strings.dart';
 import 'horizontal_scroll_wrapper.dart';
 
 /// A titled, horizontally scrolling row of cards, with an optional "See all".
@@ -36,7 +37,10 @@ class ShelfSection extends StatelessWidget {
       listHeight: height,
       trailing: onSeeAll == null
           ? null
-          : TextButton(onPressed: onSeeAll, child: const Text('See all')),
+          : TextButton(
+              onPressed: onSeeAll,
+              child: Text(AppStrings.of(context).seeAll),
+            ),
       builder: (context, controller) => ListView.separated(
         controller: controller,
         scrollDirection: Axis.horizontal,

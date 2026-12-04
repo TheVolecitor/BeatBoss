@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/services/stream_cache_service.dart';
@@ -28,6 +29,7 @@ class CacheScreen extends StatelessWidget {
         context.select<SettingsService, bool>((s) => s.localCacheEnabled);
     final scheme = Theme.of(context).colorScheme;
     final tracks = cache.cachedTracks;
+    final s = AppStrings.of(context);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -43,7 +45,7 @@ class CacheScreen extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '${tracks.length} songs • ${_formatBytes(cache.usedBytes)}',
+                      '${s.nSongs(tracks.length)} · ${_formatBytes(cache.usedBytes)}',
                       style: TextStyle(color: scheme.onSurfaceVariant),
                     ),
                   ),
@@ -52,7 +54,7 @@ class CacheScreen extends StatelessWidget {
                       onPressed: () =>
                           context.read<AudioPlayerService>().playAll(tracks),
                       icon: const Icon(Icons.play_arrow),
-                      label: const Text('Play All'),
+                      label: Text(s.playAll),
                     ),
                 ],
               ),
@@ -63,7 +65,7 @@ class CacheScreen extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                 child: Text(
-                  'Caching is turned off in Settings, so these songs stream again when played.',
+                  s.cachingOffNotice,
                   style:
                       TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
                 ),
@@ -80,7 +82,7 @@ class CacheScreen extends StatelessWidget {
                         size: 64,
                         color: scheme.onSurfaceVariant.withValues(alpha: 0.5)),
                     const SizedBox(height: 15),
-                    Text('No cached songs yet',
+                    Text(s.noCachedSongsYet,
                         style: TextStyle(
                             color: scheme.onSurfaceVariant, fontSize: 16)),
                   ],
@@ -100,12 +102,12 @@ class CacheScreen extends StatelessWidget {
                       track: track,
                       tracks: tracks,
                       index: index,
-                      removeLabel: 'Remove from Cache',
+                      removeLabel: s.removeFromCache,
                       onRemove: () {
                         if (!cache.remove(track)) {
                           AppToast.show(
                             context,
-                            'Cannot remove track while it is playing',
+                            s.cannotRemoveWhilePlaying,
                             isError: true,
                           );
                         }

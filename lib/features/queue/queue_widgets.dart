@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
@@ -10,9 +11,10 @@ import '../../core/utils/app_toast.dart';
 /// Stops the running radio if there is one, otherwise starts one from [track].
 Future<void> toggleRadio(
     BuildContext context, AudioPlayerService player, Track track) async {
+  final s = AppStrings.of(context);
   if (player.radioSeed != null) {
     player.stopRadio();
-    AppToast.show(context, 'Radio stopped');
+    AppToast.show(context, s.radioStopped);
     return;
   }
   await startRadioWithFeedback(context, player, track);
@@ -22,20 +24,21 @@ Future<void> toggleRadio(
 /// when no similar songs could be found.
 Future<void> startRadioWithFeedback(
     BuildContext context, AudioPlayerService player, Track track) async {
+  final s = AppStrings.of(context);
   if (!context.read<SettingsService>().recSourceEnabled) {
     AppToast.show(
-        context, 'Recommendations are turned off. Choose a source in Settings.',
+        context, s.recSourceDisabledError,
         isError: true);
     return;
   }
-  AppToast.show(context, 'Starting radio from "${track.title}"…');
+  AppToast.show(context, s.startingRadio(track.title));
   final queued = await player.startRadio(track);
   if (!context.mounted) return;
   AppToast.show(
     context,
     queued > 0
-        ? 'Radio started · $queued songs queued'
-        : 'No similar songs found for "${track.title}"',
+        ? s.radioStartedCount(queued)
+        : s.noSimilarSongsFound(track.title),
     isError: queued == 0,
   );
 }
@@ -47,11 +50,22 @@ class QueueControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
-    final settings = context.watch<SettingsService>();
-    final isDark = settings.isDarkMode;
+    final player = context.read<AudioPlayerService>();
+    final settings = context.read<SettingsService>();
+    final radio =
+        context.select<AudioPlayerService, Track?>((p) => p.radioSeed);
+    final settingsSnap = context.select<
+        SettingsService,
+        ({bool isDark, bool autoplaySimilar, bool recSourceEnabled})>(
+      (s) => (
+        isDark: s.isDarkMode,
+        autoplaySimilar: s.autoplaySimilar,
+        recSourceEnabled: s.recSourceEnabled,
+      ),
+    );
+    final isDark = settingsSnap.isDark;
     final muted = isDark ? Colors.white70 : Colors.black54;
-    final radio = player.radioSeed;
+    final s = AppStrings.of(context);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -65,7 +79,7 @@ class QueueControls extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Radio · ${radio.title}',
+                    s.radioSeedLabel(radio.title),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -77,9 +91,9 @@ class QueueControls extends StatelessWidget {
                 TextButton(
                   onPressed: () {
                     player.stopRadio();
-                    AppToast.show(context, 'Radio stopped');
+                    AppToast.show(context, s.radioStopped);
                   },
-                  child: const Text('Stop'),
+                  child: Text(s.stopLabel),
                 ),
               ],
             ),
@@ -89,7 +103,7 @@ class QueueControls extends StatelessWidget {
             Icon(Icons.auto_awesome, size: 18, color: muted),
             const SizedBox(width: 8),
             Expanded(
-              child: Text('Autoplay similar songs',
+              child: Text(s.autoplaySimilar,
                   style: TextStyle(color: muted)),
             ),
             Switch(
@@ -113,13 +127,18 @@ class AutoplaySectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
-    final isDark = context.watch<SettingsService>().isDarkMode;
-    final radio = player.radioSeed;
-    final seed = player.autoplaySeed;
+    final seeds = context.select<
+        AudioPlayerService,
+        ({Track? radioSeed, Track? autoplaySeed})>(
+      (p) => (radioSeed: p.radioSeed, autoplaySeed: p.autoplaySeed),
+    );
+    final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
+    final s = AppStrings.of(context);
+    final radio = seeds.radioSeed;
+    final seed = seeds.autoplaySeed;
     final text = radio != null
-        ? 'Radio · ${radio.title}'
-        : 'Autoplay · similar to ${seed?.title ?? 'your music'}';
+        ? s.radioSeedLabel(radio.title)
+        : s.autoplaySimilarTo(seed?.title ?? s.yourMusicFallback);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),

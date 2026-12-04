@@ -90,6 +90,25 @@ class SettingsService extends ChangeNotifier {
   // Auto-updater
   static const String _keySkippedUpdateVersion = 'skipped_update_version';
 
+  // On-demand crash & diagnostic logging
+  static const String _keyDiagnosticLogging = 'enable_diagnostic_logging';
+
+  // Discord Rich Presence
+  static const String _keyDiscordRpcEnabled = 'discord_rpc_enabled';
+  static const String _keyDiscordShowAddonName = 'discord_show_addon_name';
+  static const String _keyDiscordTimerMode = 'discord_timer_mode';
+  static const String _keyDiscordShowAlbum = 'discord_show_album';
+  static const String _keyDiscordShowCoverArt = 'discord_show_cover_art';
+  static const String _keyDiscordShowPauseState = 'discord_show_pause_state';
+  static const String _keyDiscordClearOnPause = 'discord_clear_on_pause';
+  static const String _keyDiscordShowButtons = 'discord_show_buttons';
+
+  // Desktop Window / System Tray
+  static const String _keyCloseToTray = 'close_to_tray';
+
+  // App Language
+  static const String _keyLocaleCode = 'app_locale_code';
+
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
     _initialized = true;
@@ -710,7 +729,7 @@ class SettingsService extends ChangeNotifier {
 
   /// Which recommendation source is active (see `RecommendationProvider.id`),
   /// or [recSourceOff].
-  String get recProviderId => _box.get(_keyRecProvider, defaultValue: 'lastfm');
+  String get recProviderId => _box.get(_keyRecProvider, defaultValue: 'ytmusic');
 
   /// A recommendation source is switched on (not [recSourceOff]).
   bool get recSourceEnabled => recProviderId != recSourceOff;
@@ -1007,6 +1026,114 @@ class SettingsService extends ChangeNotifier {
     } else {
       await _box.put(_keySkippedUpdateVersion, version);
     }
+    notifyListeners();
+  }
+
+  bool get enableDiagnosticLogging =>
+      (_box.get(_keyDiagnosticLogging, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setEnableDiagnosticLogging(bool value) async {
+    await _box.put(_keyDiagnosticLogging, value);
+    notifyListeners();
+  }
+
+  bool get discordRpcEnabled =>
+      (_box.get(_keyDiscordRpcEnabled, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setDiscordRpcEnabled(bool value) async {
+    await _box.put(_keyDiscordRpcEnabled, value);
+    notifyListeners();
+  }
+
+  bool get discordShowAddonName =>
+      (_box.get(_keyDiscordShowAddonName, defaultValue: true) as bool?) ??
+      true;
+
+  Future<void> setDiscordShowAddonName(bool value) async {
+    await _box.put(_keyDiscordShowAddonName, value);
+    notifyListeners();
+  }
+
+  /// 'bar' (start + end), 'elapsed' (basic start timer), or 'off'.
+  String get discordTimerMode =>
+      (_box.get(_keyDiscordTimerMode, defaultValue: 'bar') as String?) ?? 'bar';
+
+  Future<void> setDiscordTimerMode(String value) async {
+    await _box.put(_keyDiscordTimerMode, value);
+    notifyListeners();
+  }
+
+  bool get discordShowAlbum =>
+      (_box.get(_keyDiscordShowAlbum, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setDiscordShowAlbum(bool value) async {
+    await _box.put(_keyDiscordShowAlbum, value);
+    notifyListeners();
+  }
+
+  bool get discordShowCoverArt =>
+      (_box.get(_keyDiscordShowCoverArt, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setDiscordShowCoverArt(bool value) async {
+    await _box.put(_keyDiscordShowCoverArt, value);
+    notifyListeners();
+  }
+
+  bool get discordShowPauseState =>
+      (_box.get(_keyDiscordShowPauseState, defaultValue: true) as bool?) ??
+      true;
+
+  Future<void> setDiscordShowPauseState(bool value) async {
+    await _box.put(_keyDiscordShowPauseState, value);
+    notifyListeners();
+  }
+
+  bool get discordClearOnPause =>
+      (_box.get(_keyDiscordClearOnPause, defaultValue: false) as bool?) ??
+      false;
+
+  Future<void> setDiscordClearOnPause(bool value) async {
+    await _box.put(_keyDiscordClearOnPause, value);
+    notifyListeners();
+  }
+
+  bool get discordShowButtons =>
+      (_box.get(_keyDiscordShowButtons, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setDiscordShowButtons(bool value) async {
+    await _box.put(_keyDiscordShowButtons, value);
+    notifyListeners();
+  }
+
+  bool get discordTitleArtistOnly =>
+      !discordShowAlbum &&
+      !discordShowCoverArt &&
+      discordTimerMode == 'off' &&
+      !discordShowPauseState &&
+      !discordShowButtons;
+
+  Future<void> setDiscordTitleArtistOnly(bool onlyTitleArtist) async {
+    await _box.put(_keyDiscordShowAlbum, !onlyTitleArtist);
+    await _box.put(_keyDiscordShowCoverArt, !onlyTitleArtist);
+    await _box.put(_keyDiscordTimerMode, onlyTitleArtist ? 'off' : 'bar');
+    await _box.put(_keyDiscordShowPauseState, !onlyTitleArtist);
+    await _box.put(_keyDiscordShowButtons, !onlyTitleArtist);
+    notifyListeners();
+  }
+
+  bool get closeToTray =>
+      (_box.get(_keyCloseToTray, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setCloseToTray(bool value) async {
+    await _box.put(_keyCloseToTray, value);
+    notifyListeners();
+  }
+
+  String get localeCode =>
+      (_box.get(_keyLocaleCode, defaultValue: 'en') as String?) ?? 'en';
+
+  Future<void> setLocaleCode(String code) async {
+    await _box.put(_keyLocaleCode, code);
     notifyListeners();
   }
 }

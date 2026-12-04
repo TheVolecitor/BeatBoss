@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/models/addon_models.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/settings_service.dart';
@@ -22,11 +23,11 @@ class AddonsScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Addons'),
+        title: Text(AppStrings.of(context).addons),
         actions: [
           IconButton(
             icon: const Icon(Icons.add),
-            tooltip: 'Install Addon',
+            tooltip: AppStrings.of(context).installAddon,
             onPressed: () => AddonInstallDialog.show(context),
           ),
         ],
@@ -64,7 +65,7 @@ class AddonsScreen extends StatelessWidget {
         tileColor: isDark ? AppTheme.darkCard : AppTheme.lightCard,
         leading: Icon(Icons.cloud_sync, color: AppTheme.primaryGreen, size: 32),
         title: const Text('BeatBoss Sync', style: TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: const Text('Sync favourites across devices.'),
+        subtitle: Text(AppStrings.of(context).syncFavouritesSub),
         trailing: ElevatedButton(
           onPressed: () {
             launchUrl(Uri.parse('https://beatboss-sync-addon.thevolecitor.qzz.io'));
@@ -75,7 +76,7 @@ class AddonsScreen extends StatelessWidget {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             elevation: 0,
           ),
-          child: const Text('Setup', style: TextStyle(fontWeight: FontWeight.bold)),
+          child: Text(AppStrings.of(context).setupLabel, style: const TextStyle(fontWeight: FontWeight.bold)),
         ),
       ),
     );
@@ -90,7 +91,7 @@ class AddonsScreen extends StatelessWidget {
               size: 64, color: isDark ? Colors.white24 : Colors.black26),
           const SizedBox(height: 16),
           Text(
-            'No addons installed',
+            AppStrings.of(context).noAddonsInstalled,
             style: TextStyle(
               fontSize: 18,
               color: isDark ? Colors.white54 : Colors.black54,

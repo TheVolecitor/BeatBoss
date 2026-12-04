@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/local_library_service.dart';
@@ -165,7 +166,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   child: Row(
                     children: [
                       Text(
-                        'Your Library',
+                        AppStrings.of(context).library,
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
                           fontSize: 30,
@@ -201,12 +202,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     dividerColor: Colors.transparent,
                     splashBorderRadius: BorderRadius.circular(20),
                     tabs: [
-                      const Tab(height: 36, text: 'Liked Songs'),
+                      Tab(height: 36, text: AppStrings.of(context).likedSongs),
                       if (hasAddonLibrary)
-                        const Tab(height: 36, text: 'Cloud'),
-                      const Tab(height: 36, text: 'Playlists'),
-                      const Tab(height: 36, text: 'Downloads'),
-                      if (hasCache) const Tab(height: 36, text: 'Cache'),
+                        Tab(height: 36, text: AppStrings.of(context).cloud),
+                      Tab(height: 36, text: AppStrings.of(context).playlists),
+                      Tab(height: 36, text: AppStrings.of(context).downloads),
+                      if (hasCache)
+                        Tab(height: 36, text: AppStrings.of(context).cache),
                     ],
                   ),
                 ),
@@ -246,7 +248,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ElevatedButton.icon(
                 onPressed: () => _showCreateLibraryDialog(isLocal: true),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('New Playlist'),
+                label: Text(AppStrings.of(context).newPlaylist),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryGreen,
                   foregroundColor: Colors.black,
@@ -261,40 +263,44 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
               PopupMenuButton<String>(
                 onSelected: (choice) async {
+                  final s = AppStrings.of(context);
                   if (choice == 'json') {
                     final imported = await localService.importLibraries();
                     if (mounted && imported > 0) {
-                      AppToast.show(context, 'Imported $imported playlists');
+                      AppToast.show(context, s.importedPlaylistsCount(imported));
                     }
                   } else if (choice == 'url_csv') {
                     if (mounted) PlaylistImportDialog.show(context);
                   }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'url_csv',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.table_chart_outlined, size: 18),
-                      title: Text('Import CSV / URL'),
+                itemBuilder: (ctx) {
+                  final s = AppStrings.of(ctx);
+                  return [
+                    PopupMenuItem(
+                      value: 'url_csv',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.table_chart_outlined, size: 18),
+                        title: Text(s.importCsvOrUrl),
+                      ),
                     ),
-                  ),
-                  PopupMenuItem(
-                    value: 'json',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.data_object_rounded, size: 18),
-                      title: Text('Import JSON Backup'),
+                    PopupMenuItem(
+                      value: 'json',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.data_object_rounded, size: 18),
+                        title: Text(s.importJsonBackup),
+                      ),
                     ),
-                  ),
-                ],
+                  ];
+                },
                 child: IgnorePointer(
                   child: OutlinedButton.icon(
                     onPressed: () {},
                     icon: const Icon(Icons.file_download_outlined, size: 18),
-                    label: const Text('Import'),
+                    label: Text(AppStrings.of(context).importLabel),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: isDark ? Colors.white70 : Colors.black87,
                       side: BorderSide(
@@ -311,38 +317,42 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
               PopupMenuButton<String>(
                 onSelected: (choice) async {
+                  final s = AppStrings.of(context);
                   final path = choice == 'csv'
                       ? await localService.exportLibrariesCsv()
                       : await localService.exportLibraries();
                   if (mounted && path != null) {
-                    AppToast.show(context, 'Exported to $path');
+                    AppToast.show(context, s.exportedToPath(path));
                   }
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'csv',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.table_chart_outlined, size: 18),
-                      title: Text('Export All as CSV'),
+                itemBuilder: (ctx) {
+                  final s = AppStrings.of(ctx);
+                  return [
+                    PopupMenuItem(
+                      value: 'csv',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.table_chart_outlined, size: 18),
+                        title: Text(s.exportAllCsv),
+                      ),
                     ),
-                  ),
-                  PopupMenuItem(
-                    value: 'json',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.data_object_rounded, size: 18),
-                      title: Text('Export JSON Backup'),
+                    PopupMenuItem(
+                      value: 'json',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.data_object_rounded, size: 18),
+                        title: Text(s.exportJsonBackup),
+                      ),
                     ),
-                  ),
-                ],
+                  ];
+                },
                 child: IgnorePointer(
                   child: OutlinedButton.icon(
                     onPressed: () {},
                     icon: const Icon(Icons.file_upload_outlined, size: 18),
-                    label: const Text('Export'),
+                    label: Text(AppStrings.of(context).exportLabel),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: isDark ? Colors.white70 : Colors.black87,
                       side: BorderSide(
@@ -373,7 +383,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'No local playlists yet',
+                          AppStrings.of(context).noLocalPlaylistsYet,
                           style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
@@ -381,7 +391,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Create a playlist or import one to get started',
+                          AppStrings.of(context).createOrImportPlaylistHint,
                           style: TextStyle(
                               fontSize: 13,
                               color: isDark ? Colors.white38 : Colors.black38),
@@ -412,6 +422,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   // ========== ADDON LIBRARY LIST ==========
   Widget _buildAddonLibraryList(bool isDark, SettingsService settings) {
     final supportsCloud = context.watch<AddonService>().supportsLibrary;
+    final s = AppStrings.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
       child: Column(
@@ -425,7 +436,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     : () => _showCreateLibraryDialog(isLocal: true),
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: Text(
-                    supportsCloud ? 'New Cloud Playlist' : 'New Local Playlist'),
+                    supportsCloud ? s.newCloudPlaylist : s.newLocalPlaylist),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.primaryGreen,
                   foregroundColor: Colors.black,
@@ -442,7 +453,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               IconButton(
                 icon: const Icon(Icons.refresh_rounded),
                 color: isDark ? Colors.white60 : Colors.black54,
-                tooltip: 'Refresh Cloud Library',
+                tooltip: s.refreshCloudLibrary,
                 onPressed: _loadAddonLibraries,
               ),
             ],
@@ -465,7 +476,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'No cloud playlists found',
+                              s.noCloudPlaylistsFound,
                               style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
@@ -567,6 +578,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final addonService = context.read<AddonService>();
     final isSystem = !isLocal && addonService.isSystemLibrary(lib.name);
     final radius = BorderRadius.circular(settings.cardRadius);
+    final s = AppStrings.of(context);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -607,9 +619,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       const SizedBox(height: 3),
                       Text(
                         [
-                          isLocal ? 'Local playlist' : 'Cloud playlist',
+                          isLocal ? s.localPlaylistLabel : s.cloudPlaylistLabel,
                           if (lib.trackCount != null)
-                            '${lib.trackCount} songs',
+                            s.nSongs(lib.trackCount!),
                         ].join(' · '),
                         style: TextStyle(
                           color: isDark ? Colors.white54 : Colors.black54,
@@ -642,20 +654,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             .read<LocalLibraryService>()
                             .exportPlaylistCsv(lib.name, tracks);
                         if (mounted && path != null) {
-                          AppToast.show(context, 'Exported CSV to $path');
+                          AppToast.show(context, s.exportedToPath(path));
                         }
                       } else if (value == 'delete') {
                         _confirmDeleteLibrary(lib, isLocal);
                       }
                     },
-                    itemBuilder: (_) => const [
+                    itemBuilder: (_) => [
                       PopupMenuItem(
                         value: 'export_csv',
                         child: Row(
                           children: [
-                            Icon(Icons.table_chart_outlined, size: 18),
-                            SizedBox(width: 10),
-                            Text('Export CSV'),
+                            const Icon(Icons.table_chart_outlined, size: 18),
+                            const SizedBox(width: 10),
+                            Text(s.exportCsv),
                           ],
                         ),
                       ),
@@ -663,9 +675,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         value: 'rename',
                         child: Row(
                           children: [
-                            Icon(Icons.edit_outlined, size: 18),
-                            SizedBox(width: 10),
-                            Text('Rename'),
+                            const Icon(Icons.edit_outlined, size: 18),
+                            const SizedBox(width: 10),
+                            Text(s.renameLabel),
                           ],
                         ),
                       ),
@@ -673,11 +685,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         value: 'delete',
                         child: Row(
                           children: [
-                            Icon(Icons.delete_outline,
+                            const Icon(Icons.delete_outline,
                                 size: 18, color: Colors.redAccent),
-                            SizedBox(width: 10),
-                            Text('Delete',
-                                style: TextStyle(color: Colors.redAccent)),
+                            const SizedBox(width: 10),
+                            Text(s.deleteLabel,
+                                style: const TextStyle(color: Colors.redAccent)),
                           ],
                         ),
                       ),
@@ -704,6 +716,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final player = context.read<AudioPlayerService>();
     final tracks = _libraryTracks;
     final hasTracks = tracks != null && tracks.isNotEmpty;
+    final s = AppStrings.of(context);
     final totalSecs = tracks?.fold<int>(
             0,
             (sum, t) =>
@@ -748,8 +761,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     const SizedBox(height: 2),
                     Text(
                       [
-                        _isLocalSelected ? 'Local playlist' : 'Cloud playlist',
-                        if (tracks != null) '${tracks.length} songs',
+                        _isLocalSelected
+                            ? s.localPlaylistLabel
+                            : s.cloudPlaylistLabel,
+                        if (tracks != null) s.nSongs(tracks.length),
                         if (durLabel.isNotEmpty) durLabel,
                       ].join(' · '),
                       style: TextStyle(
@@ -771,7 +786,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ElevatedButton.icon(
                   onPressed: () => player.playAll(tracks),
                   icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                  label: const Text('Play'),
+                  label: Text(s.playLabel),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryGreen,
                     foregroundColor: Colors.black,
@@ -788,7 +803,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     player.playAllShuffled(tracks);
                   },
                   icon: const Icon(Icons.shuffle_rounded, size: 18),
-                  label: const Text('Shuffle'),
+                  label: Text(s.shuffleLabel),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: isDark ? Colors.white : Colors.black,
                     side: BorderSide(
@@ -804,7 +819,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 IconButton(
                   icon: const Icon(Icons.download_rounded),
                   color: isDark ? Colors.white70 : Colors.black54,
-                  tooltip: 'Download All',
+                  tooltip: s.downloadAll,
                   onPressed: () {
                     showDialog(
                       context: context,
@@ -816,7 +831,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   IconButton(
                     icon: const Icon(Icons.cloud_upload_outlined),
                     color: AppTheme.primaryGreen,
-                    tooltip: 'Sync to Cloud',
+                    tooltip: s.syncToCloud,
                     onPressed: () => _handleSync(context, tracks),
                   ),
               ],
@@ -831,7 +846,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 : tracks.isEmpty
                     ? Center(
                         child: Text(
-                          'No tracks in this playlist',
+                          s.noTracksInPlaylist,
                           style: TextStyle(
                               color: isDark ? Colors.white54 : Colors.black45),
                         ),
@@ -865,6 +880,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   void _showCreateLibraryDialog({required bool isLocal}) {
     final controller = TextEditingController();
+    final s = AppStrings.of(context);
 
     showDialog(
       context: context,
@@ -884,7 +900,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               } else {
                 AppToast.show(
                   context,
-                  'Failed to create cloud library. Ensure a sync addon is configured.',
+                  s.createCloudLibError,
                   isError: true,
                 );
               }
@@ -897,12 +913,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
             children: [
               Icon(Icons.add_box, color: AppTheme.primaryGreen),
               const SizedBox(width: 10),
-              Text(isLocal ? 'New Local Playlist' : 'New Cloud Playlist'),
+              Text(isLocal ? s.newLocalPlaylist : s.newCloudPlaylist),
             ],
           ),
           content: TextField(
             controller: controller,
-            decoration: const InputDecoration(labelText: 'Library Name'),
+            decoration: InputDecoration(labelText: s.libraryNameLabel),
             autofocus: true,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => submit(),
@@ -910,11 +926,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              child: Text(s.cancel),
             ),
             ElevatedButton(
               onPressed: submit,
-              child: const Text('Create'),
+              child: Text(s.createLabel),
             ),
           ],
         );
@@ -924,6 +940,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   void _showEditLibraryDialog(MusicLibrary lib, bool isLocal) {
     final controller = TextEditingController(text: lib.name);
+    final s = AppStrings.of(context);
 
     showDialog(
       context: context,
@@ -951,12 +968,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
             children: [
               Icon(Icons.edit, color: AppTheme.primaryGreen),
               const SizedBox(width: 10),
-              const Text('Edit Library'),
+              Text(s.editLibrary),
             ],
           ),
           content: TextField(
             controller: controller,
-            decoration: const InputDecoration(labelText: 'Library Name'),
+            decoration: InputDecoration(labelText: s.libraryNameLabel),
             autofocus: true,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => submit(),
@@ -964,11 +981,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
+              child: Text(s.cancel),
             ),
             ElevatedButton(
               onPressed: submit,
-              child: const Text('Save'),
+              child: Text(s.saveLabel),
             ),
           ],
         );
@@ -977,15 +994,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   void _confirmDeleteLibrary(MusicLibrary lib, bool isLocal) {
+    final s = AppStrings.of(context);
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Library?'),
-        content: Text('Are you sure you want to delete "${lib.name}"? This cannot be undone.'),
+        title: Text(s.deleteLibraryTitle),
+        content: Text(s.deleteLibraryConfirm(lib.name)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
+            child: Text(s.cancel),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
@@ -1000,7 +1018,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 if (!isLocal) _loadAddonLibraries();
               }
             },
-            child: const Text('Delete'),
+            child: Text(s.deleteLabel),
           ),
         ],
       ),
@@ -1009,6 +1027,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   void _removeTrackFromLibrary(int index) async {
     final track = _libraryTracks![index];
+    final s = AppStrings.of(context);
     bool success = false;
 
     if (_isLocalSelected) {
@@ -1023,20 +1042,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
       setState(() {
         _libraryTracks!.removeAt(index);
       });
-      AppToast.show(context, 'Removed "${track.title}" from library');
+      AppToast.show(context, s.removedFromLibrary(track.title));
     }
   }
 
   Future<void> _handleSync(BuildContext context, List<Track> tracks) async {
     final addonService = context.read<AddonService>();
-    
+    final s = AppStrings.of(context);
+
     if (!addonService.supportsLibrary) {
-      AppToast.show(context, 'No cloud sync addon active', isError: true);
+      AppToast.show(context, s.noCloudSyncAddon, isError: true);
       return;
     }
 
     if (!context.mounted) return;
-    AppToast.show(context, 'Starting sync...');
+    AppToast.show(context, s.startingSync);
 
     // Get libraries from addon
     final libraries = await addonService.getLibraries();
@@ -1052,7 +1072,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           await _performSync(context, newLibs.first.id, tracks);
         }
       } else {
-        AppToast.show(context, 'Failed to create cloud library', isError: true);
+        AppToast.show(context, s.failedCreateCloudLib, isError: true);
       }
     } else {
       // Sync to the first library found
@@ -1062,12 +1082,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _performSync(BuildContext context, String libraryId, List<Track> tracks) async {
     final addonService = context.read<AddonService>();
+    final s = AppStrings.of(context);
     final success = await addonService.addTracksToLibrary(libraryId, tracks);
     
     if (context.mounted) {
       AppToast.show(
         context,
-        success ? 'Sync successful!' : 'Sync failed',
+        success ? s.syncSuccessful : s.syncFailed,
         isError: !success,
       );
     }

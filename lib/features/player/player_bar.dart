@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/audio_player_service.dart';
+import '../../core/services/desktop_tray_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/models/models.dart';
 import '../../core/models/addon_models.dart';
@@ -469,14 +471,15 @@ class _DesktopPlayerBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Seek slider (isolated in Consumer so position ticks don't rebuild buttons/info)
+                // Seek slider (isolated in ValueListenableBuilder so position ticks don't rebuild buttons/info)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Consumer<AudioPlayerService>(
-                    builder: (context, player, _) => Row(
+                  child: ValueListenableBuilder<Duration>(
+                    valueListenable: player.positionNotifier,
+                    builder: (context, pos, _) => Row(
                       children: [
                         Text(
-                          _formatDuration(player.position),
+                          _formatDuration(pos),
                           style: TextStyle(color: secondaryColor, fontSize: 11),
                         ),
                         Expanded(
@@ -580,6 +583,20 @@ class _DesktopPlayerBar extends StatelessWidget {
                     secondaryColor: secondaryColor,
                     onBeforeOpen: onCloseLyrics,
                   ),
+                  if (context.read<DesktopTrayService>().isSupported)
+                    IconButton(
+                      tooltip: 'Miniplayer',
+                      icon: const Icon(Icons.picture_in_picture_alt_rounded),
+                      color: secondaryColor,
+                      onPressed: () {
+                        onCloseLyrics();
+                        context.read<DesktopTrayService>().enterMiniPlayer();
+                      },
+                      iconSize: 19,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      constraints: const BoxConstraints(),
+                      visualDensity: VisualDensity.compact,
+                    ),
                 ],
               ),
             ),
@@ -750,10 +767,10 @@ class _MobilePlayerBar extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         // Progress bar at top of mini player
-        Selector<AudioPlayerService, double>(
-          selector: (_, p) => p.sliderValue / 1000,
-          builder: (_, progress, __) => LinearProgressIndicator(
-            value: progress,
+        ValueListenableBuilder<Duration>(
+          valueListenable: player.positionNotifier,
+          builder: (_, __, ___) => LinearProgressIndicator(
+            value: player.sliderValue / 1000,
             backgroundColor: Colors.transparent,
             valueColor: AlwaysStoppedAnimation<Color>(AppTheme.primaryGreen),
             minHeight: 2,
@@ -900,10 +917,37 @@ class _ExpandedMobilePlayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
+    final player = context.read<AudioPlayerService>();
+    final playerSnap = context.select<
+        AudioPlayerService,
+        ({
+          Track? track,
+          bool isPlaying,
+          bool isBuffering,
+          bool shuffleEnabled,
+          LoopMode loopMode,
+          bool isPodcastPlaying,
+          String? qualityLabel,
+          String? qualityDetail,
+          StreamQualityTier? qualityTier,
+          String? providerAddonName,
+        })>(
+      (p) => (
+        track: p.currentTrack,
+        isPlaying: p.isPlaying,
+        isBuffering: p.isBuffering,
+        shuffleEnabled: p.shuffleEnabled,
+        loopMode: p.loopMode,
+        isPodcastPlaying: p.isPodcastPlaying,
+        qualityLabel: p.qualityLabel,
+        qualityDetail: p.qualityDetail,
+        qualityTier: p.qualityTier,
+        providerAddonName: p.providerAddonName,
+      ),
+    );
     final settings = context.watch<SettingsService>();
     final isDark = settings.isDarkMode;
-    final track = player.currentTrack;
+    final track = playerSnap.track;
 
     if (track == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -951,35 +995,39 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                   const BorderRadius.vertical(top: Radius.circular(20)),
               child: Stack(
                 children: [
-                  if (settings.playerShowBgArt &&
-                      (track.displayImage.isNotEmpty || animController != null))
-                    Positioned.fill(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (track.displayImage.isNotEmpty)
-                            CachedNetworkImage(
-                              imageUrl: track.displayImage,
-                              fit: BoxFit.cover,
-                              memCacheWidth: 400,
-                            ),
-                          if (animController != null)
-                            AnimatedArtworkSurface(
-                              controller: animController,
-                              fit: BoxFit.cover,
-                            ),
-                        ],
-                      ),
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: isDark
+                          ? AppTheme.darkBackground
+                          : AppTheme.lightBackground,
                     ),
+                  ),
                   if (settings.playerShowBgArt &&
                       (track.displayImage.isNotEmpty || animController != null))
                     Positioned.fill(
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(
-                          sigmaX: settings.playerBgBlur,
-                          sigmaY: settings.playerBgBlur,
+                      child: RepaintBoundary(
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: settings.playerBgBlur,
+                            sigmaY: settings.playerBgBlur,
+                          ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (track.displayImage.isNotEmpty)
+                                CachedNetworkImage(
+                                  imageUrl: track.displayImage,
+                                  fit: BoxFit.cover,
+                                  memCacheWidth: 160,
+                                ),
+                              if (animController != null)
+                                AnimatedArtworkSurface(
+                                  controller: animController,
+                                  fit: BoxFit.cover,
+                                ),
+                            ],
+                          ),
                         ),
-                        child: const SizedBox.expand(),
                       ),
                     ),
                   ArtworkGradient(
@@ -1040,24 +1088,26 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     value.substring('seekbar:'.length));
                               }
                             },
-                            itemBuilder: (_) => [
-                              const PopupMenuItem(
+                            itemBuilder: (ctx) {
+                              final s = AppStrings.of(ctx);
+                              return [
+                              PopupMenuItem(
                                 value: 'artist',
                                 child: Row(
                                   children: [
-                                    Icon(Icons.person_outline, size: 18),
-                                    SizedBox(width: 10),
-                                    Text('Go to Artist'),
+                                    const Icon(Icons.person_outline, size: 18),
+                                    const SizedBox(width: 10),
+                                    Text(s.goToArtist),
                                   ],
                                 ),
                               ),
-                              const PopupMenuItem(
+                              PopupMenuItem(
                                 value: 'download',
                                 child: Row(
                                   children: [
-                                    Icon(Icons.download_rounded, size: 18),
-                                    SizedBox(width: 10),
-                                    Text('Download'),
+                                    const Icon(Icons.download_rounded, size: 18),
+                                    const SizedBox(width: 10),
+                                    Text(s.downloadLabel),
                                   ],
                                 ),
                               ),
@@ -1074,26 +1124,26 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 10),
                                     Text(player.radioSeed != null
-                                        ? 'Stop Radio'
-                                        : 'Start Radio'),
+                                        ? s.stopRadio
+                                        : s.startRadio),
                                   ],
                                 ),
                               ),
-                              const PopupMenuItem(
+                              PopupMenuItem(
                                 value: 'cast',
                                 child: Row(
                                   children: [
-                                    Icon(Icons.cast_rounded, size: 18),
-                                    SizedBox(width: 10),
-                                    Text('Cast / Output'),
+                                    const Icon(Icons.cast_rounded, size: 18),
+                                    const SizedBox(width: 10),
+                                    Text(s.castOutput),
                                   ],
                                 ),
                               ),
                               const PopupMenuDivider(),
-                              const PopupMenuItem(
+                              PopupMenuItem(
                                 enabled: false,
-                                child: Text('Seekbar Style',
-                                    style: TextStyle(
+                                child: Text(s.seekbarStyle,
+                                    style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold)),
                               ),
@@ -1116,7 +1166,8 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                            ],
+                            ];
+                            },
                           ),
                         ],
                       ),
@@ -1219,38 +1270,41 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                       SizedBox(height: sectionSpacing),
 
                       // Progress
-                      Column(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: PlayerSeekBar(
-                              style: settings.seekbarStyle,
-                              value: player.sliderValue,
-                              bufferedValue: player.bufferedSliderValue,
-                              seed: track.id,
-                              isDark: isDark,
-                              isPlaying: player.isPlaying,
-                              accentColor: scheme.primary,
-                              trackHeight: settings.seekbarHeight,
-                              wavyAmplitude: settings.wavyAmplitude,
-                              onChanged: player.seekToSlider,
+                      ValueListenableBuilder<Duration>(
+                        valueListenable: player.positionNotifier,
+                        builder: (context, pos, _) => Column(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              child: PlayerSeekBar(
+                                style: settings.seekbarStyle,
+                                value: player.sliderValue,
+                                bufferedValue: player.bufferedSliderValue,
+                                seed: track.id,
+                                isDark: isDark,
+                                isPlaying: player.isPlaying,
+                                accentColor: scheme.primary,
+                                trackHeight: settings.seekbarHeight,
+                                wavyAmplitude: settings.wavyAmplitude,
+                                onChanged: player.seekToSlider,
+                              ),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(_formatDuration(player.position),
-                                    style: TextStyle(
-                                        color: secondaryColor, fontSize: 12)),
-                                Text(_formatDuration(player.duration),
-                                    style: TextStyle(
-                                        color: secondaryColor, fontSize: 12)),
-                              ],
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(_formatDuration(pos),
+                                      style: TextStyle(
+                                          color: secondaryColor, fontSize: 12)),
+                                  Text(_formatDuration(player.duration),
+                                      style: TextStyle(
+                                          color: secondaryColor, fontSize: 12)),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                       SizedBox(height: isSmallScreen ? 10 : 16),
 

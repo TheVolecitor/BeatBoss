@@ -59,7 +59,11 @@ class ArtworkPaletteService {
   Future<ColorScheme?> _build(String url, Brightness brightness) async {
     try {
       return await ColorScheme.fromImageProvider(
-        provider: CachedNetworkImageProvider(url, maxWidth: 200),
+        provider: ResizeImage(
+          CachedNetworkImageProvider(url, maxWidth: 64),
+          width: 32,
+          height: 32,
+        ),
         brightness: brightness,
       );
     } catch (e) {
