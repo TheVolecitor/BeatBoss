@@ -420,10 +420,6 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                               if (settings.showQualityBadges)
                                 Consumer<AudioPlayerService>(
                                   builder: (context, player, _) {
-                                    if (player.providerAddonName == null &&
-                                        player.qualityLabel == null) {
-                                      return const SizedBox.shrink();
-                                    }
                                     return Padding(
                                       padding: const EdgeInsets.only(top: 12),
                                       child: Wrap(
@@ -443,14 +439,14 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                                       : Colors.black)
                                                   .withValues(alpha: 0.08),
                                             ),
-                                          if (player.qualityLabel != null)
-                                            _FullscreenQualityBadge(
-                                              label: player.qualityLabel!,
-                                              detail: player.qualityDetail,
-                                              tier: player.qualityTier ??
-                                                  StreamQualityTier.standard,
-                                              isDark: isDark,
-                                            ),
+                                          _FullscreenQualityBadge(
+                                            label:
+                                                player.qualityLabel ?? 'Audio',
+                                            detail: player.qualityDetail,
+                                            tier: player.qualityTier ??
+                                                StreamQualityTier.standard,
+                                            isDark: isDark,
+                                          ),
                                         ],
                                       ),
                                     );

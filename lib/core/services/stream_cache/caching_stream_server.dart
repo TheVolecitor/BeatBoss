@@ -356,15 +356,27 @@ class CachingSession implements ProxyCacheHandle {
       if (req.method == 'HEAD') return;
 
       var pos = start;
+      var stallCycles = 0;
       while (pos <= end && !clientGone && !_cancelled) {
         if (pos < _written) {
+          stallCycles = 0;
           final chunk = await _readAt(pos, math.min(_chunk, end - pos + 1));
           if (chunk.isEmpty) break;
           resp.add(chunk);
           await resp.flush();
           pos += chunk.length;
         } else if (_downloadActive && pos - _written <= _server.followWindow) {
+          final before = _written;
           await _waitProgress();
+          if (_written == before && _downloadActive) {
+            stallCycles++;
+            if (stallCycles >= 12) {
+              _downloadFailed();
+              break;
+            }
+          } else {
+            stallCycles = 0;
+          }
         } else {
           pos = await _serveDirect(resp, pos, end, () => clientGone);
         }

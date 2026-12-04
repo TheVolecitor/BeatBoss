@@ -547,11 +547,11 @@ class _DesktopPlayerBar extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  if (player.qualityLabel != null)
+                  if (player.currentTrack != null)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: _QualityBadge(
-                        label: player.qualityLabel!,
+                        label: player.qualityLabel ?? 'Audio',
                         detail: player.qualityDetail,
                         tier: player.qualityTier ?? StreamQualityTier.standard,
                         isDark: isDark,
@@ -1228,9 +1228,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                               ),
                             ),
                           ),
-                          if (settings.showQualityBadges &&
-                              (player.providerAddonName != null ||
-                                  player.qualityLabel != null)) ...[
+                          if (settings.showQualityBadges) ...[
                             const SizedBox(height: 10),
                             Wrap(
                               spacing: 12,
@@ -1254,14 +1252,13 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                       ),
                                     ],
                                   ),
-                                if (player.qualityLabel != null)
-                                  _QualityBadge(
-                                    label: player.qualityLabel!,
-                                    detail: player.qualityDetail,
-                                    tier: player.qualityTier ??
-                                        StreamQualityTier.standard,
-                                    isDark: isDark,
-                                  ),
+                                _QualityBadge(
+                                  label: player.qualityLabel ?? 'Audio',
+                                  detail: player.qualityDetail,
+                                  tier: player.qualityTier ??
+                                      StreamQualityTier.standard,
+                                  isDark: isDark,
+                                ),
                               ],
                             ),
                           ],

@@ -163,6 +163,87 @@ class AppAudioHandler {
   String? _currentSourcePath;
   String? get currentSourcePath => _currentSourcePath;
 
+  static int? _losslessBitDepthFromFormat(String? fmt, String? codec) {
+    if (fmt == null || codec == null) return null;
+    final c = codec.toLowerCase();
+    final isLossless = c == 'flac' ||
+        c == 'alac' ||
+        c.startsWith('pcm') ||
+        c == 'wav' ||
+        c == 'aiff' ||
+        c == 'dsd';
+    if (!isLossless) return null;
+    switch (fmt.toLowerCase()) {
+      case 's16':
+      case 's16p':
+        return 16;
+      case 's24':
+      case 's24p':
+        return 24;
+      case 's32':
+      case 's32p':
+        return 32;
+      default:
+        return null;
+    }
+  }
+
+  AddonStreamResult _buildLocalStreamResult(Track track, String localPath) {
+    final dot = localPath.lastIndexOf('.');
+    final ext = (dot >= 0 && dot < localPath.length - 1)
+        ? localPath.substring(dot + 1).toLowerCase()
+        : null;
+    final aq = track.audioQuality;
+    final codec = (ext == 'm4a') ? 'aac' : ext;
+    return AddonStreamResult(
+      url: localPath,
+      format: ext,
+      codec: codec,
+      container: ext,
+      sampleRate: aq?.maximumSamplingRate != null
+          ? (aq!.maximumSamplingRate! * 1000).round()
+          : null,
+      bitDepth: aq?.maximumBitDepth,
+      providerAddonId: track.addonId,
+    );
+  }
+
+  void _updateLocalQualityFromAudioParams(AudioParams params) {
+    final source = _currentSourcePath;
+    if (source == null || source.startsWith('http')) return;
+    final cur = _currentStreamResult;
+    if (cur != null && cur.url != source) return;
+
+    final rawCodec = (params.codecName ?? params.codec)?.trim();
+    final codec = (rawCodec != null && rawCodec.isNotEmpty)
+        ? rawCodec.toLowerCase()
+        : cur?.codec;
+    final sampleRate = (params.sampleRate != null && params.sampleRate! > 0)
+        ? params.sampleRate
+        : cur?.sampleRate;
+    final bitDepth =
+        _losslessBitDepthFromFormat(params.format?.name, codec) ??
+            cur?.bitDepth;
+
+    if (codec == cur?.codec &&
+        sampleRate == cur?.sampleRate &&
+        bitDepth == cur?.bitDepth) {
+      return;
+    }
+
+    _currentStreamResult = AddonStreamResult(
+      url: source,
+      format: cur?.format ?? codec,
+      quality: cur?.quality,
+      codec: codec,
+      container: cur?.container,
+      sampleRate: sampleRate,
+      bitDepth: bitDepth,
+      providerAddonId: cur?.providerAddonId ?? _q.current?.addonId,
+    );
+    _broadcastState();
+  }
+
   final _homeWidget = AndroidHomeWidgetService();
   final List<StreamSubscription<dynamic>> _subscriptions = [];
 
@@ -354,6 +435,10 @@ class AppAudioHandler {
 
     _subscriptions.add(p.stream.error.listen((err) {
       print('[AudioHandler] Player error: ${err.message}');
+    }));
+
+    _subscriptions.add(p.stream.audioParams.listen((params) {
+      _updateLocalQualityFromAudioParams(params);
     }));
 
     _subscriptions.add(p.stream.mediaSessionCommands.listen((cmd) {
@@ -648,6 +733,14 @@ class AppAudioHandler {
       return;
     }
     if (!kIsWeb) {
+      if (_isSwitchingTrack) return;
+      if (_currentSourcePath == null &&
+          _q.isNotEmpty &&
+          _q.currentIndex >= 0 &&
+          _q.currentIndex < _q.length) {
+        await _playQueueItem(_q.currentIndex);
+        return;
+      }
       await _player.play();
       _broadcastState();
     }
@@ -694,7 +787,9 @@ class AppAudioHandler {
       return;
     }
     if (!kIsWeb) {
-      await _player.seek(position);
+      try {
+        await _player.seek(position);
+      } catch (_) {}
       _broadcastState();
     }
   }
@@ -737,7 +832,9 @@ class AppAudioHandler {
     if (_q.isEmpty) return;
 
     final currentPos = _playerInstance?.state.position ?? Duration.zero;
-    if (currentPos.inSeconds > 3) {
+    if (!_isSwitchingTrack &&
+        _currentSourcePath != null &&
+        currentPos.inSeconds > 3) {
       await seek(Duration.zero);
       return;
     }
@@ -959,11 +1056,12 @@ class AppAudioHandler {
 
   Future<void> _playQueueItem(int index) async {
     if (index < 0 || index >= _q.length) return;
+    final int requestId = ++_lastRequestId;
     _cancelCrossfade();
     _releaseCacheHandle();
     await _stopDashProxy();
+    if (requestId != _lastRequestId) return;
 
-    final int requestId = ++_lastRequestId;
     _q.currentIndex = index;
     final track = _q.tracks[index];
     final isAutoplayTrack =
@@ -1022,21 +1120,28 @@ class AppAudioHandler {
         }
       }
 
+      if (isLocalFile && audioUrl != null) {
+        _currentStreamResult = _buildLocalStreamResult(track, audioUrl);
+      }
+
       if (audioUrl == null) {
         AddonStreamResult? streamResult;
         if (_prefetchCache.containsKey(track.id)) {
           streamResult = _prefetchCache.remove(track.id);
           audioUrl = streamResult?.url;
         } else {
-          streamResult = await _addonService.getStreamResult(
-            track.addonTrackId ?? track.id,
-            addonId: track.addonId,
-            isrc: track.isrc,
-            title: track.title,
-            artist: track.artist,
-          );
+          streamResult = await _addonService
+              .getStreamResult(
+                track.addonTrackId ?? track.id,
+                addonId: track.addonId,
+                isrc: track.isrc,
+                title: track.title,
+                artist: track.artist,
+              )
+              .timeout(const Duration(seconds: 25), onTimeout: () => null);
           audioUrl = streamResult?.url;
         }
+        if (requestId != _lastRequestId) return;
         _currentStreamResult = streamResult;
 
         if (!kIsWeb && streamResult != null && audioUrl != null) {
