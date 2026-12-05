@@ -227,6 +227,7 @@ class UpdateService extends ChangeNotifier {
 
   Future<void> downloadOrOpenTarget(UpdateTarget target) async {
     if (!target.autoInstall) {
+      _errorMessage = null;
       final uri = Uri.tryParse(target.url);
       if (uri == null) {
         _status = UpdateStatus.error;
@@ -234,13 +235,27 @@ class UpdateService extends ChangeNotifier {
         notifyListeners();
         return;
       }
-      final launched = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
+
+      var launched = false;
+      try {
+        launched = await launchUrl(
+          uri,
+          mode: LaunchMode.externalApplication,
+        );
+      } catch (_) {
+        launched = false;
+      }
+
+      if (!launched) {
+        launched = await openExternalUrlFallback(target.url);
+      }
+
       if (!launched) {
         _status = UpdateStatus.error;
         _errorMessage = 'Could not open browser for ${target.url}';
+        notifyListeners();
+      } else if (_status == UpdateStatus.error) {
+        _status = UpdateStatus.available;
         notifyListeners();
       }
       return;

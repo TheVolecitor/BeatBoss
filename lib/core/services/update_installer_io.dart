@@ -36,3 +36,48 @@ Future<void> launchWindowsInstaller(String exePath) async {
   exit(0);
 }
 
+Future<bool> openExternalUrlFallback(String url) async {
+  if (!Platform.isLinux) return false;
+
+  final env = Map<String, String>.from(Platform.environment);
+  final origLd = env['APPIMAGE_ORIG_LD_LIBRARY_PATH'];
+  if (origLd != null) {
+    if (origLd.isEmpty) {
+      env.remove('LD_LIBRARY_PATH');
+    } else {
+      env['LD_LIBRARY_PATH'] = origLd;
+    }
+  } else {
+    final ld = env['LD_LIBRARY_PATH'];
+    if (ld != null && ld.isNotEmpty) {
+      final filtered = ld
+          .split(':')
+          .where((p) => !p.contains('/tmp/.mount_') && !p.contains('/AppDir/'))
+          .join(':');
+      if (filtered.isEmpty) {
+        env.remove('LD_LIBRARY_PATH');
+      } else {
+        env['LD_LIBRARY_PATH'] = filtered;
+      }
+    }
+  }
+
+  for (final cmd in const [
+    ['xdg-open'],
+    ['gio', 'open'],
+  ]) {
+    try {
+      await Process.start(
+        cmd.first,
+        [...cmd.skip(1), url],
+        mode: ProcessStartMode.detached,
+        environment: env,
+      );
+      return true;
+    } catch (_) {
+      // Try next launcher
+    }
+  }
+  return false;
+}
+

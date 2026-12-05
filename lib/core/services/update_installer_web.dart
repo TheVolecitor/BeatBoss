@@ -12,3 +12,5 @@ Future<void> launchWindowsInstaller(String exePath) async {
   throw UnsupportedError('Windows installer is not supported on web.');
 }
 
+Future<bool> openExternalUrlFallback(String url) async => false;
+

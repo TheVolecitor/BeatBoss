@@ -55,6 +55,7 @@ ldd "$MPV_SO" | awk '/=> \// {print $3}' | while read -r dep; do
     libgbm.so*|libdrm*.so*|libvulkan.so*|\
     libwayland-*.so*|libX11*.so*|libXext.so*|libXfixes.so*|libXrender.so*|libXrandr.so*|libXi.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libxcb*.so*|libxkbcommon*.so*|libxshmfence.so*|\
     libglib-2.0.so*|libgobject-2.0.so*|libgio-2.0.so*|libgmodule-2.0.so*|libgthread-2.0.so*|\
+    libmount.so*|libblkid.so*|libselinux.so*|libpcre2-*.so*|libpcre.so*|libffi.so*|libuuid.so*|libcap.so*|libsystemd.so*|libdbus-1.so*|\
     libfontconfig.so*|libfreetype.so*|libexpat.so*|libz.so*|libharfbuzz.so*|libpango*.so*|libcairo*.so*|libgdk*.so*|libgtk*.so*)
       ;;
     *)
@@ -80,6 +81,7 @@ cp "AppDir/${APP_NAME}.desktop" "AppDir/usr/share/applications/${APP_NAME}.deskt
 cat << EOR > AppDir/AppRun
 #!/usr/bin/env bash
 SELF_DIR="\$(dirname "\$(readlink -f "\$0")")"
+export APPIMAGE_ORIG_LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:-}"
 export LD_LIBRARY_PATH="\$SELF_DIR/usr/bin/lib:\$SELF_DIR/usr/bin:\${LD_LIBRARY_PATH:-}"
 exec "\$SELF_DIR/usr/bin/${APP_NAME}" "\$@"
 EOR
