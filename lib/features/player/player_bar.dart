@@ -1004,6 +1004,7 @@ class _MobilePlayerBar extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       useRootNavigator: true, // Ensure it covers app bar
+      constraints: const BoxConstraints(maxWidth: double.infinity),
       backgroundColor: Colors.transparent,
       builder: (context) => const _ExpandedMobilePlayer(),
     );
@@ -1097,7 +1098,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
         final maxArtFromWidth = (screenWidth - 28).clamp(200.0, 420.0);
         final maxArtFromHeight = (availableHeight - 325.0).clamp(200.0, 420.0);
         final artSize = isLandscapeMobile
-            ? (availableHeight - 32).clamp(150.0, 270.0)
+            ? (availableHeight - 28).clamp(160.0, 320.0)
             : math.min(maxArtFromWidth, maxArtFromHeight);
         final titleFontSize = isLandscapeMobile
             ? 19.0
@@ -1210,7 +1211,9 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       // Top row: visualiser button + drag handle + 3-dot menu
-                      Row(
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Row(
                         children: [
                           IconButton(
                             tooltip: 'Visualiser',
@@ -1242,7 +1245,9 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                               color: secondaryColor,
                             ),
                             onSelected: (value) {
-                              if (value == 'artist') {
+                              if (value == 'add_library') {
+                                showAddTracksToLibrarySheet(context, [track]);
+                              } else if (value == 'artist') {
                                 _openArtist(context, track);
                               } else if (value == 'download') {
                                 downloadTrackWithFeedback(context, track);
@@ -1258,6 +1263,17 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                             itemBuilder: (ctx) {
                               final s = AppStrings.of(ctx);
                               return [
+                              PopupMenuItem(
+                                value: 'add_library',
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.playlist_add_rounded,
+                                        size: 18),
+                                    const SizedBox(width: 10),
+                                    Text(s.addToLibrary),
+                                  ],
+                                ),
+                              ),
                               PopupMenuItem(
                                 value: 'artist',
                                 child: Row(
@@ -1338,6 +1354,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                           ),
                         ],
                       ),
+                    ),
 
                       // Bigger Cover Art (portrait only; in landscape it sits on the left)
                       if (!isLandscapeMobile) ...[
@@ -1366,22 +1383,38 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 6),
-                          GestureDetector(
-                            onTap: () => _openArtist(context, track),
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: MarqueeText(
-                                track.artist,
-                                textAlign: settings.uiStyle == AppUiStyle.mornye
-                                    ? TextAlign.left
-                                    : TextAlign.center,
-                                style: TextStyle(
-                                  color: secondaryColor,
-                                  fontSize: artistFontSize,
+                          splitArtists(track.artist).length > 1
+                              ? SizedBox(
+                                  width: double.infinity,
+                                  child: ClickableArtistText(
+                                    track.artist,
+                                    textAlign: settings.uiStyle ==
+                                            AppUiStyle.mornye
+                                        ? TextAlign.left
+                                        : TextAlign.center,
+                                    style: TextStyle(
+                                      color: secondaryColor,
+                                      fontSize: artistFontSize,
+                                    ),
+                                  ),
+                                )
+                              : GestureDetector(
+                                  onTap: () => _openArtist(context, track),
+                                  child: SizedBox(
+                                    width: double.infinity,
+                                    child: MarqueeText(
+                                      track.artist,
+                                      textAlign: settings.uiStyle ==
+                                              AppUiStyle.mornye
+                                          ? TextAlign.left
+                                          : TextAlign.center,
+                                      style: TextStyle(
+                                        color: secondaryColor,
+                                        fontSize: artistFontSize,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
                           if (settings.showQualityBadges) ...[
                             const SizedBox(height: 10),
                             Wrap(
@@ -1669,17 +1702,6 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     ),
                                   );
                                 },
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: Center(
-                              child: IconButton(
-                                icon: Icon(Icons.playlist_add_rounded,
-                                    color: secondaryColor),
-                                tooltip: AppStrings.of(context).addToLibrary,
-                                onPressed: () =>
-                                    showAddTracksToLibrarySheet(context, [track]),
                               ),
                             ),
                           ),

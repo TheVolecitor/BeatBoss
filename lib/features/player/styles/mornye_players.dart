@@ -85,6 +85,7 @@ void showMornyeExpandedPlayer(BuildContext context) {
     context: context,
     isScrollControlled: true,
     useRootNavigator: true,
+    constraints: const BoxConstraints(maxWidth: double.infinity),
     backgroundColor: Colors.transparent,
     builder: (_) => const MornyeExpandedMobilePlayer(),
   );
@@ -604,10 +605,10 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
     final isLandscapeMobile =
         size.width > size.height && size.shortestSide < 700;
     final artSize = isLandscapeMobile
-        ? (size.height - pad.top - pad.bottom - 36).clamp(140.0, 260.0)
+        ? (size.height - pad.top - pad.bottom - 28).clamp(160.0, 320.0)
         : math.min(
-            size.width - 52,
-            (size.height - pad.top - pad.bottom - 350).clamp(190.0, 360.0),
+            (size.width - 40).clamp(200.0, 400.0),
+            (size.height - pad.top - pad.bottom - 310).clamp(200.0, 400.0),
           );
     final accent = Theme.of(context).colorScheme.primary;
 
@@ -1005,19 +1006,22 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                         const SizedBox(width: 24),
                         Expanded(
                           child: SingleChildScrollView(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                              children: [
-                                topBar,
-                                const SizedBox(height: 6),
-                                titleRow,
-                                const SizedBox(height: 10),
-                                seekbarBox,
-                                const SizedBox(height: 8),
-                                transportRow,
-                                const SizedBox(height: 4),
-                                bottomRow,
-                              ],
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight:
+                                    size.height - pad.top - pad.bottom - 20,
+                              ),
+                              child: Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
+                                children: [
+                                  topBar,
+                                  titleRow,
+                                  seekbarBox,
+                                  transportRow,
+                                  bottomRow,
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -1026,26 +1030,27 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                   }
 
                   return Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      Container(
-                        width: 38,
-                        height: 4.5,
-                        decoration: BoxDecoration(
-                          color: fg.withValues(alpha: 0.28),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 4.5,
+                            decoration: BoxDecoration(
+                              color: fg.withValues(alpha: 0.28),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          topBar,
+                        ],
                       ),
-                      const SizedBox(height: 10),
-                      topBar,
-                      const Spacer(),
                       artworkBox,
-                      const Spacer(),
                       titleRow,
-                      const SizedBox(height: 16),
                       seekbarBox,
-                      const SizedBox(height: 16),
                       transportRow,
-                      const SizedBox(height: 14),
                       bottomRow,
                     ],
                   );

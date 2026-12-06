@@ -79,6 +79,7 @@ void showAuroraExpandedPlayer(BuildContext context) {
     context: context,
     isScrollControlled: true,
     useRootNavigator: true,
+    constraints: const BoxConstraints(maxWidth: double.infinity),
     backgroundColor: Colors.transparent,
     builder: (_) => const AuroraExpandedMobilePlayer(),
   );
@@ -626,10 +627,10 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
     final isLandscapeMobile =
         size.width > size.height && size.shortestSide < 700;
     final artSize = isLandscapeMobile
-        ? (size.height - pad.top - pad.bottom - 36).clamp(140.0, 260.0)
+        ? (size.height - pad.top - pad.bottom - 28).clamp(160.0, 320.0)
         : math.min(
-            size.width - 48,
-            (size.height - pad.top - pad.bottom - 340).clamp(200.0, 380.0),
+            (size.width - 40).clamp(200.0, 400.0),
+            (size.height - pad.top - pad.bottom - 310).clamp(200.0, 400.0),
           );
 
     return AnimatedArtworkScope(
@@ -997,36 +998,34 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
                       const SizedBox(width: 24),
                       Expanded(
                         child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                            children: [
-                              topBar,
-                              const SizedBox(height: 6),
-                              titleRow,
-                              const SizedBox(height: 10),
-                              seekbarBox,
-                              const SizedBox(height: 8),
-                              transportRow,
-                              const SizedBox(height: 4),
-                              bottomRow,
-                            ],
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight:
+                                  size.height - pad.top - pad.bottom - 20,
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                topBar,
+                                titleRow,
+                                seekbarBox,
+                                transportRow,
+                                bottomRow,
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ],
                   )
                 : Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       topBar,
-                      const Spacer(),
                       artworkBox,
-                      const Spacer(),
                       titleRow,
-                      const SizedBox(height: 14),
                       seekbarBox,
-                      const SizedBox(height: 14),
                       transportRow,
-                      const SizedBox(height: 10),
                       bottomRow,
                     ],
                   ),

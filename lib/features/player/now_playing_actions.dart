@@ -38,7 +38,13 @@ Future<void> openCastOutputSwitcher(BuildContext context) async {
 }
 
 /// Opens the artist page for [track], falling back to a name search.
+/// If [track.artist] has multiple comma-separated artists, opens a picker.
 Future<void> openArtistForTrack(BuildContext context, Track track) async {
+  final artists = splitArtists(track.artist);
+  if (artists.length > 1) {
+    await openArtistByName(context, track.artist);
+    return;
+  }
   final artistId = track.artistId;
   final addonId = track.addonId;
   if (artistId != null && addonId != null) {

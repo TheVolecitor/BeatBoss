@@ -133,8 +133,7 @@ class AppTheme {
           statusBarBrightness: Brightness.dark,
           systemNavigationBarColor: scaffoldBg,
           systemNavigationBarIconBrightness: Brightness.light,
-          systemNavigationBarDividerColor:
-              primaryGreen.withValues(alpha: 0.25),
+          systemNavigationBarDividerColor: Colors.transparent,
         ),
         titleTextStyle: TextStyle(
           color: Colors.white,
@@ -273,8 +272,7 @@ class AppTheme {
           statusBarBrightness: Brightness.light,
           systemNavigationBarColor: scaffoldBg,
           systemNavigationBarIconBrightness: Brightness.dark,
-          systemNavigationBarDividerColor:
-              primaryGreen.withValues(alpha: 0.25),
+          systemNavigationBarDividerColor: Colors.transparent,
         ),
       ),
       cardTheme: CardThemeData(

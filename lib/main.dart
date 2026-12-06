@@ -320,8 +320,7 @@ class BeatBossApp extends StatelessWidget {
             systemNavigationBarColor: scaffoldBg,
             systemNavigationBarIconBrightness:
                 isDark ? Brightness.light : Brightness.dark,
-            systemNavigationBarDividerColor:
-                AppTheme.primaryGreen.withValues(alpha: 0.25),
+            systemNavigationBarDividerColor: Colors.transparent,
           ),
           child: MediaQuery(
             data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),

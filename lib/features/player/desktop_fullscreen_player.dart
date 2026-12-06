@@ -21,6 +21,7 @@ import 'artwork_theme.dart';
 import 'audio_stats_dialog.dart';
 import 'now_playing_actions.dart';
 import '../queue/queue_widgets.dart';
+import '../shared/artist_navigation.dart';
 import '../shared/marquee_text.dart';
 import '../shared/track_menu.dart';
 import 'player_seekbar.dart';
@@ -439,24 +440,41 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                               const SizedBox(height: 6),
                               MouseRegion(
                                 cursor: SystemMouseCursors.click,
-                                child: GestureDetector(
-                                  onTap: () => openArtistForTrack(context, track),
-                                  child: Hero(
-                                    tag: 'player_bar_artist_${track.id}',
-                                    child: Material(
-                                      type: MaterialType.transparency,
-                                      child: MarqueeText(
+                                child: splitArtists(track.artist).length > 1
+                                    ? ClickableArtistText(
                                         track.artist,
                                         style: TextStyle(
-                                          color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.7),
+                                          color: (isDark
+                                                  ? Colors.white
+                                                  : Colors.black)
+                                              .withValues(alpha: 0.7),
                                           fontSize: 21,
                                           fontWeight: FontWeight.w500,
                                         ),
                                         textAlign: TextAlign.center,
+                                      )
+                                    : GestureDetector(
+                                        onTap: () =>
+                                            openArtistForTrack(context, track),
+                                        child: Hero(
+                                          tag: 'player_bar_artist_${track.id}',
+                                          child: Material(
+                                            type: MaterialType.transparency,
+                                            child: MarqueeText(
+                                              track.artist,
+                                              style: TextStyle(
+                                                color: (isDark
+                                                        ? Colors.white
+                                                        : Colors.black)
+                                                    .withValues(alpha: 0.7),
+                                                fontSize: 21,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                              textAlign: TextAlign.center,
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                ),
                               ),
                               if (settings.showQualityBadges)
                                 Consumer<AudioPlayerService>(
