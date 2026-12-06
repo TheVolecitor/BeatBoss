@@ -42,6 +42,10 @@ import 'core/services/history_service.dart';
 import 'core/services/import_service.dart';
 import 'core/services/addon_service.dart';
 import 'core/services/lrclib_addon_handler.dart';
+import 'core/services/netease_lyrics_addon_handler.dart';
+import 'core/services/qqmusic_lyrics_addon_handler.dart';
+import 'core/services/kugou_lyrics_addon_handler.dart';
+import 'core/services/megalobiz_lyrics_addon_handler.dart';
 import 'core/services/youtube_music_addon_handler.dart';
 import 'core/services/local_library_service.dart';
 import 'core/services/navigation_service.dart';
@@ -100,8 +104,21 @@ void main() async {
 
     final addonService = AddonService(settingsService: settingsService);
 
+    final netEaseHandler = NetEaseLyricsAddonHandler();
+    addonService.registerUserHandler(netEaseHandler.manifest.id, netEaseHandler);
+
     final lrcLibHandler = LrcLibAddonHandler();
     addonService.registerUserHandler('net.lrclib', lrcLibHandler);
+
+    final qqMusicHandler = QqMusicLyricsAddonHandler();
+    addonService.registerUserHandler(qqMusicHandler.manifest.id, qqMusicHandler);
+
+    final kugouHandler = KugouLyricsAddonHandler();
+    addonService.registerUserHandler(kugouHandler.manifest.id, kugouHandler);
+
+    final megalobizHandler = MegalobizLyricsAddonHandler();
+    addonService.registerUserHandler(
+        megalobizHandler.manifest.id, megalobizHandler);
 
     final ytMusicHandler =
         YouTubeMusicAddonHandler(settingsService: settingsService);
@@ -277,22 +294,45 @@ class BeatBossApp extends StatelessWidget {
       navigatorObservers: [
         if (settings.enableDiagnosticLogging) RouteTracker(),
       ],
-      theme: AppTheme.buildLightTheme(fontFamily: settings.fontFamily),
-      darkTheme: AppTheme.buildDarkTheme(fontFamily: settings.fontFamily),
+      theme: AppTheme.buildLightTheme(
+        fontFamily: settings.fontFamily,
+        uiStyle: settings.uiStyle,
+      ),
+      darkTheme: AppTheme.buildDarkTheme(
+        fontFamily: settings.fontFamily,
+        uiStyle: settings.uiStyle,
+      ),
       themeMode: themeMode,
       builder: (context, child) {
         final media = MediaQuery.of(context);
         final combinedScale =
             (media.textScaler.scale(1.0) * settings.fontScale).clamp(0.7, 2.0);
-        return MediaQuery(
-          data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),
-          child: isMiniPlayer
-              ? Navigator(
-                  onGenerateRoute: (_) => MaterialPageRoute<void>(
-                    builder: (_) => const MiniPlayerView(),
-                  ),
-                )
-              : (child ?? const SizedBox.shrink()),
+        final isDark = settings.isDarkMode;
+        final scaffoldBg =
+            AppTheme.shellBackground(isDark, settings.uiStyle);
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            statusBarBrightness:
+                isDark ? Brightness.dark : Brightness.light,
+            systemNavigationBarColor: scaffoldBg,
+            systemNavigationBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            systemNavigationBarDividerColor:
+                AppTheme.primaryGreen.withValues(alpha: 0.25),
+          ),
+          child: MediaQuery(
+            data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),
+            child: isMiniPlayer
+                ? Navigator(
+                    onGenerateRoute: (_) => MaterialPageRoute<void>(
+                      builder: (_) => const MiniPlayerView(),
+                    ),
+                  )
+                : (child ?? const SizedBox.shrink()),
+          ),
         );
       },
       scrollBehavior: const _SmoothScrollBehavior(),

@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
@@ -17,10 +18,13 @@ import '../../core/services/settings_service.dart';
 import '../../core/services/stream_cache_service.dart';
 import '../../core/services/update_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/aurora_icons.dart';
+import '../../core/theme/mornye_theme.dart';
 import '../../core/utils/platform_helper.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import '../addons/addons_screen.dart';
 import '../player/player_seekbar.dart';
+import '../player/widgets/audio_visualizer_layer.dart';
 import '../shared/update_dialog.dart';
 import 'logs_screen.dart';
 
@@ -60,6 +64,12 @@ class SettingsScreen extends StatelessWidget {
             .firstOrNull ??
         'Normal';
 
+    final styleLabel = switch (settings.uiStyle) {
+      AppUiStyle.beatboss => strings.uiThemeBeatboss,
+      AppUiStyle.aurora => strings.uiThemeAurora,
+      AppUiStyle.mornye => strings.uiThemeMornye,
+    };
+
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
@@ -74,27 +84,109 @@ class SettingsScreen extends StatelessWidget {
                 child: Text(
                   strings.settings,
                   style: TextStyle(
+                    fontFamily: settings.uiStyle == AppUiStyle.mornye
+                        ? 'Google Sans Flex'
+                        : null,
                     color: isDark ? Colors.white : Colors.black,
-                    fontSize: 30,
+                    fontSize:
+                        settings.uiStyle == AppUiStyle.mornye ? 34 : 30,
                     fontWeight: FontWeight.bold,
+                    letterSpacing:
+                        settings.uiStyle == AppUiStyle.mornye ? -0.6 : 0,
                   ),
                 ),
               ),
+              if (settings.uiStyle == AppUiStyle.aurora) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 18),
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(26),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primary,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Icon(
+                          Broken.brush_1,
+                          color: Theme.of(context).colorScheme.onPrimary,
+                          size: 24,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '$styleLabel · ${isDark ? strings.darkLabel : strings.lightLabel}',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onPrimaryContainer,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Customize theme, colors, seekbar & fonts',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onPrimaryContainer
+                                    .withValues(alpha: 0.78),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton(
+                        onPressed: () =>
+                            _open(context, const _AppearanceSettingsPage()),
+                        style: FilledButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        child: const Text('Customize'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               _SettingsSection(
                 title: strings.appAndPlayback,
                 isDark: isDark,
                 children: [
                   _SettingsNavRow(
-                    icon: Icons.palette_outlined,
+                    icon: settings.uiStyle == AppUiStyle.aurora
+                        ? Broken.brush_1
+                        : settings.uiStyle == AppUiStyle.mornye
+                            ? CupertinoIcons.paintbrush_fill
+                            : Icons.palette_outlined,
+                    badgeColor: const Color(0xFF5856D6),
                     title: strings.appearance,
                     subtitle:
-                        '${isDark ? strings.darkLabel : strings.lightLabel} · $seekLabel',
+                        '$styleLabel · ${isDark ? strings.darkLabel : strings.lightLabel} · $seekLabel',
                     isDark: isDark,
                     onTap: () =>
                         _open(context, const _AppearanceSettingsPage()),
                   ),
                   _SettingsNavRow(
-                    icon: Icons.tune_outlined,
+                    icon: settings.uiStyle == AppUiStyle.aurora
+                        ? Broken.setting_4
+                        : settings.uiStyle == AppUiStyle.mornye
+                            ? CupertinoIcons.slider_horizontal_3
+                            : Icons.tune_outlined,
+                    badgeColor: const Color(0xFF8E8E93),
                     title: strings.generalAndPlayback,
                     subtitle:
                         '${settings.enablePrefetch ? strings.nSeconds(settings.prefetchDuration) : strings.offLabel} · ${strings.crossfadeDuration} ${settings.crossfadeDuration}s',
@@ -140,7 +232,12 @@ class SettingsScreen extends StatelessWidget {
                 isDark: isDark,
                 children: [
                   _SettingsNavRow(
-                    icon: Icons.hub_outlined,
+                    icon: settings.uiStyle == AppUiStyle.aurora
+                        ? Broken.discover
+                        : settings.uiStyle == AppUiStyle.mornye
+                            ? CupertinoIcons.sparkles
+                            : Icons.hub_outlined,
+                    badgeColor: const Color(0xFF007AFF),
                     title: strings.integrationsAndRecs,
                     subtitle: integrationSummary,
                     isDark: isDark,
@@ -148,14 +245,24 @@ class SettingsScreen extends StatelessWidget {
                         _open(context, const _IntegrationsSettingsPage()),
                   ),
                   _SettingsNavRow(
-                    icon: Icons.extension_outlined,
+                    icon: settings.uiStyle == AppUiStyle.aurora
+                        ? Broken.cpu
+                        : settings.uiStyle == AppUiStyle.mornye
+                            ? CupertinoIcons.cube_box_fill
+                            : Icons.extension_outlined,
+                    badgeColor: const Color(0xFFFF9500),
                     title: strings.addonsAndSources,
                     subtitle: strings.installedCount(addons.installedAddons.length),
                     isDark: isDark,
                     onTap: () => _open(context, const AddonsScreen()),
                   ),
                   _SettingsNavRow(
-                    icon: Icons.folder_outlined,
+                    icon: settings.uiStyle == AppUiStyle.aurora
+                        ? Broken.folder_2
+                        : settings.uiStyle == AppUiStyle.mornye
+                            ? CupertinoIcons.folder_fill
+                            : Icons.folder_outlined,
+                    badgeColor: const Color(0xFF30B0C7),
                     title: strings.downloadsAndStorage,
                     subtitle:
                         '${settings.downloadedCount} ${strings.downloads.toLowerCase()}${streamCache.isSupported ? ' · ${streamCache.entryCount} ${strings.cache.toLowerCase()}' : ''}',
@@ -424,6 +531,7 @@ class _SettingsNavRow extends StatelessWidget {
   final String subtitle;
   final bool isDark;
   final VoidCallback onTap;
+  final Color? badgeColor;
 
   const _SettingsNavRow({
     required this.icon,
@@ -431,10 +539,117 @@ class _SettingsNavRow extends StatelessWidget {
     required this.subtitle,
     required this.isDark,
     required this.onTap,
+    this.badgeColor,
   });
 
   @override
   Widget build(BuildContext context) {
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final scheme = Theme.of(context).colorScheme;
+
+    if (uiStyle == AppUiStyle.aurora) {
+      return InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: Center(
+                  child: Icon(icon, color: scheme.primary, size: 22),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Broken.arrow_right_3,
+                size: 18,
+                color: scheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (uiStyle == AppUiStyle.mornye) {
+      return InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: badgeColor ?? scheme.primary,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Icon(icon, color: Colors.white, size: 17),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                CupertinoIcons.chevron_forward,
+                size: 16,
+                color: isDark ? Colors.white38 : Colors.black38,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       leading: Icon(
@@ -597,6 +812,32 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
           title: s.themeAndColors,
           isDark: isDark,
           children: [
+            ListTile(
+              leading: const Icon(Icons.dashboard_customize_outlined),
+              title: Text(s.uiTheme),
+              trailing: DropdownButton<AppUiStyle>(
+                value: settings.uiStyle,
+                underline: const SizedBox.shrink(),
+                borderRadius: BorderRadius.circular(12),
+                items: [
+                  DropdownMenuItem(
+                    value: AppUiStyle.beatboss,
+                    child: Text(s.uiThemeBeatboss),
+                  ),
+                  DropdownMenuItem(
+                    value: AppUiStyle.aurora,
+                    child: Text(s.uiThemeAurora),
+                  ),
+                  DropdownMenuItem(
+                    value: AppUiStyle.mornye,
+                    child: Text(s.uiThemeMornye),
+                  ),
+                ],
+                onChanged: (style) {
+                  if (style != null) settings.setUiStyle(style);
+                },
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.dark_mode_outlined),
               title: Text(s.darkMode),
@@ -1047,6 +1288,68 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                   ),
                 ),
               ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.graphic_eq_rounded, size: 22),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Audio Visualiser',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            Text(
+                              AudioVisualizerView.labelFor(
+                                  settings.visualizerStyle),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: isDark
+                                    ? Colors.white60
+                                    : Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final style in AudioVisualizerView.styles)
+                        ChoiceChip(
+                          label: Text(style.label),
+                          selected: settings.visualizerStyle == style.id,
+                          selectedColor: AppTheme.primaryGreen
+                              .withValues(alpha: isDark ? 0.22 : 0.18),
+                          labelStyle: TextStyle(
+                            fontWeight: settings.visualizerStyle == style.id
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: settings.visualizerStyle == style.id
+                                ? AppTheme.primaryGreen
+                                : (isDark ? Colors.white70 : Colors.black87),
+                          ),
+                          onSelected: (_) =>
+                              settings.setVisualizerStyle(style.id),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
             ListTile(
               leading: const Icon(Icons.rounded_corner_rounded),
               title: Text(s.coverArtCorners),
@@ -2047,31 +2350,49 @@ class _SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final scheme = Theme.of(context).colorScheme;
+    final radius = switch (uiStyle) {
+      AppUiStyle.aurora => 24.0,
+      AppUiStyle.mornye => 12.0,
+      AppUiStyle.beatboss => 16.0,
+    };
+    final cardColor = AppTheme.cardBackground(isDark, uiStyle);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 6, bottom: 8),
+          padding: EdgeInsets.only(
+            left: uiStyle == AppUiStyle.aurora ? 10 : 6,
+            bottom: 8,
+          ),
           child: Text(
-            title.toUpperCase(),
+            uiStyle == AppUiStyle.aurora ? title : title.toUpperCase(),
             style: TextStyle(
-              color: isDark ? Colors.white54 : Colors.black54,
-              fontSize: 11.5,
+              color: uiStyle == AppUiStyle.aurora
+                  ? scheme.primary
+                  : (isDark ? Colors.white54 : Colors.black54),
+              fontSize: uiStyle == AppUiStyle.aurora ? 14 : 11.5,
               fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
+              letterSpacing: uiStyle == AppUiStyle.aurora ? 0 : 1.1,
             ),
           ),
         ),
         Material(
-          color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+          color: cardColor,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : Colors.black.withValues(alpha: 0.06),
-              width: 1,
-            ),
+            borderRadius: BorderRadius.circular(radius),
+            side: uiStyle == AppUiStyle.aurora
+                ? BorderSide.none
+                : BorderSide(
+                    color: uiStyle == AppUiStyle.mornye
+                        ? MornyeTheme.hairlineBorder(isDark)
+                        : (isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.black.withValues(alpha: 0.06)),
+                    width: uiStyle == AppUiStyle.mornye ? 0.5 : 1,
+                  ),
           ),
           clipBehavior: Clip.antiAlias,
           child: ListTileTheme(
@@ -2084,11 +2405,15 @@ class _SettingsSection extends StatelessWidget {
                   if (i > 0)
                     Divider(
                       height: 1,
-                      indent: 56,
-                      endIndent: 16,
-                      color: isDark
-                          ? Colors.white10
-                          : Colors.black.withValues(alpha: 0.05),
+                      indent: uiStyle == AppUiStyle.mornye ? 56 : 56,
+                      endIndent: uiStyle == AppUiStyle.mornye ? 0 : 16,
+                      color: uiStyle == AppUiStyle.mornye
+                          ? MornyeTheme.hairlineBorder(isDark)
+                          : uiStyle == AppUiStyle.aurora
+                              ? scheme.outlineVariant.withValues(alpha: 0.25)
+                              : (isDark
+                                  ? Colors.white10
+                                  : Colors.black.withValues(alpha: 0.05)),
                     ),
                   children[i],
                 ],

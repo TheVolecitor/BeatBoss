@@ -36,6 +36,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyRemovedBuiltins = 'removed_builtins';
   static const String _keyAccentColor = 'accent_color';
   static const String _keySeekbarStyle = 'seekbar_style';
+  static const String _keyVisualizerStyle = 'visualizer_style';
   static const String _keyUseDynamicPlayerColors = 'dynamic_player_colors';
   static const String _keyCompactTrackList = 'compact_track_list';
   static const String _keyPlayerArtRadius = 'player_art_radius';
@@ -53,6 +54,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyLyricsCentered = 'lyrics_centered';
   static const String _keyLyricsDimOpacity = 'lyrics_dim_opacity';
   static const String _keyWordSyncedLyrics = 'word_synced_lyrics';
+  static const String _keyLyricsScriptMode = 'lyrics_script_mode';
   static const String _keyEnableMarquee = 'enable_marquee';
   static const String _keyHighFpsMode = 'high_fps_mode';
 
@@ -109,10 +111,14 @@ class SettingsService extends ChangeNotifier {
   // App Language
   static const String _keyLocaleCode = 'app_locale_code';
 
+  // UI Style Preset (beatboss, aurora, mornye)
+  static const String _keyUiStyle = 'ui_style';
+
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
     _initialized = true;
     AppTheme.accentColor = Color(accentColorValue);
+    AppTheme.uiStyle = uiStyle;
     await _loadSavedCustomFonts();
     notifyListeners();
   }
@@ -132,6 +138,16 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setSeekbarStyle(String style) async {
     await _box.put(_keySeekbarStyle, style);
+    notifyListeners();
+  }
+
+  /// Audio visualiser style ('off' or a VoiceVisualizerKind name).
+  String get visualizerStyle =>
+      (_box.get(_keyVisualizerStyle, defaultValue: 'bars') as String?) ??
+      'bars';
+
+  Future<void> setVisualizerStyle(String style) async {
+    await _box.put(_keyVisualizerStyle, style);
     notifyListeners();
   }
 
@@ -280,6 +296,16 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lyrics transliteration mode: 'original', 'romanised', 'devanagari'.
+  String get lyricsScriptMode =>
+      (_box.get(_keyLyricsScriptMode, defaultValue: 'original') as String?) ??
+      'original';
+
+  Future<void> setLyricsScriptMode(String mode) async {
+    await _box.put(_keyLyricsScriptMode, mode);
+    notifyListeners();
+  }
+
   bool get enableMarquee =>
       (_box.get(_keyEnableMarquee, defaultValue: true) as bool?) ?? true;
 
@@ -328,6 +354,15 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> toggleTheme() async {
     await setTheme(isDarkMode ? 'light' : 'dark');
+  }
+
+  AppUiStyle get uiStyle =>
+      uiStyleFromString(_box.get(_keyUiStyle, defaultValue: 'beatboss') as String?);
+
+  Future<void> setUiStyle(AppUiStyle style) async {
+    await _box.put(_keyUiStyle, style.name);
+    AppTheme.uiStyle = style;
+    notifyListeners();
   }
 
   // ========== UI Settings ==========

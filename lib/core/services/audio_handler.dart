@@ -109,11 +109,37 @@ class AppAudioHandler {
   final _queueController = StreamController<QueueSnapshot>.broadcast();
   final _positionController = StreamController<Duration>.broadcast();
 
+  StreamSubscription<PcmFrame>? _pcmSub;
+  late final StreamController<PcmFrame> _pcmController =
+      StreamController<PcmFrame>.broadcast(
+    onListen: _attachPcmTap,
+    onCancel: _detachPcmTap,
+  );
+
+  void _attachPcmTap() {
+    _pcmSub?.cancel();
+    _pcmSub = null;
+    final p = _playerInstance;
+    if (p == null) return;
+    _pcmSub = p.stream.pcm.listen(
+      (frame) {
+        if (!_pcmController.isClosed) _pcmController.add(frame);
+      },
+      onError: (_) {},
+    );
+  }
+
+  void _detachPcmTap() {
+    _pcmSub?.cancel();
+    _pcmSub = null;
+  }
+
   Stream<PlaybackSnapshot> get playbackStream => _playbackController.stream;
   Stream<CurrentTrackEvent> get currentTrackStream =>
       _currentTrackController.stream;
   Stream<QueueSnapshot> get queueStream => _queueController.stream;
   Stream<Duration> get positionStream => _positionController.stream;
+  Stream<PcmFrame> get pcmStream => _pcmController.stream;
 
   final QueueModel _q = QueueModel();
   LoopMode _loopMode = LoopMode.off;
@@ -383,6 +409,9 @@ class AppAudioHandler {
       sub.cancel();
     }
     _subscriptions.clear();
+    if (_pcmController.hasListener) {
+      _attachPcmTap();
+    }
 
     _subscriptions.add(p.stream.playWhenReady.listen((isPlaying) {
       _broadcastState();
@@ -626,8 +655,12 @@ class AppAudioHandler {
   void _handleTrackCompletion() {
     if (_isSwitchingTrack || _isAdvancing) return;
     if (_loopMode == LoopMode.one) {
-      _player.seek(Duration.zero);
-      _player.play();
+      if (_currentSourcePath != null && _playerInstance != null) {
+        _player
+            .seek(Duration.zero)
+            .then((_) => _player.play())
+            .catchError((_) {});
+      }
       return;
     }
     _isAdvancing = true;
@@ -741,7 +774,9 @@ class AppAudioHandler {
         await _playQueueItem(_q.currentIndex);
         return;
       }
-      await _player.play();
+      try {
+        await _player.play();
+      } catch (_) {}
       _broadcastState();
     }
   }
@@ -753,7 +788,9 @@ class AppAudioHandler {
       return;
     }
     if (!kIsWeb) {
-      await _player.pause();
+      try {
+        await _player.pause();
+      } catch (_) {}
       _broadcastState();
     }
   }
@@ -787,6 +824,11 @@ class AppAudioHandler {
       return;
     }
     if (!kIsWeb) {
+      if (_playerInstance == null ||
+          _currentSourcePath == null ||
+          _isSwitchingTrack) {
+        return;
+      }
       try {
         await _player.seek(position);
       } catch (_) {}
@@ -1705,10 +1747,12 @@ class AppAudioHandler {
       sub.cancel();
     }
     _subscriptions.clear();
+    _detachPcmTap();
     if (_playerInstance != null) {
       await _playerInstance!.dispose();
       _playerInstance = null;
     }
+    await _pcmController.close();
     await _playbackController.close();
     await _currentTrackController.close();
     await _queueController.close();

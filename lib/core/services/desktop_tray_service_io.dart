@@ -162,6 +162,16 @@ class DesktopTrayService extends ChangeNotifier
     windowManager.startDragging();
   }
 
+  void startResizingLeft() {
+    if (!isSupported) return;
+    windowManager.startResizing(ResizeEdge.left);
+  }
+
+  void startResizingRight() {
+    if (!isSupported) return;
+    windowManager.startResizing(ResizeEdge.right);
+  }
+
   Future<void> hideToTray() async {
     if (!isSupported) return;
     await windowManager.hide();

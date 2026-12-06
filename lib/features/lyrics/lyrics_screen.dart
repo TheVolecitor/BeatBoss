@@ -1,12 +1,19 @@
+import 'dart:ui' as ui;
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../core/models/models.dart';
+import '../../core/services/addon_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/aurora_icons.dart';
+import '../../core/theme/mornye_theme.dart';
 import '../../core/services/audio_player_service.dart';
+import '../../core/services/lyrics_script_service.dart';
 import '../../core/services/settings_service.dart';
 import '../player/artwork_theme.dart';
 import '../shared/marquee_text.dart';
@@ -32,23 +39,26 @@ class LyricsScreen extends StatelessWidget {
         return ArtworkTheme(
           imageUrl: track?.displayImage,
           enabled: settings.useDynamicPlayerColors,
-          builder: (context, scheme) => ArtworkGradient(
-            scheme: scheme,
-            base: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            child: SafeArea(
+          builder: (context, scheme) {
+            final uiStyle = settings.uiStyle;
+            final topRadius = switch (uiStyle) {
+              AppUiStyle.aurora => 28.0,
+              AppUiStyle.mornye => 32.0,
+              AppUiStyle.beatboss => 24.0,
+            };
+            final content = SafeArea(
               bottom: false,
               child: Column(
                 children: [
                   // Drag handle
                   Container(
                     margin: const EdgeInsets.only(top: 10, bottom: 6),
-                    width: 38,
-                    height: 4,
+                    width: uiStyle == AppUiStyle.mornye ? 36 : 38,
+                    height: uiStyle == AppUiStyle.mornye ? 5 : 4,
                     decoration: BoxDecoration(
                       color: (isDark ? Colors.white : Colors.black)
                           .withValues(alpha: 0.24),
-                      borderRadius: BorderRadius.circular(2),
+                      borderRadius: BorderRadius.circular(3),
                     ),
                   ),
                   // Compact track header
@@ -58,7 +68,8 @@ class LyricsScreen extends StatelessWidget {
                       children: [
                         if (track != null && track.displayImage.isNotEmpty) ...[
                           ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(
+                                uiStyle == AppUiStyle.aurora ? 12 : 10),
                             child: CachedNetworkImage(
                               imageUrl: track.displayImage,
                               width: 42,
@@ -77,6 +88,9 @@ class LyricsScreen extends StatelessWidget {
                               MarqueeText(
                                 track?.title ?? 'Lyrics',
                                 style: TextStyle(
+                                  fontFamily: uiStyle == AppUiStyle.mornye
+                                      ? 'Google Sans Flex'
+                                      : null,
                                   color: isDark ? Colors.white : Colors.black,
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
@@ -99,8 +113,10 @@ class LyricsScreen extends StatelessWidget {
                   ),
                   Divider(
                     height: 1,
-                    color: (isDark ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.08),
+                    color: uiStyle == AppUiStyle.mornye
+                        ? MornyeTheme.hairlineBorder(isDark)
+                        : (isDark ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.08),
                   ),
                   Expanded(
                     child: LyricsList(
@@ -111,8 +127,43 @@ class LyricsScreen extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-          ),
+            );
+
+            if (uiStyle == AppUiStyle.mornye) {
+              return ClipRRect(
+                borderRadius:
+                    BorderRadius.vertical(top: Radius.circular(topRadius)),
+                child: MornyeTheme.glassBlur(
+                  sigma: 32,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Color.alphaBlend(
+                        scheme.primary.withValues(alpha: isDark ? 0.14 : 0.08),
+                        MornyeTheme.glassFill(isDark),
+                      ),
+                      borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(topRadius)),
+                      border: Border(
+                        top: BorderSide(
+                          color: MornyeTheme.hairlineBorder(isDark),
+                          width: 0.6,
+                        ),
+                      ),
+                    ),
+                    child: content,
+                  ),
+                ),
+              );
+            }
+
+            return ArtworkGradient(
+              scheme: scheme,
+              base: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+              borderRadius:
+                  BorderRadius.vertical(top: Radius.circular(topRadius)),
+              child: content,
+            );
+          },
         );
       },
     );
@@ -143,6 +194,48 @@ class _LyricsListState extends State<LyricsList> {
   String? _prevTrackId;
   final Map<int, GlobalKey> _itemKeys = {};
   DateTime? _pauseAutoScrollUntil;
+  String _scriptKey = '';
+  List<String>? _scriptLines;
+  bool _scriptLoading = false;
+
+  void _ensureTransliteration({
+    required String trackId,
+    required List<LyricLine> lyrics,
+    required String mode,
+  }) {
+    if (mode == 'original' || lyrics.isEmpty) {
+      if (_scriptKey.isNotEmpty || _scriptLines != null || _scriptLoading) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _scriptKey = '';
+            _scriptLines = null;
+            _scriptLoading = false;
+          });
+        });
+      }
+      return;
+    }
+
+    final targetKey = '$trackId|$mode|${lyrics.length}|${lyrics.first.text}';
+    if (_scriptKey == targetKey) return;
+    _scriptKey = targetKey;
+    final raw = lyrics.map((l) => l.text).toList(growable: false);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _scriptKey != targetKey) return;
+      setState(() => _scriptLoading = true);
+      LyricsScriptService.instance
+          .convert(trackId: trackId, rawLines: raw, mode: mode)
+          .then((converted) {
+        if (!mounted || _scriptKey != targetKey) return;
+        setState(() {
+          _scriptLines = converted;
+          _scriptLoading = false;
+        });
+      });
+    });
+  }
 
   @override
   void initState() {
@@ -237,11 +330,16 @@ class _LyricsListState extends State<LyricsList> {
                 final lyric = player.lyrics[index];
                 final isActive = index == player.currentLyricIndex;
                 final key = _itemKeys.putIfAbsent(index, () => GlobalKey());
+                final overrideText =
+                    (_scriptLines != null && index < _scriptLines!.length)
+                        ? _scriptLines![index]
+                        : null;
 
                 return RepaintBoundary(
                   child: _LyricRow(
                     key: key,
                     lyric: lyric,
+                    displayText: overrideText,
                     isActive: isActive,
                     isPlaying: player.isPlaying,
                     isDark: widget.isDark,
@@ -289,6 +387,8 @@ class _LyricsListState extends State<LyricsList> {
         wordSync: s.wordSyncedLyrics,
       ),
     );
+    final scriptMode =
+        context.select<SettingsService, String>((s) => s.lyricsScriptMode);
     final track = player.currentTrack;
 
     if (track?.id != _prevTrackId) {
@@ -296,6 +396,12 @@ class _LyricsListState extends State<LyricsList> {
       _itemKeys.clear();
       _prevIndex = -1;
     }
+
+    _ensureTransliteration(
+      trackId: track?.id.toString() ?? 'unknown',
+      lyrics: player.lyrics,
+      mode: scriptMode,
+    );
 
     // Auto-scroll logic (paused briefly if user just scrolled manually)
     if (player.currentLyricIndex != _prevIndex) {
@@ -315,6 +421,7 @@ class _LyricsListState extends State<LyricsList> {
         _LyricsQuickBar(
           isDark: widget.isDark,
           onClose: widget.onClose,
+          scriptLoading: _scriptLoading,
         ),
         Expanded(
           child: NotificationListener<UserScrollNotification>(
@@ -382,6 +489,7 @@ class _LyricsListState extends State<LyricsList> {
 
 class _LyricRow extends StatefulWidget {
   final LyricLine lyric;
+  final String? displayText;
   final bool isActive;
   final bool isPlaying;
   final bool isDark;
@@ -395,6 +503,7 @@ class _LyricRow extends StatefulWidget {
   const _LyricRow({
     super.key,
     required this.lyric,
+    this.displayText,
     required this.isActive,
     required this.isPlaying,
     required this.isDark,
@@ -498,6 +607,8 @@ class _LyricRowState extends State<_LyricRow>
 
   @override
   Widget build(BuildContext context) {
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final baseColor = widget.isDark ? Colors.white : Colors.black;
     final targetAlpha = widget.isActive
         ? 1.0
@@ -512,11 +623,44 @@ class _LyricRowState extends State<_LyricRow>
     final layoutFontSize = widget.baseSize + 2;
     final themeBody = Theme.of(context).textTheme.bodyMedium;
     final textStyle = (themeBody ?? const TextStyle()).copyWith(
+      fontFamily: uiStyle == AppUiStyle.mornye
+          ? 'Google Sans Flex'
+          : (uiStyle == AppUiStyle.aurora ? 'LexendDeca' : null),
       color: baseColor.withValues(alpha: targetAlpha),
       fontSize: layoutFontSize,
       fontWeight: widget.isActive ? FontWeight.bold : FontWeight.w600,
-      height: 1.4,
+      height: uiStyle == AppUiStyle.mornye ? 1.25 : 1.4,
     );
+
+    final hasOverride =
+        widget.displayText != null && widget.displayText != widget.lyric.text;
+    Widget lineContent = (!hasOverride &&
+            widget.wordSyncEnabled &&
+            widget.isActive &&
+            widget.lyric.hasWordSync)
+        ? _WordSyncedLine(
+            line: widget.lyric,
+            position: _smoothPosition,
+            textAlign: widget.centered ? TextAlign.center : TextAlign.left,
+            style: textStyle,
+            activeColor: baseColor,
+            dimmedColor: baseColor.withValues(alpha: 0.42),
+          )
+        : AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            textAlign: widget.centered ? TextAlign.center : TextAlign.left,
+            style: textStyle,
+            child: Text(widget.displayText ?? widget.lyric.text),
+          );
+
+    // Mornye signature: subtle blur on inactive lyrics lines when not hovered
+    if (uiStyle == AppUiStyle.mornye && !widget.isActive && !_hovered) {
+      lineContent = ImageFiltered(
+        imageFilter: ui.ImageFilter.blur(sigmaX: 1.4, sigmaY: 1.4),
+        child: lineContent,
+      );
+    }
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -525,34 +669,30 @@ class _LyricRowState extends State<_LyricRow>
       child: GestureDetector(
         onTap: widget.onTap,
         behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
+        child: Container(
+          margin: uiStyle == AppUiStyle.aurora && widget.isActive
+              ? const EdgeInsets.symmetric(horizontal: 14, vertical: 4)
+              : EdgeInsets.zero,
+          padding: EdgeInsets.symmetric(
+            horizontal: uiStyle == AppUiStyle.aurora && widget.isActive ? 14 : 26,
+            vertical: uiStyle == AppUiStyle.aurora && widget.isActive ? 12 : 14,
+          ),
+          decoration: uiStyle == AppUiStyle.aurora && widget.isActive
+              ? BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primaryContainer
+                      .withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(18),
+                )
+              : null,
           child: AnimatedScale(
             scale: widget.isActive ? 1.05 : 1.0,
             alignment:
                 widget.centered ? Alignment.center : Alignment.centerLeft,
             duration: const Duration(milliseconds: 260),
             curve: Curves.easeOutCubic,
-            child: (widget.wordSyncEnabled &&
-                    widget.isActive &&
-                    widget.lyric.hasWordSync)
-                ? _WordSyncedLine(
-                    line: widget.lyric,
-                    position: _smoothPosition,
-                    textAlign:
-                        widget.centered ? TextAlign.center : TextAlign.left,
-                    style: textStyle,
-                    activeColor: baseColor,
-                    dimmedColor: baseColor.withValues(alpha: 0.42),
-                  )
-                : AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    textAlign:
-                        widget.centered ? TextAlign.center : TextAlign.left,
-                    style: textStyle,
-                    child: Text(widget.lyric.text),
-                  ),
+            child: lineContent,
           ),
         ),
       ),
@@ -563,15 +703,30 @@ class _LyricRowState extends State<_LyricRow>
 class _LyricsQuickBar extends StatelessWidget {
   final bool isDark;
   final VoidCallback? onClose;
+  final bool scriptLoading;
 
   const _LyricsQuickBar({
     required this.isDark,
     this.onClose,
+    this.scriptLoading = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
+    final addonService = context.watch<AddonService>();
+    final player = context.watch<AudioPlayerService>();
+    final lyricsAddons = addonService.installedAddons
+        .where((a) => a.supportsLyrics && addonService.isAddonEnabled(a.id))
+        .toList();
+    final selectedProviderId = player.preferredLyricsAddonId;
+    final selectedLabel = selectedProviderId == null
+        ? 'Auto'
+        : (lyricsAddons
+                .where((a) => a.id == selectedProviderId)
+                .map((a) => addonService.displayNameFor(a))
+                .firstOrNull ??
+            'Auto');
     final fg = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.72);
     final bg = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06);
 
@@ -582,12 +737,51 @@ class _LyricsQuickBar extends StatelessWidget {
           Text(
             'Lyrics',
             style: TextStyle(
+              fontFamily: settings.uiStyle == AppUiStyle.mornye
+                  ? 'Google Sans Flex'
+                  : null,
               color: isDark ? Colors.white : Colors.black,
               fontSize: 16,
               fontWeight: FontWeight.bold,
             ),
           ),
           const Spacer(),
+          if (lyricsAddons.isNotEmpty) ...[
+            _OverlayDropdownPill<String>(
+              tooltip: 'Lyrics provider',
+              label: selectedLabel,
+              isActive: selectedProviderId != null,
+              isDark: isDark,
+              fg: fg,
+              bg: bg,
+              selectedValue: selectedProviderId ?? '__auto__',
+              items: [
+                (value: '__auto__', label: 'Auto (Priority)'),
+                for (final addon in lyricsAddons)
+                  (value: addon.id, label: addonService.displayNameFor(addon)),
+              ],
+              onSelected: (val) => player
+                  .reloadLyricsWithProvider(val == '__auto__' ? null : val),
+            ),
+            const SizedBox(width: 6),
+          ],
+          // Transliteration dropdown (Original / Romanised / Devanagari)
+          _OverlayDropdownPill<String>(
+            tooltip: 'Transliteration',
+            label: LyricsScriptService.shortLabelFor(settings.lyricsScriptMode),
+            isActive: settings.lyricsScriptMode != 'original',
+            isDark: isDark,
+            fg: fg,
+            bg: bg,
+            loading: scriptLoading,
+            selectedValue: settings.lyricsScriptMode,
+            items: [
+              for (final m in LyricsScriptService.modes)
+                (value: m.id, label: m.label),
+            ],
+            onSelected: settings.setLyricsScriptMode,
+          ),
+          const SizedBox(width: 6),
           // Word-sync icon toggle
           Tooltip(
             message: settings.wordSyncedLyrics
@@ -602,15 +796,22 @@ class _LyricsQuickBar extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: settings.wordSyncedLyrics
-                      ? AppTheme.primaryGreen.withValues(alpha: 0.18)
+                      ? Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withValues(alpha: 0.18)
                       : bg,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Icon(
-                  Icons.subtitles_rounded,
+                  settings.uiStyle == AppUiStyle.aurora
+                      ? Broken.subtitle
+                      : settings.uiStyle == AppUiStyle.mornye
+                          ? CupertinoIcons.captions_bubble
+                          : Icons.subtitles_rounded,
                   size: 16,
                   color: settings.wordSyncedLyrics
-                      ? AppTheme.primaryGreen
+                      ? Theme.of(context).colorScheme.primary
                       : fg,
                 ),
               ),
@@ -619,13 +820,204 @@ class _LyricsQuickBar extends StatelessWidget {
           if (onClose != null) ...[
             const SizedBox(width: 6),
             IconButton(
-              icon: const Icon(Icons.close_rounded, size: 20),
+              icon: Icon(
+                  settings.uiStyle == AppUiStyle.mornye
+                      ? CupertinoIcons.xmark
+                      : Icons.close_rounded,
+                  size: 20),
               color: fg,
               tooltip: 'Close Lyrics (Esc)',
               onPressed: onClose,
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _OverlayDropdownPill<T> extends StatefulWidget {
+  final String tooltip;
+  final String label;
+  final bool isActive;
+  final bool isDark;
+  final Color fg;
+  final Color bg;
+  final bool loading;
+  final T selectedValue;
+  final List<({T value, String label})> items;
+  final ValueChanged<T> onSelected;
+
+  const _OverlayDropdownPill({
+    required this.tooltip,
+    required this.label,
+    required this.isActive,
+    required this.isDark,
+    required this.fg,
+    required this.bg,
+    this.loading = false,
+    required this.selectedValue,
+    required this.items,
+    required this.onSelected,
+  });
+
+  @override
+  State<_OverlayDropdownPill<T>> createState() =>
+      _OverlayDropdownPillState<T>();
+}
+
+class _OverlayDropdownPillState<T> extends State<_OverlayDropdownPill<T>> {
+  OverlayEntry? _menuEntry;
+
+  void _closeMenu() {
+    _menuEntry?.remove();
+    _menuEntry = null;
+  }
+
+  void _openMenu() {
+    _closeMenu();
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final offset = box.localToGlobal(Offset.zero);
+    final size = box.size;
+    final screen = MediaQuery.sizeOf(context);
+    final primary = Theme.of(context).colorScheme.primary;
+    final menuBg = widget.isDark ? const Color(0xFF1E1F26) : Colors.white;
+    final textColor = widget.isDark ? Colors.white : Colors.black87;
+
+    const menuWidth = 190.0;
+    final left = (offset.dx + size.width - menuWidth)
+        .clamp(8.0, (screen.width - menuWidth - 8.0).clamp(8.0, screen.width));
+    final estimatedHeight = widget.items.length * 40.0 + 12.0;
+    final showAbove = offset.dy + size.height + estimatedHeight + 12 > screen.height;
+    final top = showAbove
+        ? (offset.dy - estimatedHeight - 6).clamp(8.0, screen.height)
+        : offset.dy + size.height + 6;
+
+    _menuEntry = OverlayEntry(
+      builder: (_) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _closeMenu,
+            ),
+          ),
+          Positioned(
+            left: left,
+            top: top,
+            width: menuWidth,
+            child: Material(
+              elevation: 10,
+              color: menuBg,
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final item in widget.items)
+                      InkWell(
+                        onTap: () {
+                          _closeMenu();
+                          widget.onSelected(item.value);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 9),
+                          child: Row(
+                            children: [
+                              if (widget.selectedValue == item.value)
+                                Icon(Icons.check_rounded,
+                                    size: 16, color: primary)
+                              else
+                                const SizedBox(width: 16),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight:
+                                        widget.selectedValue == item.value
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                    color: textColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    overlay.insert(_menuEntry!);
+  }
+
+  @override
+  void dispose() {
+    _closeMenu();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: widget.tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: _openMenu,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: widget.isActive
+                ? primary.withValues(alpha: 0.16)
+                : widget.bg,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.loading) ...[
+                SizedBox(
+                  width: 11,
+                  height: 11,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.8,
+                    color: primary,
+                  ),
+                ),
+                const SizedBox(width: 5),
+              ],
+              Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: widget.isActive ? primary : widget.fg,
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.arrow_drop_down_rounded,
+                size: 16,
+                color: widget.isActive ? primary : widget.fg,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

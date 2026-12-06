@@ -1,5 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/services/settings_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/mornye_theme.dart';
 
 /// A pair of colours picked from [seed], so the same title always gets the
 /// same placeholder.
@@ -93,7 +98,15 @@ class MediaCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(circle ? width : 12);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardRadiusValue = switch (uiStyle) {
+      AppUiStyle.beatboss => 12.0,
+      AppUiStyle.aurora => 16.0,
+      AppUiStyle.mornye => MornyeTheme.radiusCover,
+    };
+    final radius = BorderRadius.circular(circle ? width : cardRadiusValue);
 
     return RepaintBoundary(
       child: SizedBox(
@@ -116,13 +129,27 @@ class MediaCard extends StatelessWidget {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: radius,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.2),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
+                        border: uiStyle == AppUiStyle.mornye
+                            ? Border.all(
+                                color: MornyeTheme.hairlineBorder(isDark),
+                                width: 0.6,
+                              )
+                            : null,
+                        boxShadow: uiStyle == AppUiStyle.aurora
+                            ? [
+                                BoxShadow(
+                                  color: scheme.primary.withValues(alpha: 0.18),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ]
+                            : [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.2),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
                       ),
                       child: ClipRRect(
                         borderRadius: radius,

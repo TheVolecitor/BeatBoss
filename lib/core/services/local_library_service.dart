@@ -12,10 +12,12 @@ class LocalLibraryService extends ChangeNotifier {
   static const String _metaBoxName = 'local_libraries_meta';
   static const String _tracksBoxName = 'local_library_tracks';
   static const String _favoritesBoxName = 'local_favorites';
+  static const String _albumsBoxName = 'local_saved_albums';
 
   late Box _metaBox;
   late Box _tracksBox;
   late Box _favoritesBox;
+  late Box _albumsBox;
 
   bool _initialized = false;
   bool get isInitialized => _initialized;
@@ -26,6 +28,7 @@ class LocalLibraryService extends ChangeNotifier {
     _metaBox = await Hive.openBox(_metaBoxName);
     _tracksBox = await Hive.openBox(_tracksBoxName);
     _favoritesBox = await Hive.openBox(_favoritesBoxName);
+    _albumsBox = await Hive.openBox(_albumsBoxName);
 
     _initialized = true;
     notifyListeners();
@@ -70,7 +73,34 @@ class LocalLibraryService extends ChangeNotifier {
   Future<bool> updateLibrary(String libraryId, String newName) async {
     if (!_metaBox.containsKey(libraryId)) return false;
 
-    await _metaBox.put(libraryId, {'name': newName});
+    final existing = Map<String, dynamic>.from(
+        (_metaBox.get(libraryId) as Map?) ?? const {});
+    existing['name'] = newName;
+    await _metaBox.put(libraryId, existing);
+    notifyListeners();
+    return true;
+  }
+
+  String? getLibraryArtwork(String libraryId) {
+    if (!_initialized) return null;
+    final data = _metaBox.get(libraryId);
+    if (data is Map) {
+      final path = data['coverPath'] as String?;
+      if (path != null && path.isNotEmpty) return path;
+    }
+    return null;
+  }
+
+  Future<bool> setLibraryArtwork(String libraryId, String? coverPath) async {
+    if (!_initialized || !_metaBox.containsKey(libraryId)) return false;
+    final existing = Map<String, dynamic>.from(
+        (_metaBox.get(libraryId) as Map?) ?? const {});
+    if (coverPath == null || coverPath.isEmpty) {
+      existing.remove('coverPath');
+    } else {
+      existing['coverPath'] = coverPath;
+    }
+    await _metaBox.put(libraryId, existing);
     notifyListeners();
     return true;
   }
@@ -312,5 +342,53 @@ class LocalLibraryService extends ChangeNotifier {
       print('Import error: $e');
     }
     return 0; // Error or cancelled
+  }
+
+  // ========== SAVED ALBUMS ==========
+
+  bool isAlbumSaved(String albumId) {
+    if (!_initialized) return false;
+    return _albumsBox.containsKey(albumId);
+  }
+
+  List<Map<String, dynamic>> getSavedAlbums() {
+    if (!_initialized) return [];
+    final list = <Map<String, dynamic>>[];
+    for (final key in _albumsBox.keys) {
+      final raw = _albumsBox.get(key);
+      if (raw is Map) {
+        list.add(Map<String, dynamic>.from(raw));
+      }
+    }
+    list.sort((a, b) =>
+        ((b['savedAt'] as int?) ?? 0).compareTo((a['savedAt'] as int?) ?? 0));
+    return list;
+  }
+
+  Future<void> saveAlbum({
+    required String id,
+    required String addonId,
+    required String title,
+    String? artist,
+    String? artworkUrl,
+    required List<Track> tracks,
+  }) async {
+    if (!_initialized) return;
+    await _albumsBox.put(id, {
+      'id': id,
+      'addonId': addonId,
+      'title': title,
+      'artist': artist,
+      'artworkUrl': artworkUrl,
+      'savedAt': DateTime.now().millisecondsSinceEpoch,
+      'tracks': tracks.map((t) => t.toJson()).toList(),
+    });
+    notifyListeners();
+  }
+
+  Future<void> removeSavedAlbum(String albumId) async {
+    if (!_initialized) return;
+    await _albumsBox.delete(albumId);
+    notifyListeners();
   }
 }

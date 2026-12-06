@@ -1,14 +1,19 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/aurora_icons.dart';
+import '../../core/theme/mornye_theme.dart';
 import '../../core/services/addon_service.dart';
+import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/models/models.dart';
 import '../../core/models/addon_models.dart';
 import '../shared/track_list_tile.dart';
+import '../shared/track_menu.dart';
 import '../import/playlist_import_dialog.dart';
 import '../../core/services/history_service.dart';
 import 'package:silky_scroll/silky_scroll.dart';
@@ -31,6 +36,7 @@ class SearchScreenState extends State<SearchScreen> {
   AddonSearchResult? _results;
   bool _isLoading = false;
   String? _error;
+  String _searchFilter = 'all';
 
   @override
   void dispose() {
@@ -102,7 +108,11 @@ class SearchScreenState extends State<SearchScreen> {
               Row(
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.arrow_back),
+                    icon: Icon(switch (settings.uiStyle) {
+                      AppUiStyle.aurora => Broken.arrow_left_2,
+                      AppUiStyle.mornye => CupertinoIcons.back,
+                      AppUiStyle.beatboss => Icons.arrow_back,
+                    }),
                     color: isDark ? Colors.white : Colors.black,
                     onPressed: () => widget.onNavigate?.call(0),
                   ),
@@ -110,24 +120,56 @@ class SearchScreenState extends State<SearchScreen> {
                   Text(
                     AppStrings.of(context).search,
                     style: TextStyle(
+                      fontFamily: settings.uiStyle == AppUiStyle.mornye
+                          ? 'Google Sans Flex'
+                          : null,
                       color: isDark ? Colors.white : Colors.black,
-                      fontSize: 28,
+                      fontSize:
+                          settings.uiStyle == AppUiStyle.mornye ? 32 : 28,
                       fontWeight: FontWeight.bold,
+                      letterSpacing:
+                          settings.uiStyle == AppUiStyle.mornye ? -0.6 : 0,
                     ),
                   ),
                 ],
               ),
-              ElevatedButton.icon(
-                onPressed: () => PlaylistImportDialog.show(context),
-                icon: const Icon(Icons.playlist_add, color: Colors.black),
-                label: Text(AppStrings.of(context).importLabel.toUpperCase(),
-                    style: const TextStyle(
-                        color: Colors.black, fontWeight: FontWeight.bold)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen,
-                  foregroundColor: Colors.black,
+              if (settings.uiStyle == AppUiStyle.aurora)
+                FilledButton.tonalIcon(
+                  onPressed: () => PlaylistImportDialog.show(context),
+                  icon: const Icon(Broken.music_playlist, size: 18),
+                  label: Text(AppStrings.of(context).importLabel),
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                )
+              else
+                ElevatedButton.icon(
+                  onPressed: () => PlaylistImportDialog.show(context),
+                  icon: Icon(
+                    settings.uiStyle == AppUiStyle.mornye
+                        ? CupertinoIcons.plus_circle
+                        : Icons.playlist_add,
+                    color: settings.uiStyle == AppUiStyle.mornye
+                        ? Colors.white
+                        : Colors.black,
+                  ),
+                  label: Text(AppStrings.of(context).importLabel.toUpperCase(),
+                      style: TextStyle(
+                          color: settings.uiStyle == AppUiStyle.mornye
+                              ? Colors.white
+                              : Colors.black,
+                          fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: settings.uiStyle == AppUiStyle.mornye
+                        ? Theme.of(context).colorScheme.primary
+                        : AppTheme.primaryGreen,
+                    foregroundColor: settings.uiStyle == AppUiStyle.mornye
+                        ? Colors.white
+                        : Colors.black,
+                  ),
                 ),
-              ),
             ],
           ),
 
@@ -144,10 +186,29 @@ class SearchScreenState extends State<SearchScreen> {
             autofocus: true,
             decoration: InputDecoration(
               hintText: AppStrings.of(context).searchHint,
-              prefixIcon: const Icon(Icons.search),
+              filled: settings.uiStyle != AppUiStyle.beatboss,
+              fillColor: settings.uiStyle == AppUiStyle.mornye
+                  ? MornyeTheme.controlFill(isDark)
+                  : settings.uiStyle == AppUiStyle.aurora
+                      ? Theme.of(context).colorScheme.surfaceContainerHigh
+                      : null,
+              border: settings.uiStyle == AppUiStyle.beatboss
+                  ? null
+                  : OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                          settings.uiStyle == AppUiStyle.aurora ? 24 : 12),
+                      borderSide: BorderSide.none,
+                    ),
+              prefixIcon: Icon(switch (settings.uiStyle) {
+                AppUiStyle.aurora => Broken.search_normal_1,
+                AppUiStyle.mornye => CupertinoIcons.search,
+                AppUiStyle.beatboss => Icons.search,
+              }),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.clear),
+                      icon: Icon(settings.uiStyle == AppUiStyle.mornye
+                          ? CupertinoIcons.clear_circled_solid
+                          : Icons.clear),
                       onPressed: () {
                         _searchController.clear();
                         setState(() {
@@ -384,8 +445,18 @@ class SearchScreenState extends State<SearchScreen> {
     }
 
     // Map AddonTrack to Track for the player queue
-    final allMappedTracks = _results!.tracks.map((t) => _mapToAddonTrack(t)).toList();
-    
+    final allMappedTracks =
+        _results!.tracks.map((t) => _mapToAddonTrack(t)).toList();
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+
+    if (uiStyle == AppUiStyle.aurora) {
+      return _buildAuroraSearchResults(isDark, allMappedTracks);
+    }
+    if (uiStyle == AppUiStyle.mornye) {
+      return _buildMornyeSearchResults(isDark, allMappedTracks);
+    }
+
     // Split tracks into Top 3 and More
     final topTracks = allMappedTracks.take(3).toList();
     final moreTracks = allMappedTracks.length > 3 ? allMappedTracks.sublist(3) : <Track>[];
@@ -546,11 +617,330 @@ class SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  TextStyle _sectionStyle(bool isDark) => TextStyle(
-        color: isDark ? Colors.white : Colors.black,
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
-      );
+  Widget _buildSearchFilterBar(bool isDark, {required bool isAurora}) {
+    final scheme = Theme.of(context).colorScheme;
+    final filters = [
+      ('all', 'All'),
+      if (_results!.tracks.isNotEmpty) ('tracks', isAurora ? 'Tracks' : 'Songs'),
+      if (_results!.artists.isNotEmpty) ('artists', 'Artists'),
+      if (_results!.albums.isNotEmpty) ('albums', 'Albums'),
+      if (_results!.playlists.isNotEmpty) ('playlists', 'Playlists'),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        children: [
+          for (final (id, label) in filters) ...[
+            GestureDetector(
+              onTap: () => setState(() => _searchFilter = id),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  color: _searchFilter == id
+                      ? (isAurora
+                          ? scheme.primaryContainer
+                          : scheme.primary.withValues(alpha: 0.18))
+                      : (isAurora
+                          ? scheme.surfaceContainerHigh
+                          : MornyeTheme.controlFill(isDark)),
+                  borderRadius: BorderRadius.circular(isAurora ? 16 : 20),
+                  border: isAurora
+                      ? null
+                      : Border.all(
+                          color: _searchFilter == id
+                              ? scheme.primary.withValues(alpha: 0.6)
+                              : MornyeTheme.hairlineBorder(isDark),
+                          width: 0.6,
+                        ),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: _searchFilter == id
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    color: _searchFilter == id
+                        ? (isAurora ? scheme.onPrimaryContainer : scheme.primary)
+                        : (isDark ? Colors.white70 : Colors.black87),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAuroraSearchResults(bool isDark, List<Track> allMappedTracks) {
+    final scheme = Theme.of(context).colorScheme;
+    final player = context.read<AudioPlayerService>();
+    final showTracks = _searchFilter == 'all' || _searchFilter == 'tracks';
+    final showArtists = _searchFilter == 'all' || _searchFilter == 'artists';
+    final showAlbums = _searchFilter == 'all' || _searchFilter == 'albums';
+    final showPlaylists =
+        _searchFilter == 'all' || _searchFilter == 'playlists';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSearchFilterBar(isDark, isAurora: true),
+        Expanded(
+          child: SilkyScroll(
+            builder: (context, controller, physics, _) => CustomScrollView(
+              controller: controller,
+              physics: physics,
+              slivers: [
+                if (showTracks && allMappedTracks.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          Icon(Broken.music, size: 20, color: scheme.primary),
+                          const SizedBox(width: 8),
+                          Text(AppStrings.of(context).topResults,
+                              style: _sectionStyle(isDark)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cols = constraints.maxWidth >= 720 ? 2 : 1;
+                        const gap = 10.0;
+                        final w =
+                            (constraints.maxWidth - gap * (cols - 1)) / cols;
+                        final list = _searchFilter == 'tracks'
+                            ? allMappedTracks
+                            : allMappedTracks.take(6).toList();
+                        return Wrap(
+                          spacing: gap,
+                          runSpacing: gap,
+                          children: [
+                            for (int i = 0; i < list.length; i++)
+                              SizedBox(
+                                width: w,
+                                child: TrackListTile(
+                                  track: list[i],
+                                  tracks: allMappedTracks,
+                                  index: i,
+                                  showInfoText: true,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                ],
+                if (showArtists && _results!.artists.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: HorizontalScrollWrapper(
+                      title: AppStrings.of(context).artists,
+                      titleStyle: _sectionStyle(isDark),
+                      listHeight: 145,
+                      itemWidth: 100,
+                      itemSpacing: 15,
+                      builder: (context, c) => ListView.builder(
+                        controller: c,
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _results!.artists.length,
+                        itemBuilder: (context, i) => Padding(
+                          padding: const EdgeInsets.only(right: 15),
+                          child: AddonArtistCard(
+                              artist: _results!.artists[i], isDark: isDark),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                ],
+                if (showAlbums && _results!.albums.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: HorizontalScrollWrapper(
+                      title: AppStrings.of(context).albums,
+                      titleStyle: _sectionStyle(isDark),
+                      listHeight: 215,
+                      itemWidth: 144,
+                      itemSpacing: 14,
+                      builder: (context, c) => ListView.builder(
+                        controller: c,
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _results!.albums.length,
+                        itemBuilder: (context, i) => AddonAlbumCard(
+                            album: _results!.albums[i], isDark: isDark),
+                      ),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                ],
+                if (showPlaylists && _results!.playlists.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: HorizontalScrollWrapper(
+                      title: AppStrings.of(context).playlists,
+                      titleStyle: _sectionStyle(isDark),
+                      listHeight: 215,
+                      itemWidth: 144,
+                      itemSpacing: 14,
+                      builder: (context, c) => ListView.builder(
+                        controller: c,
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _results!.playlists.length,
+                        itemBuilder: (context, i) => AddonPlaylistCard(
+                            playlist: _results!.playlists[i], isDark: isDark),
+                      ),
+                    ),
+                  ),
+                ],
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMornyeSearchResults(bool isDark, List<Track> allMappedTracks) {
+    final showTracks = _searchFilter == 'all' || _searchFilter == 'tracks';
+    final showArtists = _searchFilter == 'all' || _searchFilter == 'artists';
+    final showAlbums = _searchFilter == 'all' || _searchFilter == 'albums';
+    final showPlaylists =
+        _searchFilter == 'all' || _searchFilter == 'playlists';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSearchFilterBar(isDark, isAurora: false),
+        Expanded(
+          child: SilkyScroll(
+            builder: (context, controller, physics, _) => CustomScrollView(
+              controller: controller,
+              physics: physics,
+              slivers: [
+                if (showTracks && allMappedTracks.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          Text(
+                            _searchFilter == 'tracks'
+                                ? 'Songs'
+                                : AppStrings.of(context).topResults,
+                            style: _sectionStyle(isDark),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            CupertinoIcons.chevron_forward,
+                            size: 16,
+                            color: isDark ? Colors.white38 : Colors.black38,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => TrackListTile(
+                        track: allMappedTracks[index],
+                        tracks: allMappedTracks,
+                        index: index,
+                        showInfoText: true,
+                      ),
+                      childCount: _searchFilter == 'tracks'
+                          ? allMappedTracks.length
+                          : allMappedTracks.take(5).length,
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 26)),
+                ],
+                if (showArtists && _results!.artists.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: HorizontalScrollWrapper(
+                      title: AppStrings.of(context).artists,
+                      titleStyle: _sectionStyle(isDark),
+                      listHeight: 145,
+                      itemWidth: 100,
+                      itemSpacing: 15,
+                      builder: (context, c) => ListView.builder(
+                        controller: c,
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _results!.artists.length,
+                        itemBuilder: (context, i) => Padding(
+                          padding: const EdgeInsets.only(right: 15),
+                          child: AddonArtistCard(
+                              artist: _results!.artists[i], isDark: isDark),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 26)),
+                ],
+                if (showAlbums && _results!.albums.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: HorizontalScrollWrapper(
+                      title: AppStrings.of(context).albums,
+                      titleStyle: _sectionStyle(isDark),
+                      listHeight: 215,
+                      itemWidth: 144,
+                      itemSpacing: 14,
+                      builder: (context, c) => ListView.builder(
+                        controller: c,
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _results!.albums.length,
+                        itemBuilder: (context, i) => AddonAlbumCard(
+                            album: _results!.albums[i], isDark: isDark),
+                      ),
+                    ),
+                  ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 26)),
+                ],
+                if (showPlaylists && _results!.playlists.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: HorizontalScrollWrapper(
+                      title: AppStrings.of(context).playlists,
+                      titleStyle: _sectionStyle(isDark),
+                      listHeight: 215,
+                      itemWidth: 144,
+                      itemSpacing: 14,
+                      builder: (context, c) => ListView.builder(
+                        controller: c,
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _results!.playlists.length,
+                        itemBuilder: (context, i) => AddonPlaylistCard(
+                            playlist: _results!.playlists[i], isDark: isDark),
+                      ),
+                    ),
+                  ),
+                ],
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  TextStyle _sectionStyle(bool isDark) {
+    final uiStyle = context.read<SettingsService>().uiStyle;
+    return TextStyle(
+      fontFamily: uiStyle == AppUiStyle.mornye ? 'Google Sans Flex' : null,
+      color: isDark ? Colors.white : Colors.black,
+      fontSize: uiStyle == AppUiStyle.mornye ? 21 : 20,
+      fontWeight: FontWeight.w700,
+      letterSpacing: uiStyle == AppUiStyle.mornye ? -0.3 : 0,
+    );
+  }
 }
 
 class AddonAlbumCard extends StatelessWidget {
@@ -561,6 +951,56 @@ class AddonAlbumCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final scheme = Theme.of(context).colorScheme;
+    final coverRadius = switch (uiStyle) {
+      AppUiStyle.aurora => 16.0,
+      AppUiStyle.mornye => 10.0,
+      AppUiStyle.beatboss => 12.0,
+    };
+
+    final artwork = Container(
+      width: uiStyle == AppUiStyle.aurora ? 124 : 140,
+      height: uiStyle == AppUiStyle.aurora ? 124 : 140,
+      decoration: BoxDecoration(
+        color: isDark ? Colors.white10 : Colors.black12,
+        borderRadius: BorderRadius.circular(coverRadius),
+        border: uiStyle == AppUiStyle.mornye
+            ? Border.all(
+                color: MornyeTheme.hairlineBorder(isDark),
+                width: 0.5,
+              )
+            : null,
+        boxShadow: uiStyle == AppUiStyle.mornye
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.12),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+              ]
+            : null,
+      ),
+      child: album.artworkURL != null
+          ? Hero(
+              tag: album.id,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(coverRadius),
+                child: CachedNetworkImage(
+                  imageUrl: album.artworkURL!,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 400,
+                  placeholder: (context, url) =>
+                      const Center(child: CircularProgressIndicator()),
+                  errorWidget: (context, url, error) =>
+                      const Icon(Icons.error),
+                ),
+              ),
+            )
+          : const Icon(Icons.album, size: 60, color: Colors.white24),
+    );
+
     return GestureDetector(
       onTap: () {
         Navigator.push(
@@ -577,36 +1017,21 @@ class AddonAlbumCard extends StatelessWidget {
         );
       },
       child: Container(
-        width: 140,
-        margin: const EdgeInsets.only(right: 15),
+        width: 144,
+        margin: const EdgeInsets.only(right: 14),
+        padding: uiStyle == AppUiStyle.aurora
+            ? const EdgeInsets.all(10)
+            : EdgeInsets.zero,
+        decoration: uiStyle == AppUiStyle.aurora
+            ? BoxDecoration(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(20),
+              )
+            : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 140,
-              height: 140,
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white10 : Colors.black12,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: album.artworkURL != null
-                  ? Hero(
-                      tag: album.id,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: CachedNetworkImage(
-                          imageUrl: album.artworkURL!,
-                          fit: BoxFit.cover,
-                          memCacheWidth: 400,
-                          placeholder: (context, url) =>
-                              const Center(child: CircularProgressIndicator()),
-                          errorWidget: (context, url, error) =>
-                              const Icon(Icons.error),
-                        ),
-                      ),
-                    )
-                  : const Icon(Icons.album, size: 60, color: Colors.white24),
-            ),
+            artwork,
             const SizedBox(height: 8),
             Text(
               album.title,

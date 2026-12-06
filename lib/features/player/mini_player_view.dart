@@ -15,6 +15,8 @@ class MiniPlayerView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final tray = context.read<DesktopTrayService>();
     final player = context.read<AudioPlayerService>();
     final s = AppStrings.of(context);
@@ -34,7 +36,7 @@ class MiniPlayerView extends StatelessWidget {
     );
 
     final track = snap.track;
-    final bg = isDark ? AppTheme.darkCard : AppTheme.lightCard;
+    final bg = AppTheme.cardBackground(isDark, uiStyle);
     final fg = isDark ? Colors.white : Colors.black87;
     final muted = isDark ? Colors.white60 : Colors.black54;
 
@@ -93,6 +95,33 @@ class MiniPlayerView extends StatelessWidget {
                     isDark: isDark,
                   ),
                 ],
+              ),
+              // Generous 12px left/right edge hitboxes for horizontal window resizing
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 12,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeLeftRight,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onPanStart: (_) => tray.startResizingLeft(),
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: 12,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeLeftRight,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onPanStart: (_) => tray.startResizingRight(),
+                  ),
+                ),
               ),
               Positioned(
                 right: 10,
@@ -373,32 +402,48 @@ class MiniPlayerView extends StatelessWidget {
           onPressed: track != null ? player.previousTrack : null,
         ),
         const SizedBox(width: 6),
-        Material(
-          color: AppTheme.primaryGreen,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: track != null ? player.togglePlayPause : null,
-            child: SizedBox(
-              width: 32,
-              height: 32,
-              child: isBuffering
-                  ? const Padding(
-                      padding: EdgeInsets.all(8),
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.black,
-                      ),
-                    )
-                  : Icon(
-                      isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      color: Colors.black,
-                      size: 20,
-                    ),
-            ),
-          ),
+        Builder(
+          builder: (context) {
+            final uiStyle =
+                context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+            final isAurora = uiStyle == AppUiStyle.aurora;
+            final isMornye = uiStyle == AppUiStyle.mornye;
+            final iconFg = isMornye ? fg : Colors.black;
+            return Material(
+              color: isMornye
+                  ? fg.withValues(alpha: 0.12)
+                  : AppTheme.primaryGreen,
+              shape: isAurora
+                  ? RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10))
+                  : const CircleBorder(),
+              child: InkWell(
+                borderRadius:
+                    isAurora ? BorderRadius.circular(10) : null,
+                customBorder: isAurora ? null : const CircleBorder(),
+                onTap: track != null ? player.togglePlayPause : null,
+                child: SizedBox(
+                  width: 32,
+                  height: 32,
+                  child: isBuffering
+                      ? Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: iconFg,
+                          ),
+                        )
+                      : Icon(
+                          isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          color: iconFg,
+                          size: 20,
+                        ),
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(width: 6),
         IconButton(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/widgets.dart';
 
@@ -67,13 +69,24 @@ class HomeController extends ChangeNotifier {
   });
 
   final Set<String> _prewarmedUrls = {};
+  static const int _maxPrewarmCovers = 16;
 
   void _prewarmCover(String url) {
-    if (_disposed || !_prewarmedUrls.add(url)) return;
-    try {
-      CachedNetworkImageProvider(url, maxWidth: 300)
-          .resolve(ImageConfiguration.empty);
-    } catch (_) {}
+    if (_disposed ||
+        _prewarmedUrls.length >= _maxPrewarmCovers ||
+        !_prewarmedUrls.add(url)) {
+      return;
+    }
+    // Defer image pre-warming past initial frame layout so Windows startup
+    // doesn't saturate the UI/raster thread decoding dozens of covers at once.
+    final delayMs = 250 + (_prewarmedUrls.length * 40);
+    unawaited(Future.delayed(Duration(milliseconds: delayMs), () {
+      if (_disposed) return;
+      try {
+        CachedNetworkImageProvider(url, maxWidth: 300)
+            .resolve(ImageConfiguration.empty);
+      } catch (_) {}
+    }));
   }
 
   ResolvedShelf _newShelf() => ResolvedShelf(

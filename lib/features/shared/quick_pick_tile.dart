@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../core/services/settings_service.dart';
+import '../../core/theme/app_theme.dart';
 import 'media_card.dart';
 
 /// Number of quick-pick columns for a given screen width.
@@ -29,10 +32,26 @@ class QuickPickTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = switch (uiStyle) {
+      AppUiStyle.aurora => 14.0,
+      AppUiStyle.mornye => 10.0,
+      AppUiStyle.beatboss => 8.0,
+    };
 
     return Material(
       color: scheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: uiStyle == AppUiStyle.mornye
+            ? BorderSide(
+                color: (isDark ? Colors.white : Colors.black)
+                    .withValues(alpha: 0.08),
+                width: 0.5,
+              )
+            : BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,

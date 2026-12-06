@@ -29,6 +29,9 @@ import 'audio_stats_dialog.dart';
 import 'desktop_fullscreen_player.dart';
 import 'player_seekbar.dart';
 import 'now_playing_actions.dart';
+import 'styles/aurora_players.dart';
+import 'styles/mornye_players.dart';
+import 'visualizer_screen.dart';
 
 /// Player Bar - bottom player controls matching original exactly
 class PlayerBar extends StatefulWidget {
@@ -136,8 +139,13 @@ class _PlayerBarState extends State<PlayerBar> {
     final track =
         context.select<AudioPlayerService, Track?>((p) => p.currentTrack);
     final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isMobile = screenWidth < 768;
+    final mediaSize = MediaQuery.sizeOf(context);
+    final screenWidth = mediaSize.width;
+    final platform = Theme.of(context).platform;
+    final isPhone = (platform == TargetPlatform.android ||
+            platform == TargetPlatform.iOS) &&
+        mediaSize.shortestSide < 600;
+    final isMobile = isPhone || screenWidth < 768;
 
     if (track == null) {
       return const SizedBox.shrink();
@@ -145,16 +153,74 @@ class _PlayerBarState extends State<PlayerBar> {
 
     final bottomInset =
         widget.avoidBottomInset ? MediaQuery.of(context).viewPadding.bottom : 0.0;
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final barHeight = (isMobile ? 60.0 : 72.0) + bottomInset;
+
+    if (uiStyle == AppUiStyle.aurora) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          isMobile ? 8 : 12,
+          0,
+          isMobile ? 8 : 12,
+          (widget.avoidBottomInset ? 6 : 4) + bottomInset,
+        ),
+        child: SizedBox(
+          height: isMobile ? 60 : 74,
+          child: isMobile
+              ? AuroraMobileMiniBar(
+                  track: track,
+                  player: player,
+                  isDark: isDark,
+                )
+              : AuroraDesktopBar(
+                  track: track,
+                  player: player,
+                  isDark: isDark,
+                  isLyricsOpen: _lyricsOverlay != null,
+                  onLyricsTap: () => _toggleLyrics(context, isDark),
+                  onCloseLyrics: _removeLyricsOverlay,
+                ),
+        ),
+      );
+    }
+
+    if (uiStyle == AppUiStyle.mornye) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          isMobile ? 8 : 12,
+          0,
+          isMobile ? 8 : 12,
+          (widget.avoidBottomInset ? 6 : 4) + bottomInset,
+        ),
+        child: SizedBox(
+          height: isMobile ? 60 : 74,
+          child: isMobile
+              ? MornyeMobileMiniBar(
+                  track: track,
+                  player: player,
+                  isDark: isDark,
+                )
+              : MornyeDesktopBar(
+                  track: track,
+                  player: player,
+                  isDark: isDark,
+                  isLyricsOpen: _lyricsOverlay != null,
+                  onLyricsTap: () => _toggleLyrics(context, isDark),
+                  onCloseLyrics: _removeLyricsOverlay,
+                ),
+        ),
+      );
+    }
 
     return Container(
-      height: (isMobile ? 60 : 72) + bottomInset, // 72 on desktop to fix overflow
+      height: barHeight,
       padding: EdgeInsets.only(bottom: bottomInset),
       decoration: BoxDecoration(
-        color:
-            (isDark ? AppTheme.darkCard : AppTheme.lightCard).withOpacity(0.95),
+        color: (isDark ? AppTheme.darkCard : AppTheme.lightCard)
+            .withValues(alpha: 0.95),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.2),
+            color: Colors.black.withValues(alpha: 0.2),
             blurRadius: 10,
             offset: const Offset(0, -2),
           ),
@@ -355,10 +421,19 @@ class _DesktopPlayerBar extends StatelessWidget {
                         localLibrary.toggleFavourite(track,
                             addonService: context.read<AddonService>());
                       },
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                       constraints: const BoxConstraints(),
                     );
                   },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.playlist_add_rounded),
+                  color: secondaryColor,
+                  iconSize: 22,
+                  tooltip: AppStrings.of(context).addToLibrary,
+                  onPressed: () => showAddTracksToLibrarySheet(context, [track]),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  constraints: const BoxConstraints(),
                 ),
               ],
             ),
@@ -408,28 +483,46 @@ class _DesktopPlayerBar extends StatelessWidget {
                       const SizedBox(width: 15),
                       InkWell(
                         onTap: player.togglePlayPause,
-                        borderRadius: BorderRadius.circular(30),
+                        borderRadius: BorderRadius.circular(
+                            settings.uiStyle == AppUiStyle.aurora ? 11 : 30),
                         child: Container(
                           margin: const EdgeInsets.symmetric(horizontal: 5),
                           width: 34,
                           height: 34,
                           decoration: BoxDecoration(
-                              color: AppTheme.primaryGreen,
-                              shape: BoxShape.circle),
+                            color: settings.uiStyle == AppUiStyle.mornye
+                                ? (isDark
+                                    ? Colors.white.withValues(alpha: 0.12)
+                                    : Colors.black.withValues(alpha: 0.08))
+                                : AppTheme.primaryGreen,
+                            shape: settings.uiStyle == AppUiStyle.aurora
+                                ? BoxShape.rectangle
+                                : BoxShape.circle,
+                            borderRadius: settings.uiStyle == AppUiStyle.aurora
+                                ? BorderRadius.circular(11)
+                                : null,
+                          ),
                           child: player.isBuffering
-                              ? const Center(
+                              ? Center(
                                   child: SizedBox(
                                     width: 18,
                                     height: 18,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2.5,
-                                      color: Colors.black,
+                                      color:
+                                          settings.uiStyle == AppUiStyle.mornye
+                                              ? textColor
+                                              : Colors.black,
                                     ),
                                   ),
                                 )
                               : Icon(
-                                  player.isPlaying ? Icons.pause : Icons.play_arrow,
-                                  color: Colors.black,
+                                  player.isPlaying
+                                      ? Icons.pause
+                                      : Icons.play_arrow,
+                                  color: settings.uiStyle == AppUiStyle.mornye
+                                      ? textColor
+                                      : Colors.black,
                                   size: 20,
                                 ),
                         ),
@@ -833,31 +926,53 @@ class _MobilePlayerBar extends StatelessWidget {
                     );
                   },
                 ),
-                InkWell(
-                    onTap: player.togglePlayPause,
-                    borderRadius: BorderRadius.circular(20),
-                    child: Container(
+                Builder(
+                  builder: (context) {
+                    final uiStyle = context.select<SettingsService, AppUiStyle>(
+                        (s) => s.uiStyle);
+                    final isMornye = uiStyle == AppUiStyle.mornye;
+                    final isAurora = uiStyle == AppUiStyle.aurora;
+                    final iconFg = isMornye ? textColor : Colors.black;
+                    return InkWell(
+                      onTap: player.togglePlayPause,
+                      borderRadius: BorderRadius.circular(isAurora ? 12 : 20),
+                      child: Container(
                         margin: const EdgeInsets.symmetric(horizontal: 8),
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
-                            color: AppTheme.primaryGreen,
-                            shape: BoxShape.circle),
+                          color: isMornye
+                              ? (isDark
+                                  ? Colors.white.withValues(alpha: 0.12)
+                                  : Colors.black.withValues(alpha: 0.08))
+                              : AppTheme.primaryGreen,
+                          shape:
+                              isAurora ? BoxShape.rectangle : BoxShape.circle,
+                          borderRadius:
+                              isAurora ? BorderRadius.circular(12) : null,
+                        ),
                         child: player.isBuffering
-                            ? const Center(
+                            ? Center(
                                 child: SizedBox(
                                   width: 18,
                                   height: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2.5,
-                                    color: Colors.black,
+                                    color: iconFg,
                                   ),
                                 ),
                               )
                             : Icon(
-                                player.isPlaying ? Icons.pause : Icons.play_arrow,
-                                color: Colors.black,
-                                size: 22))),
+                                player.isPlaying
+                                    ? Icons.pause
+                                    : Icons.play_arrow,
+                                color: iconFg,
+                                size: 22,
+                              ),
+                      ),
+                    );
+                  },
+                ),
                 IconButton(
                   icon: Icon(
                     player.isPodcastPlaying
@@ -967,21 +1082,32 @@ class _ExpandedMobilePlayer extends StatelessWidget {
       maxChildSize: 1.0,
       snap: true,
       builder: (context, scrollController) {
-        final screenWidth = MediaQuery.of(context).size.width;
-        final screenHeight = MediaQuery.of(context).size.height;
+        final mediaSize = MediaQuery.sizeOf(context);
+        final screenWidth = mediaSize.width;
+        final screenHeight = mediaSize.height;
         final viewPadding = MediaQuery.of(context).viewPadding;
         final availableHeight =
             screenHeight - viewPadding.top - viewPadding.bottom;
+        final isLandscapeMobile =
+            screenWidth > screenHeight && mediaSize.shortestSide < 700;
         final isSmallScreen = availableHeight < 680;
 
         // Keep cover art as big as possible while guaranteeing all controls
         // (including the bottom Favourite row) stay inside the viewport bounds.
         final maxArtFromWidth = (screenWidth - 28).clamp(200.0, 420.0);
         final maxArtFromHeight = (availableHeight - 325.0).clamp(200.0, 420.0);
-        final artSize = math.min(maxArtFromWidth, maxArtFromHeight);
-        final titleFontSize = isSmallScreen ? 20.0 : 24.0;
-        final artistFontSize = isSmallScreen ? 14.0 : 17.0;
-        final sectionSpacing = isSmallScreen ? 8.0 : 14.0;
+        final artSize = isLandscapeMobile
+            ? (availableHeight - 32).clamp(150.0, 270.0)
+            : math.min(maxArtFromWidth, maxArtFromHeight);
+        final titleFontSize = isLandscapeMobile
+            ? 19.0
+            : (isSmallScreen ? 20.0 : 24.0);
+        final artistFontSize = isLandscapeMobile
+            ? 14.0
+            : (isSmallScreen ? 14.0 : 17.0);
+        final sectionSpacing = isLandscapeMobile
+            ? 6.0
+            : (isSmallScreen ? 8.0 : 14.0);
 
         return AnimatedArtworkScope(
           track: track,
@@ -1030,33 +1156,74 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ArtworkGradient(
-                    scheme: scheme,
-                    base: isDark
-                        ? AppTheme.darkBackground
-                        : AppTheme.lightBackground,
-                    opacity: settings.playerShowBgArt
-                        ? settings.playerGradientOpacity
-                        : 1.0,
-                    child: SingleChildScrollView(
-              controller: scrollController,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: screenHeight,
-                ),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      20,
-                      10 + viewPadding.top,
-                      20,
-                      12 + viewPadding.bottom),
-                  child: Column(
+                  Builder(
+                    builder: (context) {
+                      final artBox = SizedBox(
+                    height: artSize,
+                    child: Center(
+                      child: Container(
+                        width: artSize,
+                        height: artSize,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(
+                              settings.uiStyle == AppUiStyle.mornye
+                                  ? 12.0
+                                  : settings.playerArtRadius),
+                          boxShadow: settings.uiStyle == AppUiStyle.aurora
+                              ? [
+                                  BoxShadow(
+                                    color: scheme.primary
+                                        .withValues(alpha: 0.36),
+                                    blurRadius: 28,
+                                    offset: const Offset(0, 12),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            _YtmFullResArt(
+                              key: ValueKey(track.id),
+                              track: track,
+                              size: artSize,
+                              borderRadius:
+                                  settings.uiStyle == AppUiStyle.mornye
+                                      ? 12.0
+                                      : settings.playerArtRadius,
+                            ),
+                            AnimatedArtworkSurface(
+                              controller: animController,
+                              fit: BoxFit.cover,
+                              borderRadius: BorderRadius.circular(
+                                  settings.uiStyle == AppUiStyle.mornye
+                                      ? 12.0
+                                      : settings.playerArtRadius),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+
+                  final detailsColumn = Column(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      // Top row: drag handle + 3-dot menu
+                      // Top row: visualiser button + drag handle + 3-dot menu
                       Row(
                         children: [
-                          const SizedBox(width: 48),
+                          IconButton(
+                            tooltip: 'Visualiser',
+                            icon: Icon(
+                              Icons.graphic_eq_rounded,
+                              color: secondaryColor,
+                            ),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const VisualizerScreen(),
+                              ),
+                            ),
+                          ),
                           Expanded(
                             child: Center(
                               child: Container(
@@ -1172,41 +1339,26 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                         ],
                       ),
 
-                      // Bigger Cover Art
-                      SizedBox(
-                          height: artSize,
-                          child: Center(
-                              child: SizedBox(
-                                width: artSize,
-                                height: artSize,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    _YtmFullResArt(
-                                      key: ValueKey(track.id),
-                                      track: track,
-                                      size: artSize,
-                                      borderRadius: settings.playerArtRadius,
-                                    ),
-                                    AnimatedArtworkSurface(
-                                      controller: animController,
-                                      fit: BoxFit.cover,
-                                      borderRadius: BorderRadius.circular(
-                                          settings.playerArtRadius),
-                                    ),
-                                  ],
-                                ),
-                              ))),
-                      SizedBox(height: sectionSpacing),
+                      // Bigger Cover Art (portrait only; in landscape it sits on the left)
+                      if (!isLandscapeMobile) ...[
+                        artBox,
+                        SizedBox(height: sectionSpacing),
+                      ],
 
                       // Info + Addon/Quality Markers
                       Column(
+                        crossAxisAlignment:
+                            settings.uiStyle == AppUiStyle.mornye
+                                ? CrossAxisAlignment.start
+                                : CrossAxisAlignment.center,
                         children: [
                           SizedBox(
                             width: double.infinity,
                             child: MarqueeText(
                               track.title,
-                              textAlign: TextAlign.center,
+                              textAlign: settings.uiStyle == AppUiStyle.mornye
+                                  ? TextAlign.left
+                                  : TextAlign.center,
                               style: TextStyle(
                                   color: textColor,
                                   fontSize: titleFontSize,
@@ -1220,7 +1372,9 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                               width: double.infinity,
                               child: MarqueeText(
                                 track.artist,
-                                textAlign: TextAlign.center,
+                                textAlign: settings.uiStyle == AppUiStyle.mornye
+                                    ? TextAlign.left
+                                    : TextAlign.center,
                                 style: TextStyle(
                                   color: secondaryColor,
                                   fontSize: artistFontSize,
@@ -1334,28 +1488,106 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     seconds: settings.podcastBackwardSeconds))
                                 : player.previousTrack,
                           ),
-                          FloatingActionButton(
-                            heroTag: 'play_pause_fab', // Unique tag
-                            backgroundColor: scheme.primary,
-                            onPressed: player.togglePlayPause,
-                            child: player.isBuffering
-                                ? Center(
-                                    child: SizedBox(
-                                      width: 24,
-                                      height: 24,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 3,
-                                        color: scheme.onPrimary,
-                                      ),
+                          if (settings.uiStyle == AppUiStyle.aurora)
+                            InkWell(
+                              onTap: player.togglePlayPause,
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 64,
+                                height: 64,
+                                decoration: BoxDecoration(
+                                  color: scheme.primary,
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color:
+                                          scheme.primary.withValues(alpha: 0.35),
+                                      blurRadius: 16,
+                                      offset: const Offset(0, 6),
                                     ),
-                                  )
-                                : Icon(
-                                    player.isPlaying
-                                        ? Icons.pause
-                                        : Icons.play_arrow,
-                                    color: scheme.onPrimary,
-                                    size: 42), // Increased
-                          ),
+                                  ],
+                                ),
+                                child: player.isBuffering
+                                    ? Center(
+                                        child: SizedBox(
+                                          width: 24,
+                                          height: 24,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 3,
+                                            color: scheme.onPrimary,
+                                          ),
+                                        ),
+                                      )
+                                    : Icon(
+                                        player.isPlaying
+                                            ? Icons.pause
+                                            : Icons.play_arrow,
+                                        color: scheme.onPrimary,
+                                        size: 38,
+                                      ),
+                              ),
+                            )
+                          else if (settings.uiStyle == AppUiStyle.mornye)
+                            InkWell(
+                              onTap: player.togglePlayPause,
+                              borderRadius: BorderRadius.circular(36),
+                              child: Container(
+                                width: 66,
+                                height: 66,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.14)
+                                      : Colors.black.withValues(alpha: 0.08),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? Colors.white.withValues(alpha: 0.18)
+                                        : Colors.black.withValues(alpha: 0.12),
+                                  ),
+                                ),
+                                child: player.isBuffering
+                                    ? Center(
+                                        child: SizedBox(
+                                          width: 24,
+                                          height: 24,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 3,
+                                            color: textColor,
+                                          ),
+                                        ),
+                                      )
+                                    : Icon(
+                                        player.isPlaying
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        color: textColor,
+                                        size: 40,
+                                      ),
+                              ),
+                            )
+                          else
+                            FloatingActionButton(
+                              heroTag: 'play_pause_fab', // Unique tag
+                              backgroundColor: scheme.primary,
+                              onPressed: player.togglePlayPause,
+                              child: player.isBuffering
+                                  ? Center(
+                                      child: SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 3,
+                                          color: scheme.onPrimary,
+                                        ),
+                                      ),
+                                    )
+                                  : Icon(
+                                      player.isPlaying
+                                          ? Icons.pause
+                                          : Icons.play_arrow,
+                                      color: scheme.onPrimary,
+                                      size: 42), // Increased
+                            ),
                           IconButton(
                             icon: Icon(
                               player.isPodcastPlaying
@@ -1443,6 +1675,17 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                           Expanded(
                             child: Center(
                               child: IconButton(
+                                icon: Icon(Icons.playlist_add_rounded,
+                                    color: secondaryColor),
+                                tooltip: AppStrings.of(context).addToLibrary,
+                                onPressed: () =>
+                                    showAddTracksToLibrarySheet(context, [track]),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Center(
+                              child: IconButton(
                                 icon: Icon(Icons.queue_music,
                                     color: secondaryColor),
                                 tooltip: 'Queue',
@@ -1459,11 +1702,61 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                         ],
                       ),
                     ],
+                  );
+
+                  return ArtworkGradient(
+                    scheme: scheme,
+                    base: isDark
+                        ? AppTheme.darkBackground
+                        : AppTheme.lightBackground,
+                    opacity: settings.playerShowBgArt
+                        ? settings.playerGradientOpacity
+                        : 1.0,
+                    child: isLandscapeMobile
+                        ? Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              20 + viewPadding.left,
+                              10 + viewPadding.top,
+                              20 + viewPadding.right,
+                              10 + viewPadding.bottom,
+                            ),
+                            child: Row(
+                              children: [
+                                Center(child: artBox),
+                                const SizedBox(width: 24),
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    controller: scrollController,
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minHeight: availableHeight - 20,
+                                      ),
+                                      child: detailsColumn,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            controller: scrollController,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: screenHeight,
+                              ),
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                    20,
+                                    10 + viewPadding.top,
+                                    20,
+                                    12 + viewPadding.bottom),
+                                child: detailsColumn,
+                              ),
+                            ),
+                          ),
+                  );
+                    },
                   ),
-                ),
-              ),
-            ),
-          ),
                 ],
               ),
             ),

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/l10n/app_strings.dart';
+import '../../../core/services/settings_service.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/mornye_theme.dart';
 
 String greetingFor(DateTime now, [AppStrings? s]) {
   if (now.hour < 12) return s?.goodMorning ?? 'Good morning';
@@ -40,12 +44,26 @@ class ConnectBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final s = AppStrings.of(context);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
+        color: uiStyle == AppUiStyle.beatboss
+            ? scheme.surfaceContainerHighest
+            : AppTheme.cardBackground(isDark, uiStyle),
+        borderRadius: BorderRadius.circular(
+            uiStyle == AppUiStyle.aurora ? 18 : 14),
+        border: uiStyle == AppUiStyle.mornye
+            ? Border.all(color: MornyeTheme.hairlineBorder(isDark), width: 0.6)
+            : uiStyle == AppUiStyle.aurora
+                ? Border.all(
+                    color: scheme.primary.withValues(alpha: 0.22),
+                    width: 1,
+                  )
+                : null,
       ),
       child: Row(
         children: [

@@ -1,12 +1,16 @@
 import 'dart:ui';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/aurora_icons.dart';
+import '../../core/theme/mornye_theme.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
+import '../../core/services/local_library_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/models/models.dart';
 import '../../core/models/addon_models.dart';
@@ -320,12 +324,13 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.watch<SettingsService>().isDarkMode;
+    final settings = context.watch<SettingsService>();
+    final isDark = settings.isDarkMode;
     final player = context.read<AudioPlayerService>();
     final isDesktop = MediaQuery.of(context).size.width >= 768;
 
     return Scaffold(
-      backgroundColor: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+      backgroundColor: AppTheme.shellBackground(isDark, settings.uiStyle),
       body: isDesktop
         ? _buildDesktopSplitPane(context, isDark, player)
         : _buildMobileView(context, isDark, player),
@@ -334,6 +339,15 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
   }
 
   Widget _buildDesktopSplitPane(BuildContext context, bool isDark, AudioPlayerService player) {
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final scheme = Theme.of(context).colorScheme;
+    final coverRadius = widget.type == AddonDetailType.artist
+        ? 120.0
+        : switch (uiStyle) {
+            AppUiStyle.aurora => 24.0,
+            AppUiStyle.mornye => 10.0,
+            AppUiStyle.beatboss => 16.0,
+          };
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -373,16 +387,83 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const BackButton(color: Colors.white),
+                          IconButton(
+                            onPressed: () => Navigator.maybePop(context),
+                            icon: Icon(
+                              switch (uiStyle) {
+                                AppUiStyle.aurora => Broken.arrow_left_2,
+                                AppUiStyle.mornye => CupertinoIcons.back,
+                                AppUiStyle.beatboss => Icons.arrow_back,
+                              },
+                              color: Colors.white,
+                            ),
+                          ),
                           if (_tracks.isNotEmpty)
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                if (widget.type == AddonDetailType.album)
+                                  Consumer<LocalLibraryService>(
+                                    builder: (context, local, _) {
+                                      final saved =
+                                          local.isAlbumSaved(widget.id);
+                                      return IconButton(
+                                        onPressed: () async {
+                                          if (saved) {
+                                            await local
+                                                .removeSavedAlbum(widget.id);
+                                            if (context.mounted) {
+                                              AppToast.show(context,
+                                                  'Removed album from library');
+                                            }
+                                          } else {
+                                            await local.saveAlbum(
+                                              id: widget.id,
+                                              addonId: widget.addonId,
+                                              title: _title ??
+                                                  widget.initialTitle ??
+                                                  'Album',
+                                              artist: _subtitle,
+                                              artworkUrl: _artwork,
+                                              tracks: _tracks,
+                                            );
+                                            if (context.mounted) {
+                                              AppToast.show(context,
+                                                  'Saved album to library');
+                                            }
+                                          }
+                                        },
+                                        icon: Icon(
+                                          uiStyle == AppUiStyle.mornye
+                                              ? (saved
+                                                  ? CupertinoIcons.bookmark_fill
+                                                  : CupertinoIcons.bookmark)
+                                              : (saved
+                                                  ? Icons.bookmark_added_rounded
+                                                  : Icons.bookmark_add_outlined),
+                                          color: saved
+                                              ? scheme.primary
+                                              : Colors.white,
+                                        ),
+                                        tooltip: saved
+                                            ? 'Remove saved album'
+                                            : 'Save album to library',
+                                      );
+                                    },
+                                  ),
                                 IconButton(
                                   onPressed: () => showAddTracksToLibrarySheet(
                                       context, _tracks),
-                                  icon: const Icon(Icons.library_add_rounded,
-                                      color: Colors.white),
+                                  icon: Icon(
+                                    switch (uiStyle) {
+                                      AppUiStyle.aurora => Broken.music_playlist,
+                                      AppUiStyle.mornye =>
+                                        CupertinoIcons.plus_square,
+                                      AppUiStyle.beatboss =>
+                                        Icons.library_add_rounded,
+                                    },
+                                    color: Colors.white,
+                                  ),
                                   tooltip: 'Add All to Library',
                                 ),
                                 IconButton(
@@ -393,8 +474,17 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                                           BatchDownloadDialog(tracks: _tracks),
                                     );
                                   },
-                                  icon: const Icon(Icons.download_rounded,
-                                      color: Colors.white),
+                                  icon: Icon(
+                                    switch (uiStyle) {
+                                      AppUiStyle.aurora =>
+                                        Broken.document_download,
+                                      AppUiStyle.mornye =>
+                                        CupertinoIcons.arrow_down_circle,
+                                      AppUiStyle.beatboss =>
+                                        Icons.download_rounded,
+                                    },
+                                    color: Colors.white,
+                                  ),
                                   style: IconButton.styleFrom(
                                     backgroundColor: Colors.transparent,
                                   ),
@@ -421,7 +511,15 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                                       offset: const Offset(0, 15),
                                     )
                                   ],
-                                  borderRadius: BorderRadius.circular(widget.type == AddonDetailType.artist ? 120 : 16),
+                                  borderRadius:
+                                      BorderRadius.circular(coverRadius),
+                                  border: uiStyle == AppUiStyle.mornye
+                                      ? Border.all(
+                                          color: MornyeTheme.hairlineBorder(
+                                              isDark),
+                                          width: 0.6,
+                                        )
+                                      : null,
                                   image: DecorationImage(
                                     image: CachedNetworkImageProvider(_artwork!, maxWidth: 400),
                                     fit: BoxFit.cover,
@@ -457,12 +555,17 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                               ),
                             const SizedBox(height: 8),
                             Text(
-                              _title ?? 'Loading...', 
-                              style: const TextStyle(
+                              _title ?? 'Loading...',
+                              style: TextStyle(
+                                fontFamily: uiStyle == AppUiStyle.mornye
+                                    ? 'Google Sans Flex'
+                                    : null,
                                 color: Colors.white,
                                 fontSize: 32,
                                 fontWeight: FontWeight.bold,
                                 height: 1.1,
+                                letterSpacing:
+                                    uiStyle == AppUiStyle.mornye ? -0.5 : 0,
                               ),
                               textAlign: TextAlign.center,
                               maxLines: 2,
@@ -479,14 +582,34 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                           child: ElevatedButton.icon(
                             onPressed: () => player.playAll(_tracks),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.primaryGreen,
-                              foregroundColor: Colors.black,
+                              backgroundColor: uiStyle == AppUiStyle.mornye
+                                  ? Colors.white
+                                  : scheme.primary,
+                              foregroundColor: uiStyle == AppUiStyle.mornye
+                                  ? Colors.black
+                                  : scheme.onPrimary,
                               padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  switch (uiStyle) {
+                                    AppUiStyle.aurora => 20,
+                                    AppUiStyle.mornye => 14,
+                                    AppUiStyle.beatboss => 30,
+                                  },
+                                ),
+                              ),
                               elevation: 0,
                             ),
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(AppStrings.of(context).playAll.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                            icon: Icon(switch (uiStyle) {
+                              AppUiStyle.aurora => Broken.play,
+                              AppUiStyle.mornye => CupertinoIcons.play_fill,
+                              AppUiStyle.beatboss => Icons.play_arrow,
+                            }),
+                            label: Text(
+                              AppStrings.of(context).playAll.toUpperCase(),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 14),
+                            ),
                           ),
                         ),
                       if (_isArtist && _tracks.isNotEmpty) ...[
@@ -597,6 +720,44 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
           ),
           actions: [
             if (_tracks.isNotEmpty) ...[
+              if (widget.type == AddonDetailType.album)
+                Consumer<LocalLibraryService>(
+                  builder: (context, local, _) {
+                    final saved = local.isAlbumSaved(widget.id);
+                    return IconButton(
+                      icon: Icon(
+                        saved
+                            ? Icons.bookmark_added_rounded
+                            : Icons.bookmark_add_outlined,
+                        color: saved ? AppTheme.primaryGreen : null,
+                      ),
+                      tooltip: saved
+                          ? 'Remove saved album'
+                          : 'Save album to library',
+                      onPressed: () async {
+                        if (saved) {
+                          await local.removeSavedAlbum(widget.id);
+                          if (context.mounted) {
+                            AppToast.show(
+                                context, 'Removed album from library');
+                          }
+                        } else {
+                          await local.saveAlbum(
+                            id: widget.id,
+                            addonId: widget.addonId,
+                            title: _title ?? widget.initialTitle ?? 'Album',
+                            artist: _subtitle,
+                            artworkUrl: _artwork,
+                            tracks: _tracks,
+                          );
+                          if (context.mounted) {
+                            AppToast.show(context, 'Saved album to library');
+                          }
+                        }
+                      },
+                    );
+                  },
+                ),
               IconButton(
                 icon: const Icon(Icons.library_add_rounded),
                 tooltip: AppStrings.of(context).addAllToLibrary,

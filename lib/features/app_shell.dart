@@ -3,6 +3,7 @@ import '../core/utils/platform_helper.dart'; // compile-time conditional
 
 import 'dart:async';
 import 'dart:ui' as ui;
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -10,6 +11,8 @@ import 'package:provider/provider.dart';
 
 import '../core/l10n/app_strings.dart';
 import '../core/theme/app_theme.dart';
+import '../core/theme/aurora_icons.dart';
+import '../core/theme/mornye_theme.dart';
 import '../core/utils/app_toast.dart';
 import '../core/services/audio_player_service.dart';
 import '../core/services/settings_service.dart';
@@ -188,8 +191,7 @@ class _AppShellState extends State<AppShell> {
             _handleBack();
           },
           child: Scaffold(
-            backgroundColor:
-                isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+            backgroundColor: AppTheme.shellBackground(isDark, settings.uiStyle),
             body: Stack(
               children: [
                 Column(
@@ -302,21 +304,22 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _buildDesktopLayout(bool isDark) {
-    return Row(
-      children: [
-        // Sidebar
-        _buildSidebar(isDark),
-        // Main viewport
-        Expanded(
-          child: Container(
-            color: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    return Container(
+      color: AppTheme.shellBackground(isDark, uiStyle),
+      child: Row(
+        children: [
+          // Sidebar
+          _buildSidebar(isDark, uiStyle),
+          // Main viewport
+          Expanded(
             child: SlideIndexedStack(
               index: _selectedIndex,
               children: _screens,
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -327,11 +330,100 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _buildSidebar(bool isDark) {
+  Widget _buildSidebar(bool isDark, AppUiStyle uiStyle) {
+    final isAurora = uiStyle == AppUiStyle.aurora;
+    final isMornye = uiStyle == AppUiStyle.mornye;
+    final sidebarContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Brand Header with BeatBoss Logo
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            isMornye ? 16 : 18,
+            22,
+            18,
+            16,
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(isAurora ? 14 : 10),
+                child: Image.asset(
+                  'assets/icon.png',
+                  width: isMornye ? 34 : 38,
+                  height: isMornye ? 34 : 38,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: isMornye ? 34 : 38,
+                    height: isMornye ? 34 : 38,
+                    color: AppTheme.primaryGreen,
+                    child: const Icon(Icons.music_note, color: Colors.black),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                'BeatBoss',
+                style: TextStyle(
+                  fontFamily: isMornye ? 'Google Sans Flex' : null,
+                  color: isDark ? Colors.white : Colors.black,
+                  fontSize: isMornye ? 20 : 19,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Nav Items
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            children: _buildNavItems(isDark),
+          ),
+        ),
+      ],
+    );
+
+    if (isAurora) {
+      return Container(
+        width: 244,
+        margin: const EdgeInsets.fromLTRB(10, 10, 0, 10),
+        decoration: BoxDecoration(
+          color: AppTheme.sidebarBackground(isDark, uiStyle),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: sidebarContent,
+      );
+    }
+
+    if (isMornye) {
+      return ClipRect(
+        child: MornyeTheme.glassBlur(
+          sigma: 24,
+          child: Container(
+            width: 224,
+            decoration: BoxDecoration(
+              color: MornyeTheme.glassFill(isDark),
+              border: Border(
+                right: BorderSide(
+                  color: MornyeTheme.hairlineBorder(isDark),
+                  width: 0.6,
+                ),
+              ),
+            ),
+            child: sidebarContent,
+          ),
+        ),
+      );
+    }
+
     return Container(
       width: 248,
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkSidebar : AppTheme.lightSidebar,
+        color: AppTheme.sidebarBackground(isDark, uiStyle),
         border: Border(
           right: BorderSide(
             color: isDark
@@ -341,52 +433,7 @@ class _AppShellState extends State<AppShell> {
           ),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Brand Header with BeatBoss Logo
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 22, 18, 16),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.asset(
-                    'assets/icon.png',
-                    width: 38,
-                    height: 38,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
-                      width: 38,
-                      height: 38,
-                      color: AppTheme.primaryGreen,
-                      child: const Icon(Icons.music_note, color: Colors.black),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'BeatBoss',
-                  style: TextStyle(
-                    color: isDark ? Colors.white : Colors.black,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Nav Items
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              children: _buildNavItems(isDark),
-            ),
-          ),
-        ],
-      ),
+      child: sidebarContent,
     );
   }
 
@@ -407,49 +454,102 @@ class _AppShellState extends State<AppShell> {
 
   List<Widget> _buildNavItems(bool isDark) {
     final s = AppStrings.of(context);
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final homeIcon = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.home_2,
+      AppUiStyle.mornye => CupertinoIcons.house,
+      AppUiStyle.beatboss => Icons.home_outlined,
+    };
+    final homeActive = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.home_2,
+      AppUiStyle.mornye => CupertinoIcons.house_fill,
+      AppUiStyle.beatboss => Icons.home_rounded,
+    };
+    final searchIcon = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.search_normal_1,
+      AppUiStyle.mornye => CupertinoIcons.search,
+      AppUiStyle.beatboss => Icons.search_rounded,
+    };
+    final libIcon = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.music_library_2,
+      AppUiStyle.mornye => CupertinoIcons.music_albums,
+      AppUiStyle.beatboss => Icons.library_music_outlined,
+    };
+    final libActive = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.music_library_2,
+      AppUiStyle.mornye => CupertinoIcons.music_albums_fill,
+      AppUiStyle.beatboss => Icons.library_music_rounded,
+    };
+    final addIcon = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.add_square,
+      AppUiStyle.mornye => CupertinoIcons.plus_square,
+      AppUiStyle.beatboss => Icons.add_box_outlined,
+    };
+    final settingsIcon = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.setting_2,
+      AppUiStyle.mornye => CupertinoIcons.gear_alt,
+      AppUiStyle.beatboss => Icons.settings_outlined,
+    };
+    final settingsActive = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.setting_2,
+      AppUiStyle.mornye => CupertinoIcons.gear_alt_fill,
+      AppUiStyle.beatboss => Icons.settings_rounded,
+    };
+
     return [
       _sidebarSectionLabel(s.discover, isDark),
-      _buildNavItem(0, Icons.home_outlined, Icons.home_rounded, s.home, isDark),
-      _buildNavItem(3, Icons.search_rounded, Icons.search_rounded, s.search, isDark),
+      _buildNavItem(0, homeIcon, homeActive, s.home, isDark),
+      _buildNavItem(3, searchIcon, searchIcon, s.search, isDark),
 
       _sidebarSectionLabel(s.librarySection, isDark),
-      _buildNavItem(1, Icons.library_music_outlined, Icons.library_music_rounded, s.library, isDark),
-      _buildActionItem(Icons.add_box_outlined, s.createLibrary, isDark,
+      _buildNavItem(1, libIcon, libActive, s.library, isDark),
+      _buildActionItem(addIcon, s.createLibrary, isDark,
           onTap: _showCreateLibraryDialog),
 
       _sidebarSectionLabel(s.systemSection, isDark),
-      _buildNavItem(2, Icons.settings_outlined, Icons.settings_rounded, s.settings, isDark),
+      _buildNavItem(2, settingsIcon, settingsActive, s.settings, isDark),
     ];
   }
 
   Widget _buildNavItem(int index, IconData icon, IconData activeIcon,
       String label, bool isDark) {
     final isSelected = _selectedIndex == index;
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final navRadius = uiStyle == AppUiStyle.aurora ? 14.0 : 10.0;
+    final selectedBg = switch (uiStyle) {
+      AppUiStyle.beatboss =>
+        AppTheme.primaryGreen.withValues(alpha: isDark ? 0.16 : 0.12),
+      AppUiStyle.aurora =>
+        Theme.of(context).colorScheme.primary.withValues(alpha: isDark ? 0.22 : 0.15),
+      AppUiStyle.mornye =>
+        (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.11 : 0.07),
+    };
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       child: Material(
-        color: isSelected
-            ? AppTheme.primaryGreen.withValues(alpha: isDark ? 0.16 : 0.12)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        color: isSelected ? selectedBg : Colors.transparent,
+        borderRadius: BorderRadius.circular(navRadius),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(navRadius),
           onTap: () => _onNavTap(index),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             child: Row(
               children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  width: 3,
-                  height: isSelected ? 18 : 0,
-                  margin: const EdgeInsets.only(right: 10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryGreen,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+                if (uiStyle == AppUiStyle.beatboss)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 3,
+                    height: isSelected ? 18 : 0,
+                    margin: const EdgeInsets.only(right: 10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryGreen,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 4),
                 Icon(
                   isSelected ? activeIcon : icon,
                   color: isSelected
@@ -482,18 +582,21 @@ class _AppShellState extends State<AppShell> {
 
   Widget _buildActionItem(IconData icon, String label, bool isDark,
       {required VoidCallback onTap, Color? color}) {
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final navRadius = uiStyle == AppUiStyle.aurora ? 14.0 : 10.0;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(navRadius),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(navRadius),
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 11),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             child: Row(
               children: [
+                SizedBox(width: uiStyle == AppUiStyle.beatboss ? 13 : 4),
                 Icon(
                   icon,
                   color: color ?? (isDark ? Colors.white70 : Colors.black54),
@@ -578,24 +681,37 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget? _buildBottomNav(bool isDark) {
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final activeIndex = _selectedIndex > 3 ? 0 : _selectedIndex;
     // Keep the nav items clear of the system navigation bar (gesture pill or
     // 3-button bar) when the app is drawn edge-to-edge.
     final bottomInset = MediaQuery.of(context).viewPadding.bottom;
+    if (uiStyle == AppUiStyle.mornye) {
+      return _buildMornyeFloatingBottomBar(isDark, activeIndex, bottomInset);
+    }
+    if (uiStyle == AppUiStyle.aurora) {
+      return _buildAuroraBottomBar(isDark, activeIndex, bottomInset);
+    }
+    final navBg = isDark
+        ? AppTheme.darkBackground.withOpacity(0.9)
+        : Colors.white.withOpacity(0.9);
     return Container(
       height: 80 + bottomInset,
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkBackground.withOpacity(0.9) : Colors.white.withOpacity(0.9),
+        color: navBg,
         border: Border(
           top: BorderSide(
-            color: isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.05),
+            color: isDark
+                ? Colors.white.withOpacity(0.08)
+                : Colors.black.withOpacity(0.05),
             width: 1,
           ),
         ),
       ),
       child: ClipRRect(
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        borderRadius: BorderRadius.zero,
+        child: MornyeTheme.glassBlur(
+          sigma: 20,
           child: Container(
             padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + bottomInset),
             child: Row(
@@ -609,6 +725,229 @@ class _AppShellState extends State<AppShell> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Aurora's rounded tonal bottom bar using Broken icon font + pill indicator.
+  Widget _buildAuroraBottomBar(
+      bool isDark, int activeIndex, double bottomInset) {
+    final scheme = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context);
+    final items = [
+      (0, Broken.home_2, s.home),
+      (1, Broken.music_library_2, s.library),
+      (3, Broken.search_normal_1, s.search),
+      (2, Broken.setting_2, s.settings),
+    ];
+    return Container(
+      height: 68 + bottomInset,
+      decoration: BoxDecoration(
+        color: AppTheme.sidebarBackground(isDark, AppUiStyle.aurora),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(
+          top: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.25),
+            width: 1,
+          ),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(12, 4, 12, 4 + bottomInset),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          for (final (idx, icon, label) in items)
+            Expanded(
+              child: InkWell(
+                onTap: () => _onNavTap(idx),
+                borderRadius: BorderRadius.circular(18),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: activeIndex == idx ? 16 : 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: activeIndex == idx
+                            ? scheme.primaryContainer.withValues(alpha: 0.72)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: AnimatedScale(
+                        scale: activeIndex == idx ? 1.05 : 1.0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutBack,
+                        child: Icon(
+                          icon,
+                          size: 20,
+                          color: activeIndex == idx
+                              ? scheme.onPrimaryContainer
+                              : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      child: activeIndex == idx
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  height: 1.1,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Mornye's floating Liquid Glass capsule bar + separate circular Search capsule.
+  Widget _buildMornyeFloatingBottomBar(
+      bool isDark, int activeIndex, double bottomInset) {
+    final scheme = Theme.of(context).colorScheme;
+    final s = AppStrings.of(context);
+    final items = [
+      (0, CupertinoIcons.house, CupertinoIcons.house_fill, s.home),
+      (1, CupertinoIcons.music_albums, CupertinoIcons.music_albums_fill, s.library),
+      (2, CupertinoIcons.gear_alt, CupertinoIcons.gear_alt_fill, s.settings),
+    ];
+
+    return Container(
+      color: Colors.transparent,
+      padding: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottomInset),
+      child: Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: MornyeTheme.glassBlur(
+                sigma: 28,
+                child: Container(
+                  height: 56,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(
+                    color: MornyeTheme.glassFill(isDark),
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(
+                      color: MornyeTheme.hairlineBorder(isDark),
+                      width: 0.7,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      for (final (idx, icon, activeIcon, label) in items)
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => _onNavTap(idx),
+                            behavior: HitTestBehavior.opaque,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              margin: const EdgeInsets.symmetric(
+                                  vertical: 4, horizontal: 2),
+                              decoration: BoxDecoration(
+                                color: activeIndex == idx
+                                    ? (isDark
+                                        ? Colors.white.withValues(alpha: 0.12)
+                                        : Colors.black.withValues(alpha: 0.08))
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(22),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    activeIndex == idx ? activeIcon : icon,
+                                    size: 20,
+                                    color: activeIndex == idx
+                                        ? scheme.primary
+                                        : (isDark
+                                            ? Colors.white70
+                                            : Colors.black54),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: activeIndex == idx
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: activeIndex == idx
+                                          ? (isDark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          : (isDark
+                                              ? Colors.white60
+                                              : Colors.black54),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          // Separate circular Search capsule
+          ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: MornyeTheme.glassBlur(
+              sigma: 28,
+              child: GestureDetector(
+                onTap: () => _onNavTap(3),
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: activeIndex == 3
+                        ? scheme.primary.withValues(alpha: 0.24)
+                        : MornyeTheme.glassFill(isDark),
+                    border: Border.all(
+                      color: activeIndex == 3
+                          ? scheme.primary.withValues(alpha: 0.6)
+                          : MornyeTheme.hairlineBorder(isDark),
+                      width: 0.7,
+                    ),
+                  ),
+                  child: Icon(
+                    CupertinoIcons.search,
+                    size: 22,
+                    color: activeIndex == 3
+                        ? scheme.primary
+                        : (isDark ? Colors.white : Colors.black87),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

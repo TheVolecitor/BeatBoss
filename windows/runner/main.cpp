@@ -1,10 +1,12 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <dxgi.h>
 #include <propkey.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <windows.h>
 
+#include <cstdio>
 #include <string>
 
 #include "flutter_window.h"
@@ -74,38 +76,149 @@ void RegisterWindowsAppIdentity() {
           std::wstring(programs_path) + L"\\BeatBoss.lnk";
       ::CoTaskMemFree(programs_path);
 
-      IShellLinkW* shell_link = nullptr;
-      if (SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr,
-                                       CLSCTX_INPROC_SERVER, IID_IShellLinkW,
-                                       reinterpret_cast<void**>(&shell_link))) &&
-          shell_link != nullptr) {
-        shell_link->SetPath(exe_path);
-        shell_link->SetIconLocation(exe_path, 0);
+      if (::GetFileAttributesW(shortcut_path.c_str()) ==
+          INVALID_FILE_ATTRIBUTES) {
+        IShellLinkW* shell_link = nullptr;
+        if (SUCCEEDED(::CoCreateInstance(CLSID_ShellLink, nullptr,
+                                         CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+                                         reinterpret_cast<void**>(&shell_link))) &&
+            shell_link != nullptr) {
+          shell_link->SetPath(exe_path);
+          shell_link->SetIconLocation(exe_path, 0);
 
-        IPropertyStore* prop_store = nullptr;
-        if (SUCCEEDED(shell_link->QueryInterface(
-                IID_IPropertyStore, reinterpret_cast<void**>(&prop_store))) &&
-            prop_store != nullptr) {
-          PROPVARIANT pv;
-          ::PropVariantInit(&pv);
-          pv.vt = VT_LPWSTR;
-          pv.pwszVal = const_cast<LPWSTR>(kAppUserModelId);
-          prop_store->SetValue(PKEY_AppUserModel_ID, pv);
-          prop_store->Commit();
-          prop_store->Release();
-        }
+          IPropertyStore* prop_store = nullptr;
+          if (SUCCEEDED(shell_link->QueryInterface(
+                  IID_IPropertyStore, reinterpret_cast<void**>(&prop_store))) &&
+              prop_store != nullptr) {
+            PROPVARIANT pv;
+            ::PropVariantInit(&pv);
+            pv.vt = VT_LPWSTR;
+            pv.pwszVal = const_cast<LPWSTR>(kAppUserModelId);
+            prop_store->SetValue(PKEY_AppUserModel_ID, pv);
+            prop_store->Commit();
+            prop_store->Release();
+          }
 
-        IPersistFile* persist_file = nullptr;
-        if (SUCCEEDED(shell_link->QueryInterface(
-                IID_IPersistFile, reinterpret_cast<void**>(&persist_file))) &&
-            persist_file != nullptr) {
-          persist_file->Save(shortcut_path.c_str(), TRUE);
-          persist_file->Release();
+          IPersistFile* persist_file = nullptr;
+          if (SUCCEEDED(shell_link->QueryInterface(
+                  IID_IPersistFile, reinterpret_cast<void**>(&persist_file))) &&
+              persist_file != nullptr) {
+            persist_file->Save(shortcut_path.c_str(), TRUE);
+            persist_file->Release();
+          }
+          shell_link->Release();
         }
-        shell_link->Release();
       }
     }
   }
+}
+
+LONG WINAPI BeatBossUnhandledExceptionFilter(EXCEPTION_POINTERS* info) {
+  if (info != nullptr && info->ExceptionRecord != nullptr) {
+    wchar_t local_app_data[MAX_PATH] = {};
+    if (SUCCEEDED(::SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0,
+                                     local_app_data))) {
+      std::wstring dir = std::wstring(local_app_data) + L"\\BeatBoss";
+      ::CreateDirectoryW(dir.c_str(), nullptr);
+      std::wstring log_path = dir + L"\\native_crash.log";
+
+      HMODULE mod = nullptr;
+      wchar_t mod_name[MAX_PATH] = L"unknown";
+      DWORD_PTR offset = 0;
+      PVOID addr = info->ExceptionRecord->ExceptionAddress;
+      if (::GetModuleHandleExW(
+              GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                  GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+              reinterpret_cast<LPCWSTR>(addr), &mod) &&
+          mod != nullptr) {
+        ::GetModuleFileNameW(mod, mod_name, MAX_PATH);
+        offset = reinterpret_cast<DWORD_PTR>(addr) -
+                 reinterpret_cast<DWORD_PTR>(mod);
+      }
+
+      FILE* f = nullptr;
+      if (_wfopen_s(&f, log_path.c_str(), L"a, ccs=UTF-8") == 0 && f != nullptr) {
+        SYSTEMTIME st;
+        ::GetLocalTime(&st);
+        fwprintf(f,
+                 L"[%04d-%02d-%02d %02d:%02d:%02d] code=0x%08lX addr=0x%p "
+                 L"module=%s+0x%llX\n",
+                 st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+                 info->ExceptionRecord->ExceptionCode, addr, mod_name,
+                 static_cast<unsigned long long>(offset));
+        fclose(f);
+      }
+    }
+  }
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+bool HasPreviousIntelDriverCrash() {
+  wchar_t local_app_data[MAX_PATH] = {};
+  if (FAILED(::SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0,
+                                local_app_data))) {
+    return false;
+  }
+  std::wstring log_path =
+      std::wstring(local_app_data) + L"\\BeatBoss\\native_crash.log";
+  FILE* f = nullptr;
+  if (_wfopen_s(&f, log_path.c_str(), L"r, ccs=UTF-8") != 0 || f == nullptr) {
+    return false;
+  }
+  wchar_t buf[1024];
+  bool found = false;
+  while (fgetws(buf, 1024, f) != nullptr) {
+    std::wstring line(buf);
+    if (line.find(L"igd10umt") != std::wstring::npos ||
+        line.find(L"igxelpicd") != std::wstring::npos) {
+      found = true;
+      break;
+    }
+  }
+  fclose(f);
+  return found;
+}
+
+bool HasIntelArcIntegratedGpu() {
+  HMODULE dxgi = ::LoadLibraryW(L"dxgi.dll");
+  if (dxgi == nullptr) return false;
+
+  using CreateDXGIFactory1Fn = HRESULT(WINAPI*)(REFIID, void**);
+  auto create_factory = reinterpret_cast<CreateDXGIFactory1Fn>(
+      ::GetProcAddress(dxgi, "CreateDXGIFactory1"));
+  if (create_factory == nullptr) {
+    ::FreeLibrary(dxgi);
+    return false;
+  }
+
+  IDXGIFactory1* factory = nullptr;
+  bool match = false;
+  if (SUCCEEDED(create_factory(__uuidof(IDXGIFactory1),
+                               reinterpret_cast<void**>(&factory))) &&
+      factory != nullptr) {
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND;
+         ++i) {
+      DXGI_ADAPTER_DESC1 desc = {};
+      if (SUCCEEDED(adapter->GetDesc1(&desc))) {
+        std::wstring name(desc.Description);
+        // Intel Arc Xe2 / Lunar Lake integrated GPUs (e.g. Arc 140V / 130V)
+        // crash in igd10umt64xe.DLL under ANGLE D3D11.
+        if (desc.VendorId == 0x8086 &&
+            (name.find(L"Arc") != std::wstring::npos ||
+             name.find(L"140V") != std::wstring::npos ||
+             name.find(L"130V") != std::wstring::npos)) {
+          match = true;
+          adapter->Release();
+          break;
+        }
+      }
+      adapter->Release();
+    }
+    factory->Release();
+  }
+  ::FreeLibrary(dxgi);
+  return match;
 }
 
 }  // namespace
@@ -120,6 +233,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
+  ::SetUnhandledExceptionFilter(BeatBossUnhandledExceptionFilter);
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   RegisterWindowsAppIdentity();
 
@@ -131,6 +245,32 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
+
+  if ((HasPreviousIntelDriverCrash() || HasIntelArcIntegratedGpu()) &&
+      wcsstr(::GetCommandLineW(), L"--enable-software-rendering") == nullptr &&
+      wcsstr(::GetCommandLineW(), L"--bb-sw-guard") == nullptr) {
+    wchar_t exe_path[MAX_PATH] = {};
+    const DWORD len = ::GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+      std::wstring relaunch_cmd = L"\"" + std::wstring(exe_path) + L"\"";
+      if (command_line != nullptr && *command_line != L'\0') {
+        relaunch_cmd += L" ";
+        relaunch_cmd += command_line;
+      }
+      relaunch_cmd += L" --enable-software-rendering --bb-sw-guard";
+
+      STARTUPINFOW si = {};
+      si.cb = sizeof(si);
+      PROCESS_INFORMATION pi = {};
+      if (::CreateProcessW(exe_path, &relaunch_cmd[0], nullptr, nullptr, FALSE,
+                           0, nullptr, nullptr, &si, &pi)) {
+        ::CloseHandle(pi.hThread);
+        ::CloseHandle(pi.hProcess);
+        ::CoUninitialize();
+        return EXIT_SUCCESS;
+      }
+    }
+  }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 

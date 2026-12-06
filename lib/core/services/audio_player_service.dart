@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:mpv_audio_kit/mpv_audio_kit.dart' show Player;
+import 'package:mpv_audio_kit/mpv_audio_kit.dart' show Player, PcmFrame;
 
 import 'diagnostic_log_service.dart';
 import 'dart:async';
@@ -124,6 +124,7 @@ class AudioPlayerService with ChangeNotifier {
   Track? get currentTrack => _currentTrack;
   String? get currentSourcePath => _handler.currentSourcePath;
   Player? get activePlayer => _handler.activePlayer;
+  Stream<PcmFrame> get pcmStream => _handler.pcmStream;
   bool get isPlaying => _isPlaying;
   Duration get duration => _duration;
   Duration get position => _position;
@@ -527,6 +528,19 @@ class AudioPlayerService with ChangeNotifier {
   }
 
   // Lyrics Logic (Kept here as it's UI/API specific, not core player)
+  String? _preferredLyricsAddonId;
+  String? get preferredLyricsAddonId => _preferredLyricsAddonId;
+
+  Future<void> reloadLyricsWithProvider(String? addonId) async {
+    _preferredLyricsAddonId = addonId;
+    final track = _currentTrack;
+    if (track == null) {
+      notifyListeners();
+      return;
+    }
+    await _fetchLyrics(track);
+  }
+
   Future<void> _fetchLyrics(Track track) async {
     _isFetchingLyrics = true;
     _lyrics = [];
@@ -535,13 +549,15 @@ class AudioPlayerService with ChangeNotifier {
     notifyListeners();
 
     try {
+      final overrideId = _preferredLyricsAddonId;
       final lrcText = await _addonService.getLyrics(
         track.artist,
         track.title,
         album: track.albumTitle,
         duration: track.duration,
-        addonId: track.addonId ?? 'net.lrclib',
+        addonId: overrideId ?? track.addonId,
         trackId: track.addonTrackId ?? track.id,
+        allowFallback: overrideId == null,
       );
 
       if (lrcText != null) {

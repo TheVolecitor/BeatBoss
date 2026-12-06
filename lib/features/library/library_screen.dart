@@ -1,8 +1,13 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/mornye_theme.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/local_library_service.dart';
 import '../../core/services/navigation_service.dart';
@@ -16,6 +21,7 @@ import 'package:silky_scroll/silky_scroll.dart';
 import '../favourites/favourites_screen.dart';
 import '../downloads/downloads_screen.dart';
 import '../import/playlist_import_dialog.dart';
+import '../shared/addon_detail_screen.dart';
 import '../../core/services/stream_cache_service.dart';
 import 'cache_screen.dart';
 import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
@@ -157,7 +163,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return _selectedLibrary != null
         ? _buildLibraryDetail(isDark, settings)
         : DefaultTabController(
-            length: (hasAddonLibrary ? 4 : 3) + (hasCache ? 1 : 0),
+            length: (hasAddonLibrary ? 5 : 4) + (hasCache ? 1 : 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -168,9 +174,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       Text(
                         AppStrings.of(context).library,
                         style: TextStyle(
+                          fontFamily: settings.uiStyle == AppUiStyle.mornye
+                              ? 'Google Sans Flex'
+                              : null,
                           color: isDark ? Colors.white : Colors.black,
-                          fontSize: 30,
+                          fontSize:
+                              settings.uiStyle == AppUiStyle.mornye ? 34 : 30,
                           fontWeight: FontWeight.bold,
+                          letterSpacing:
+                              settings.uiStyle == AppUiStyle.mornye ? -0.6 : 0,
                         ),
                       ),
                     ],
@@ -184,14 +196,33 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     indicatorSize: TabBarIndicatorSize.tab,
                     indicatorPadding: const EdgeInsets.symmetric(vertical: 4),
                     indicator: BoxDecoration(
-                      color: AppTheme.primaryGreen
-                          .withValues(alpha: isDark ? 0.18 : 0.14),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: AppTheme.primaryGreen.withValues(alpha: 0.45),
-                      ),
+                      color: switch (settings.uiStyle) {
+                        AppUiStyle.aurora =>
+                          Theme.of(context).colorScheme.primaryContainer,
+                        AppUiStyle.mornye =>
+                          MornyeTheme.cardBackground(isDark),
+                        AppUiStyle.beatboss => AppTheme.primaryGreen
+                            .withValues(alpha: isDark ? 0.18 : 0.14),
+                      },
+                      borderRadius: BorderRadius.circular(
+                          settings.uiStyle == AppUiStyle.mornye ? 10 : 20),
+                      border: settings.uiStyle == AppUiStyle.aurora
+                          ? null
+                          : Border.all(
+                              color: settings.uiStyle == AppUiStyle.mornye
+                                  ? MornyeTheme.hairlineBorder(isDark)
+                                  : AppTheme.primaryGreen
+                                      .withValues(alpha: 0.45),
+                              width:
+                                  settings.uiStyle == AppUiStyle.mornye ? 0.6 : 1,
+                            ),
                     ),
-                    labelColor: AppTheme.primaryGreen,
+                    labelColor: switch (settings.uiStyle) {
+                      AppUiStyle.aurora =>
+                        Theme.of(context).colorScheme.onPrimaryContainer,
+                      AppUiStyle.mornye => isDark ? Colors.white : Colors.black,
+                      AppUiStyle.beatboss => AppTheme.primaryGreen,
+                    },
                     unselectedLabelColor:
                         isDark ? Colors.white60 : Colors.black54,
                     labelStyle: const TextStyle(
@@ -206,6 +237,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       if (hasAddonLibrary)
                         Tab(height: 36, text: AppStrings.of(context).cloud),
                       Tab(height: 36, text: AppStrings.of(context).playlists),
+                      Tab(height: 36, text: AppStrings.of(context).albums),
                       Tab(height: 36, text: AppStrings.of(context).downloads),
                       if (hasCache)
                         Tab(height: 36, text: AppStrings.of(context).cache),
@@ -220,6 +252,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       if (hasAddonLibrary)
                         _buildAddonLibraryList(isDark, settings),
                       _buildLocalLibraryList(isDark, settings),
+                      _buildSavedAlbumsList(isDark, settings),
                       const DownloadsScreen(),
                       if (hasCache) const CacheScreen(),
                     ],
@@ -506,8 +539,328 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  Widget _buildSavedAlbumsList(bool isDark, SettingsService settings) {
+    final localService = context.watch<LocalLibraryService>();
+    final albums = localService.getSavedAlbums();
+    final radius = BorderRadius.circular(
+      settings.uiStyle == AppUiStyle.aurora
+          ? 16
+          : (settings.uiStyle == AppUiStyle.mornye
+              ? MornyeTheme.radiusCard
+              : settings.cardRadius),
+    );
+
+    if (albums.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.album_outlined,
+              size: 48,
+              color: isDark ? Colors.white24 : Colors.black26,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'No saved albums yet',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white54 : Colors.black54,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Open any album and tap Save to keep it here',
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.white38 : Colors.black38,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (settings.uiStyle == AppUiStyle.aurora ||
+        settings.uiStyle == AppUiStyle.mornye) {
+      final isAurora = settings.uiStyle == AppUiStyle.aurora;
+      final scheme = Theme.of(context).colorScheme;
+      return SilkyScroll(
+        builder: (context, controller, physics, _) => GridView.builder(
+          controller: controller,
+          physics: physics,
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 190,
+            mainAxisSpacing: 14,
+            crossAxisSpacing: 14,
+            childAspectRatio: 0.78,
+          ),
+          itemCount: albums.length,
+          itemBuilder: (context, index) {
+            final album = albums[index];
+            final id = (album['id'] as String?) ?? '';
+            final addonId = (album['addonId'] as String?) ?? '';
+            final title = (album['title'] as String?) ?? 'Album';
+            final artist = album['artist'] as String?;
+            final artworkUrl = album['artworkUrl'] as String?;
+
+            void openAlbum() => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AddonDetailScreen(
+                      id: id,
+                      type: AddonDetailType.album,
+                      addonId: addonId,
+                      initialTitle: title,
+                      initialArtwork: artworkUrl,
+                    ),
+                  ),
+                );
+
+            final cover = ClipRRect(
+              borderRadius: BorderRadius.circular(isAurora ? 16 : 10),
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: artworkUrl != null && artworkUrl.isNotEmpty
+                    ? Image.network(artworkUrl, fit: BoxFit.cover)
+                    : Container(
+                        color: isDark ? Colors.white10 : Colors.black12,
+                        child: const Icon(Icons.album_rounded, size: 42),
+                      ),
+              ),
+            );
+
+            if (isAurora) {
+              return Material(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(22),
+                child: InkWell(
+                  onTap: openAlbum,
+                  borderRadius: BorderRadius.circular(22),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        cover,
+                        const SizedBox(height: 8),
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13.5, fontWeight: FontWeight.w700),
+                        ),
+                        if (artist != null && artist.isNotEmpty)
+                          Text(
+                            artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return GestureDetector(
+              onTap: openAlbum,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: MornyeTheme.hairlineBorder(isDark),
+                        width: 0.5,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black
+                              .withValues(alpha: isDark ? 0.45 : 0.14),
+                          blurRadius: 12,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
+                    ),
+                    child: cover,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                    ),
+                  ),
+                  if (artist != null && artist.isNotEmpty)
+                    Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.2,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    }
+
+    return SilkyScroll(
+      builder: (context, controller, physics, _) => ListView.builder(
+        controller: controller,
+        physics: physics,
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+        itemCount: albums.length,
+        itemBuilder: (context, index) {
+          final album = albums[index];
+          final id = (album['id'] as String?) ?? '';
+          final addonId = (album['addonId'] as String?) ?? '';
+          final title = (album['title'] as String?) ?? 'Album';
+          final artist = album['artist'] as String?;
+          final artworkUrl = album['artworkUrl'] as String?;
+          final rawTracks = (album['tracks'] as List?) ?? const [];
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              color: AppTheme.cardBackground(isDark, settings.uiStyle),
+              borderRadius: radius,
+              border: Border.all(
+                color: settings.uiStyle == AppUiStyle.mornye
+                    ? MornyeTheme.hairlineBorder(isDark)
+                    : (isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: 0.06),
+              ),
+            ),
+            child: ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: artworkUrl != null && artworkUrl.isNotEmpty
+                      ? Image.network(
+                          artworkUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              _fallbackArtBox(isDark, true, false),
+                        )
+                      : _fallbackArtBox(isDark, true, false),
+                ),
+              ),
+              title: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isDark ? Colors.white : Colors.black,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(
+                [
+                  if (artist != null && artist.isNotEmpty) artist,
+                  AppStrings.of(context).nSongs(rawTracks.length),
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isDark ? Colors.white54 : Colors.black54,
+                  fontSize: 12.5,
+                ),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (rawTracks.isNotEmpty)
+                    IconButton(
+                      icon: Icon(
+                        Icons.play_arrow_rounded,
+                        color: AppTheme.primaryGreen,
+                      ),
+                      onPressed: () {
+                        final tracks = rawTracks
+                            .whereType<Map>()
+                            .map((e) =>
+                                Track.fromJson(Map<String, dynamic>.from(e)))
+                            .toList();
+                        if (tracks.isNotEmpty) {
+                          context.read<AudioPlayerService>().playAll(tracks);
+                        }
+                      },
+                    ),
+                  IconButton(
+                    icon: Icon(
+                      Icons.bookmark_remove_outlined,
+                      size: 20,
+                      color: isDark ? Colors.white38 : Colors.black38,
+                    ),
+                    onPressed: () => localService.removeSavedAlbum(id),
+                  ),
+                ],
+              ),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AddonDetailScreen(
+                    id: id,
+                    type: AddonDetailType.album,
+                    addonId: addonId,
+                    initialTitle: title,
+                    initialArtwork: artworkUrl,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildCollageOrIcon(
       MusicLibrary lib, bool isDark, bool isLocal, bool isSystem) {
+    final customPath = isLocal
+        ? context.read<LocalLibraryService>().getLibraryArtwork(lib.id)
+        : null;
+    if (!kIsWeb &&
+        customPath != null &&
+        customPath.isNotEmpty &&
+        File(customPath).existsSync()) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 52,
+          height: 52,
+          child: Image.file(
+            File(customPath),
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) =>
+                _fallbackArtBox(isDark, isLocal, isSystem),
+          ),
+        ),
+      );
+    }
     final covers = isLocal
         ? context
             .read<LocalLibraryService>()
@@ -577,17 +930,24 @@ class _LibraryScreenState extends State<LibraryScreen> {
       MusicLibrary lib, bool isDark, bool isLocal, SettingsService settings) {
     final addonService = context.read<AddonService>();
     final isSystem = !isLocal && addonService.isSystemLibrary(lib.name);
-    final radius = BorderRadius.circular(settings.cardRadius);
+    final radius = BorderRadius.circular(
+      settings.uiStyle == AppUiStyle.aurora
+          ? 16
+          : (settings.uiStyle == AppUiStyle.mornye
+              ? MornyeTheme.radiusCard
+              : settings.cardRadius),
+    );
     final s = AppStrings.of(context);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
+        color: AppTheme.cardBackground(isDark, settings.uiStyle),
         borderRadius: radius,
         border: Border.all(
-          color:
-              (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+          color: settings.uiStyle == AppUiStyle.mornye
+              ? MornyeTheme.hairlineBorder(isDark)
+              : (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
         ),
       ),
       child: Material(
@@ -641,6 +1001,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     onSelected: (value) async {
                       if (value == 'rename') {
                         _showEditLibraryDialog(lib, isLocal);
+                      } else if (value == 'change_cover' && isLocal) {
+                        final res = await FilePicker.platform.pickFiles(
+                          type: FileType.image,
+                        );
+                        final path = res?.files.single.path;
+                        if (path != null && mounted) {
+                          await context
+                              .read<LocalLibraryService>()
+                              .setLibraryArtwork(lib.id, path);
+                        }
+                      } else if (value == 'reset_cover' && isLocal) {
+                        await context
+                            .read<LocalLibraryService>()
+                            .setLibraryArtwork(lib.id, null);
                       } else if (value == 'export_csv') {
                         final tracks = isLocal
                             ? context
@@ -681,6 +1055,32 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           ],
                         ),
                       ),
+                      if (isLocal)
+                        const PopupMenuItem(
+                          value: 'change_cover',
+                          child: Row(
+                            children: [
+                              Icon(Icons.image_outlined, size: 18),
+                              SizedBox(width: 10),
+                              Text('Change cover'),
+                            ],
+                          ),
+                        ),
+                      if (isLocal &&
+                          context
+                                  .read<LocalLibraryService>()
+                                  .getLibraryArtwork(lib.id) !=
+                              null)
+                        const PopupMenuItem(
+                          value: 'reset_cover',
+                          child: Row(
+                            children: [
+                              Icon(Icons.hide_image_outlined, size: 18),
+                              SizedBox(width: 10),
+                              Text('Reset cover'),
+                            ],
+                          ),
+                        ),
                       PopupMenuItem(
                         value: 'delete',
                         child: Row(

@@ -119,6 +119,11 @@ demuxer-max-back-bytes=4MiB
 # Keep mpv alive but dormant between tracks (prevents zombie threads)
 idle=yes
 
+# Audio-only playback: never open GPU video output or hardware decoding
+vid=no
+vo=null
+hwdec=no
+
 # Audio output: explicit WASAPI
 ao=wasapi
 

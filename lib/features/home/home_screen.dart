@@ -8,7 +8,10 @@ import '../../core/services/history_service.dart';
 import '../../core/services/last_fm_service.dart';
 import '../../core/services/listenbrainz_service.dart';
 import '../../core/services/settings_service.dart';
+import '../../core/theme/app_theme.dart';
 import 'home_controller.dart';
+import 'styles/aurora_home.dart';
+import 'styles/mornye_home.dart';
 import 'widgets/home_header.dart';
 import 'widgets/home_sections.dart';
 import 'widgets/shelf_cards.dart';
@@ -65,6 +68,23 @@ class _HomeScreenState extends State<HomeScreen>
     context.watch<LastFmService>();
     context.watch<ListenBrainzService>();
     final recent = history.recentlyPlayed.take(10).toList();
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+
+    if (uiStyle == AppUiStyle.aurora) {
+      return AuroraHomeView(
+        controller: _controller,
+        recent: recent,
+        onNavigate: _goTo,
+      );
+    }
+    if (uiStyle == AppUiStyle.mornye) {
+      return MornyeHomeView(
+        controller: _controller,
+        recent: recent,
+        onNavigate: _goTo,
+      );
+    }
 
     return RefreshIndicator(
       onRefresh: () => _controller.refresh(force: true),

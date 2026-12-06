@@ -65,6 +65,7 @@ class TrackListTile extends StatelessWidget {
           double cardRadius,
           bool showArt,
           bool showBadges,
+          AppUiStyle uiStyle,
         })>(
       (s) => (
         isDark: s.isDarkMode,
@@ -72,10 +73,12 @@ class TrackListTile extends StatelessWidget {
         cardRadius: s.cardRadius,
         showArt: s.showTrackArtInLists,
         showBadges: s.showQualityBadges,
+        uiStyle: s.uiStyle,
       ),
     );
     final localLibrary = context.read<LocalLibraryService>();
     final isDark = uiSettings.isDark;
+    final uiStyle = uiSettings.uiStyle;
     final s = AppStrings.of(context);
 
     final isCurrentTrack = playerState.isCurrent;
@@ -83,37 +86,65 @@ class TrackListTile extends StatelessWidget {
     final isCompact = uiSettings.compact;
     final isFirst = index == 0;
     final isLast = tracks.isEmpty || index >= tracks.length - 1;
-    final r = Radius.circular(uiSettings.cardRadius);
+    final effectiveRadius = switch (uiStyle) {
+      AppUiStyle.aurora => 16.0,
+      AppUiStyle.mornye => 12.0,
+      AppUiStyle.beatboss => uiSettings.cardRadius,
+    };
+    final r = Radius.circular(effectiveRadius);
     final tileRadius = isCompact
         ? BorderRadius.vertical(
             top: isFirst ? r : Radius.zero,
             bottom: isLast ? r : Radius.zero,
           )
-        : BorderRadius.circular(uiSettings.cardRadius);
+        : BorderRadius.circular(effectiveRadius);
 
     return RepaintBoundary(
       child: GestureDetector(
         onSecondaryTapUp: (details) =>
             _showContextMenu(context, details.globalPosition, localLibrary),
       child: Container(
-        margin: EdgeInsets.symmetric(vertical: isCompact ? 0 : 4),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppTheme.primaryGreen.withValues(alpha: 0.14)
-              : isCurrentTrack
-                  ? (isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.black.withValues(alpha: 0.05))
-                  : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
-          borderRadius: tileRadius,
-          border: isSelected
-              ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
-              : isCurrentTrack
-                  ? Border.all(
-                      color: AppTheme.primaryGreen.withValues(alpha: 0.3),
-                      width: 1)
-                  : null,
-        ),
+        margin: EdgeInsets.symmetric(
+            vertical: (isCompact || uiStyle == AppUiStyle.mornye) ? 0 : 4),
+        decoration: uiStyle == AppUiStyle.mornye
+            ? BoxDecoration(
+                color: isSelected
+                    ? Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.12)
+                    : isCurrentTrack
+                        ? (isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : Colors.black.withValues(alpha: 0.04))
+                        : Colors.transparent,
+                border: Border(
+                  bottom: BorderSide(
+                    color: (isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: isDark ? 0.08 : 0.07),
+                    width: 0.5,
+                  ),
+                ),
+              )
+            : BoxDecoration(
+                color: isSelected
+                    ? AppTheme.primaryGreen.withValues(alpha: 0.14)
+                    : isCurrentTrack
+                        ? (isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.black.withValues(alpha: 0.05))
+                        : (uiStyle == AppUiStyle.aurora
+                            ? Theme.of(context).colorScheme.surfaceContainerHigh
+                            : AppTheme.cardBackground(isDark, uiStyle)),
+                borderRadius: tileRadius,
+                border: isSelected
+                    ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
+                    : isCurrentTrack
+                        ? Border.all(
+                            color: AppTheme.primaryGreen.withValues(alpha: 0.3),
+                            width: 1)
+                        : null,
+              ),
         child: Material(
           type: MaterialType.transparency,
           child: Column(

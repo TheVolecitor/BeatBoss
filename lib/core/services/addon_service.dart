@@ -967,18 +967,28 @@ class AddonService extends ChangeNotifier {
 
   /// Fetch lyrics prioritizing the top-to-bottom order of installed addons.
   Future<String?> getLyrics(String artist, String title,
-      {String? addonId, String? album, int? duration, String? trackId}) async {
+      {String? addonId,
+      String? album,
+      int? duration,
+      String? trackId,
+      bool allowFallback = true}) async {
     final syncedRe = RegExp(r'\[\d+:\d+\.?\d*\]');
     String? plainFallback;
 
-    // 1. If explicit addon provided, try it first (prefer synced; keep plain as fallback).
+    // 1. If explicit addon provided, only try it if enabled AND it supports lyrics.
     if (addonId != null) {
-      final lyrics = await _fetchLyricsFromAddon(addonId, artist, title,
-          album: album, duration: duration, trackId: trackId);
-      if (lyrics != null && lyrics.isNotEmpty) {
-        if (syncedRe.hasMatch(lyrics)) return lyrics;
-        plainFallback ??= lyrics;
+      final explicitManifest = _getManifest(addonId);
+      if (explicitManifest != null &&
+          isAddonEnabled(addonId) &&
+          explicitManifest.supportsLyrics) {
+        final lyrics = await _fetchLyricsFromAddon(addonId, artist, title,
+            album: album, duration: duration, trackId: trackId);
+        if (lyrics != null && lyrics.isNotEmpty) {
+          if (syncedRe.hasMatch(lyrics)) return lyrics;
+          plainFallback ??= lyrics;
+        }
       }
+      if (!allowFallback) return plainFallback;
     }
 
     // 2. Iterate top-to-bottom over installed addons supporting lyrics
@@ -1000,15 +1010,16 @@ class AddonService extends ChangeNotifier {
   Future<String?> _fetchLyricsFromAddon(
       String addonId, String artist, String title,
       {String? album, int? duration, String? trackId}) async {
+    final manifest = _getManifest(addonId);
+    if (manifest == null || !manifest.supportsLyrics) return null;
+
     final handler = _userHandlers[addonId];
     if (handler != null) {
       return handler.getLyrics(artist, title,
           album: album, duration: duration, trackId: trackId);
     }
 
-
-    final manifest = _getManifest(addonId);
-    if (manifest == null || manifest.baseUrl == null) return null;
+    if (manifest.baseUrl == null) return null;
 
     try {
       final response = await _dio.get(

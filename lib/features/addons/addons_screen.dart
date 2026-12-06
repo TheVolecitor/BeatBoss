@@ -13,8 +13,33 @@ import 'package:silky_scroll/silky_scroll.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'addon_install_dialog.dart';
 
-class AddonsScreen extends StatelessWidget {
+enum _AddonFilter { all, music, lyrics, library }
+
+class AddonsScreen extends StatefulWidget {
   const AddonsScreen({super.key});
+
+  @override
+  State<AddonsScreen> createState() => _AddonsScreenState();
+}
+
+class _AddonsScreenState extends State<AddonsScreen> {
+  _AddonFilter _filter = _AddonFilter.all;
+
+  bool _matchesFilter(AddonManifest addon) {
+    switch (_filter) {
+      case _AddonFilter.all:
+        return true;
+      case _AddonFilter.music:
+        return addon.supportsSearch ||
+            addon.supportsStream ||
+            addon.supportsCatalog ||
+            addon.supportsResolve;
+      case _AddonFilter.lyrics:
+        return addon.supportsLyrics;
+      case _AddonFilter.library:
+        return addon.supportsLibrary;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -109,14 +134,70 @@ class AddonsScreen extends StatelessWidget {
     );
   }
 
+  Widget _buildFilterBar(
+      BuildContext context, AddonService addonService, bool isDark) {
+    final all = addonService.installedAddons;
+    final musicCount = all
+        .where((a) =>
+            a.supportsSearch ||
+            a.supportsStream ||
+            a.supportsCatalog ||
+            a.supportsResolve)
+        .length;
+    final lyricsCount = all.where((a) => a.supportsLyrics).length;
+    final libraryCount = all.where((a) => a.supportsLibrary).length;
+
+    final chips = <(_AddonFilter, String, int)>[
+      (_AddonFilter.all, 'All', all.length),
+      (_AddonFilter.music, 'Music', musicCount),
+      (_AddonFilter.lyrics, 'Lyrics', lyricsCount),
+      (_AddonFilter.library, 'Library', libraryCount),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        children: [
+          for (final (filter, label, count) in chips) ...[
+            ChoiceChip(
+              label: Text('$label ($count)'),
+              selected: _filter == filter,
+              onSelected: (_) => setState(() => _filter = filter),
+              selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.2),
+              labelStyle: TextStyle(
+                fontSize: 12.5,
+                fontWeight:
+                    _filter == filter ? FontWeight.w700 : FontWeight.w500,
+                color: _filter == filter
+                    ? AppTheme.primaryGreen
+                    : (isDark ? Colors.white70 : Colors.black87),
+              ),
+              side: BorderSide(
+                color: _filter == filter
+                    ? AppTheme.primaryGreen
+                    : (isDark ? Colors.white12 : Colors.black12),
+              ),
+              backgroundColor:
+                  isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.04),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildAddonsList(
       BuildContext context, AddonService addonService, bool isDark) {
-    final total = addonService.installedAddons.length;
+    final allAddons = addonService.installedAddons;
+    final filtered = allAddons.where(_matchesFilter).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _buildFilterBar(context, addonService, isDark),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
           child: Text(
             'Use the arrows to set fallback priority. Toggle an addon off to temporarily disable it.',
             style: TextStyle(
@@ -126,41 +207,58 @@ class AddonsScreen extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: SilkyScroll(
-            builder: (context, controller, physics, _) => ListView.builder(
-              controller: controller,
-              physics: physics,
-              padding: const EdgeInsets.all(16),
-            itemCount: total,
-            itemBuilder: (context, index) {
-              final addon = addonService.installedAddons[index];
-              final isActive = addonService.activeAddonId == addon.id;
-              final isEnabled = addonService.isAddonEnabled(addon.id);
+          child: filtered.isEmpty
+              ? Center(
+                  child: Text(
+                    'No addons in this category.',
+                    style: TextStyle(
+                      color: isDark ? Colors.white54 : Colors.black54,
+                    ),
+                  ),
+                )
+              : SilkyScroll(
+                  builder: (context, controller, physics, _) => ListView.builder(
+                    controller: controller,
+                    physics: physics,
+                    padding: const EdgeInsets.all(16),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final addon = filtered[index];
+                      final realIndex = allAddons.indexOf(addon);
+                      final prevRealIndex = index > 0
+                          ? allAddons.indexOf(filtered[index - 1])
+                          : -1;
+                      final nextRealIndex = index < filtered.length - 1
+                          ? allAddons.indexOf(filtered[index + 1])
+                          : -1;
+                      final isActive = addonService.activeAddonId == addon.id;
+                      final isEnabled = addonService.isAddonEnabled(addon.id);
 
-              return Padding(
-                key: ValueKey(addon.id),
-                padding: const EdgeInsets.only(bottom: 14),
-                child: _AddonCard(
-                  addon: addon,
-                  displayName: addonService.displayNameFor(addon),
-                  isActive: isActive,
-                  isEnabled: isEnabled,
-                  isDark: isDark,
-                  canMoveUp: index > 0,
-                  canMoveDown: index < total - 1,
-                  onMoveUp: () => addonService.reorderAddons(index, index - 1),
-                  onMoveDown: () =>
-                      addonService.reorderAddons(index, index + 1),
-                  onToggleEnabled: (val) =>
-                      addonService.setAddonEnabled(addon.id, val),
-                  onSetActive: () => addonService.setActiveAddon(addon.id),
-                  onUninstall: () =>
-                      _confirmUninstall(context, addonService, addon),
+                      return Padding(
+                        key: ValueKey(addon.id),
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: _AddonCard(
+                          addon: addon,
+                          displayName: addonService.displayNameFor(addon),
+                          isActive: isActive,
+                          isEnabled: isEnabled,
+                          isDark: isDark,
+                          canMoveUp: prevRealIndex >= 0,
+                          canMoveDown: nextRealIndex >= 0,
+                          onMoveUp: () => addonService.reorderAddons(
+                              realIndex, prevRealIndex),
+                          onMoveDown: () => addonService.reorderAddons(
+                              realIndex, nextRealIndex),
+                          onToggleEnabled: (val) =>
+                              addonService.setAddonEnabled(addon.id, val),
+                          onSetActive: () => addonService.setActiveAddon(addon.id),
+                          onUninstall: () =>
+                              _confirmUninstall(context, addonService, addon),
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              );
-            },
-          ),
-          ),
         ),
       ],
     );
@@ -298,7 +396,10 @@ class _AddonCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 4),
-                          Row(
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -315,8 +416,41 @@ class _AddonCard extends StatelessWidget {
                                       color: AppTheme.primaryGreen),
                                 ),
                               ),
-                              if (addon.supportsSync) ...[
-                                const SizedBox(width: 8),
+                              if (addon.supportsSearch ||
+                                  addon.supportsStream ||
+                                  addon.supportsCatalog)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.teal.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    'MUSIC',
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.teal),
+                                  ),
+                                ),
+                              if (addon.supportsLyrics)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.purple.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: const Text(
+                                    'LYRICS',
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.purpleAccent),
+                                  ),
+                                ),
+                              if (addon.supportsSync)
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 6, vertical: 2),
@@ -332,8 +466,6 @@ class _AddonCard extends StatelessWidget {
                                         color: Colors.blue),
                                   ),
                                 ),
-                              ],
-                              const SizedBox(width: 8),
                               Text(
                                 'v${addon.version}',
                                 style: TextStyle(

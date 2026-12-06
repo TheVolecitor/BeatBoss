@@ -24,6 +24,9 @@ import '../queue/queue_widgets.dart';
 import '../shared/marquee_text.dart';
 import '../shared/track_menu.dart';
 import 'player_seekbar.dart';
+import 'styles/aurora_players.dart';
+import 'styles/mornye_players.dart';
+import 'visualizer_screen.dart';
 
 class DesktopFullscreenPlayer extends StatefulWidget {
   const DesktopFullscreenPlayer({super.key});
@@ -76,6 +79,12 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
+    if (settings.uiStyle == AppUiStyle.aurora) {
+      return const AuroraDesktopFullscreenPlayer();
+    }
+    if (settings.uiStyle == AppUiStyle.mornye) {
+      return const MornyeDesktopFullscreenPlayer();
+    }
     final isDark = settings.isDarkMode;
     final playerMeta = context.select<
         AudioPlayerService,
@@ -204,34 +213,45 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             IconButton(
                               icon: const Icon(Icons.keyboard_arrow_down, size: 36),
                               color: isDark ? Colors.white : Colors.black,
                               onPressed: () => Navigator.of(context).pop(),
                             ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (context.read<DesktopTrayService>().isSupported)
-                                  IconButton(
-                                    tooltip: AppStrings.of(context).miniplayer,
-                                    icon: Icon(
-                                      Icons.picture_in_picture_alt_rounded,
-                                      color: isDark ? Colors.white70 : Colors.black54,
-                                    ),
-                                    onPressed: () => context
-                                        .read<DesktopTrayService>()
-                                        .enterMiniPlayer(),
-                                  ),
-                                PopupMenuButton<String>(
+                            const Spacer(),
+                            IconButton(
+                              tooltip: 'Visualiser',
+                              icon: Icon(
+                                Icons.graphic_eq_rounded,
+                                color: isDark ? Colors.white70 : Colors.black54,
+                              ),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const VisualizerScreen(),
+                                ),
+                              ),
+                            ),
+                            if (context.read<DesktopTrayService>().isSupported)
+                              IconButton(
+                                tooltip: AppStrings.of(context).miniplayer,
+                                icon: Icon(
+                                  Icons.picture_in_picture_alt_rounded,
+                                  color: isDark ? Colors.white70 : Colors.black54,
+                                ),
+                                onPressed: () => context
+                                    .read<DesktopTrayService>()
+                                    .enterMiniPlayer(),
+                              ),
+                            PopupMenuButton<String>(
                               icon: Icon(
                                 Icons.more_vert_rounded,
                                 color: isDark ? Colors.white70 : Colors.black54,
                               ),
                               onSelected: (value) {
-                                if (value == 'artist') {
+                                if (value == 'add_library') {
+                                  showAddTracksToLibrarySheet(context, [track]);
+                                } else if (value == 'artist') {
                                   openArtistForTrack(context, track);
                                 } else if (value == 'download') {
                                   downloadTrackWithFeedback(context, track);
@@ -254,6 +274,17 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                         .radioSeed !=
                                     null;
                                 return [
+                                  PopupMenuItem(
+                                    value: 'add_library',
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.playlist_add_rounded,
+                                            size: 18),
+                                        const SizedBox(width: 10),
+                                        Text(s.addToLibrary),
+                                      ],
+                                    ),
+                                  ),
                                   PopupMenuItem(
                                     value: 'artist',
                                     child: Row(
@@ -292,47 +323,46 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                       ],
                                     ),
                                   ),
-                                PopupMenuItem(
-                                  value: 'cast',
-                                  child: Row(
-                                    children: [
-                                      const Icon(Icons.cast_rounded, size: 18),
-                                      const SizedBox(width: 10),
-                                      Text(s.castOutput),
-                                    ],
-                                  ),
-                                ),
-                                const PopupMenuDivider(),
-                                PopupMenuItem(
-                                  enabled: false,
-                                  child: Text(s.seekbarStyle,
-                                      style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold)),
-                                ),
-                                for (final style in PlayerSeekBar.styles)
                                   PopupMenuItem(
-                                    value: 'seekbar:${style.id}',
+                                    value: 'cast',
                                     child: Row(
                                       children: [
-                                        Icon(
-                                          settings.seekbarStyle == style.id
-                                              ? Icons.check_rounded
-                                              : Icons.circle_outlined,
-                                          size: 16,
-                                          color: settings.seekbarStyle == style.id
-                                              ? scheme.primary
-                                              : null,
-                                        ),
+                                        const Icon(Icons.cast_rounded, size: 18),
                                         const SizedBox(width: 10),
-                                        Text(style.label),
+                                        Text(s.castOutput),
                                       ],
                                     ),
                                   ),
-                              ];
+                                  const PopupMenuDivider(),
+                                  PopupMenuItem(
+                                    enabled: false,
+                                    child: Text(s.seekbarStyle,
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold)),
+                                  ),
+                                  for (final style in PlayerSeekBar.styles)
+                                    PopupMenuItem(
+                                      value: 'seekbar:${style.id}',
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            settings.seekbarStyle == style.id
+                                                ? Icons.check_rounded
+                                                : Icons.circle_outlined,
+                                            size: 16,
+                                            color:
+                                                settings.seekbarStyle == style.id
+                                                    ? scheme.primary
+                                                    : null,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Text(style.label),
+                                        ],
+                                      ),
+                                    ),
+                                ];
                               },
-                            ),
-                              ],
                             ),
                           ],
                         ),
@@ -351,13 +381,21 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                       boxShadow: settings.playerArtShadow
                                           ? [
                                               BoxShadow(
-                                                color: Colors.black.withValues(alpha: 0.4),
+                                                color: settings.uiStyle ==
+                                                        AppUiStyle.aurora
+                                                    ? scheme.primary
+                                                        .withValues(alpha: 0.35)
+                                                    : Colors.black
+                                                        .withValues(alpha: 0.4),
                                                 blurRadius: 40,
                                                 offset: const Offset(0, 20),
                                               )
                                             ]
                                           : null,
-                                      borderRadius: BorderRadius.circular(settings.playerArtRadius),
+                                      borderRadius: BorderRadius.circular(
+                                          settings.uiStyle == AppUiStyle.mornye
+                                              ? 12.0
+                                              : settings.playerArtRadius),
                                       image: DecorationImage(
                                         image: CachedNetworkImageProvider(displayArt, maxWidth: 800),
                                         fit: BoxFit.cover,
@@ -366,7 +404,10 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                     child: AnimatedArtworkSurface(
                                       controller: animController,
                                       fit: BoxFit.cover,
-                                      borderRadius: BorderRadius.circular(settings.playerArtRadius),
+                                      borderRadius: BorderRadius.circular(
+                                          settings.uiStyle == AppUiStyle.mornye
+                                              ? 12.0
+                                              : settings.playerArtRadius),
                                     ),
                                   ),
                                 ),
@@ -374,7 +415,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 8),
                         Center(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.center,
@@ -545,13 +586,40 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                 const SizedBox(width: 24),
                                 InkWell(
                                   onTap: player.togglePlayPause,
-                                  borderRadius: BorderRadius.circular(40),
+                                  borderRadius: BorderRadius.circular(
+                                      settings.uiStyle == AppUiStyle.aurora
+                                          ? 22
+                                          : 40),
                                   child: Container(
                                     width: 72,
                                     height: 72,
                                     decoration: BoxDecoration(
-                                      color: scheme.primary,
-                                      shape: BoxShape.circle,
+                                      color: settings.uiStyle ==
+                                              AppUiStyle.mornye
+                                          ? (isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.14)
+                                              : Colors.black
+                                                  .withValues(alpha: 0.08))
+                                          : scheme.primary,
+                                      shape: settings.uiStyle ==
+                                              AppUiStyle.aurora
+                                          ? BoxShape.rectangle
+                                          : BoxShape.circle,
+                                      borderRadius: settings.uiStyle ==
+                                              AppUiStyle.aurora
+                                          ? BorderRadius.circular(22)
+                                          : null,
+                                      border: settings.uiStyle ==
+                                              AppUiStyle.mornye
+                                          ? Border.all(
+                                              color: isDark
+                                                  ? Colors.white
+                                                      .withValues(alpha: 0.18)
+                                                  : Colors.black
+                                                      .withValues(alpha: 0.12),
+                                            )
+                                          : null,
                                     ),
                                     child: player.isBuffering
                                         ? Center(
@@ -560,13 +628,25 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                               height: 32,
                                               child: CircularProgressIndicator(
                                                 strokeWidth: 3,
-                                                color: scheme.onPrimary,
+                                                color: settings.uiStyle ==
+                                                        AppUiStyle.mornye
+                                                    ? (isDark
+                                                        ? Colors.white
+                                                        : Colors.black)
+                                                    : scheme.onPrimary,
                                               ),
                                             ),
                                           )
                                         : Icon(
-                                            player.isPlaying ? Icons.pause : Icons.play_arrow,
-                                            color: scheme.onPrimary,
+                                            player.isPlaying
+                                                ? Icons.pause
+                                                : Icons.play_arrow,
+                                            color: settings.uiStyle ==
+                                                    AppUiStyle.mornye
+                                                ? (isDark
+                                                    ? Colors.white
+                                                    : Colors.black)
+                                                : scheme.onPrimary,
                                             size: 40,
                                           ),
                                   ),

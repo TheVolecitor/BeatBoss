@@ -11,25 +11,16 @@ class LrcLibAddonHandler extends UserAddonHandler {
     baseUrl: 'https://lrclib.net/api',
     connectTimeout: const Duration(seconds: 20),
     receiveTimeout: const Duration(seconds: 20),
-    headers: kIsWeb ? {} : {
-      'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
-      'accept-encoding': 'gzip, deflate, br, zstd',
-      'accept-language': 'en-US,en;q=0.9',
-      'cache-control': 'max-age=0',
-      'connection': 'keep-alive',
-      'host': 'lrclib.net',
-      'sec-ch-ua': '"Google Chrome";v="147", "Not.A/Brand";v="8", "Chromium";v="147"',
-      'sec-ch-ua-mobile': '?0',
-      'sec-ch-ua-platform': '"Windows"',
-      'sec-fetch-dest': 'document',
-      'sec-fetch-mode': 'navigate',
-      'sec-fetch-site': 'none',
-      'sec-fetch-user': '?1',
-      'upgrade-insecure-requests': '1',
-      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36',
-    },
+    headers: kIsWeb
+        ? {}
+        : {
+            'accept': 'application/json',
+            'user-agent': 'BeatBoss/2.0 (https://github.com/TheVolecitor/BeatBoss)',
+          },
 
   ));
+
+  final Map<String, String?> _cache = {};
 
   @override
   AddonManifest get manifest => AddonManifest(
@@ -56,6 +47,9 @@ class LrcLibAddonHandler extends UserAddonHandler {
   @override
   Future<String?> getLyrics(String artist, String title,
       {String? album, int? duration, String? trackId}) async {
+    final cacheKey = '${artist.toLowerCase()}|${title.toLowerCase()}|${album ?? ''}';
+    if (_cache.containsKey(cacheKey)) return _cache[cacheKey];
+
     final durSeconds = duration != null && duration > 10000
         ? duration ~/ 1000
         : duration;
@@ -70,14 +64,19 @@ class LrcLibAddonHandler extends UserAddonHandler {
 
       if (response.statusCode == 200 && response.data != null) {
         final text = _extractLyrics(response.data);
-        if (text != null && text.trim().isNotEmpty) return text;
+        if (text != null && text.trim().isNotEmpty) {
+          _cache[cacheKey] = text;
+          return text;
+        }
       }
     } catch (e) {
       if (e is! DioException || e.response?.statusCode != 404) {
         print('[LRCLIB] getLyrics error: $e');
       }
     }
-    return _searchFallback(artist, title);
+    final fallback = await _searchFallback(artist, title);
+    _cache[cacheKey] = fallback;
+    return fallback;
   }
 
   /// Extracts Enhanced LRC from `lyricsfile` when `hasWordSync` is true,
