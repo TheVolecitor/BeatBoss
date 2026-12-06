@@ -1,5 +1,5 @@
 #define MyAppName "BeatBoss"
-#define MyAppVersion "2.0.2"
+#define MyAppVersion "2.0.3"
 #define MyAppPublisher "TheVolecitor"
 #define MyAppExeName "beatboss.exe"
 
@@ -16,7 +16,7 @@ DisableProgramGroupPage=yes
 ; Require lowest privileges for user-level install
 PrivilegesRequired=lowest
 OutputDir=installer
-OutputBaseFilename=BeatBoss-win64-2.0.2
+OutputBaseFilename=BeatBoss-win64-2.0.3
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
