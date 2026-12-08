@@ -1,8 +1,9 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
+import '../../core/utils/platform_helper.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/l10n/app_strings.dart';
@@ -201,11 +202,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           Theme.of(context).colorScheme.primaryContainer,
                         AppUiStyle.mornye =>
                           MornyeTheme.cardBackground(isDark),
+                        AppUiStyle.monolith =>
+                          Theme.of(context).colorScheme.surface,
+                        AppUiStyle.liquid =>
+                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.72),
                         AppUiStyle.beatboss => AppTheme.primaryGreen
                             .withValues(alpha: isDark ? 0.18 : 0.14),
                       },
                       borderRadius: BorderRadius.circular(
-                          settings.uiStyle == AppUiStyle.mornye ? 10 : 20),
+                        switch (settings.uiStyle) {
+                          AppUiStyle.monolith => 0.0,
+                          AppUiStyle.mornye => 10.0,
+                          AppUiStyle.liquid => 16.0,
+                          AppUiStyle.aurora || AppUiStyle.beatboss => 20.0,
+                        },
+                      ),
                       border: settings.uiStyle == AppUiStyle.aurora
                           ? null
                           : Border.all(
@@ -221,6 +232,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       AppUiStyle.aurora =>
                         Theme.of(context).colorScheme.onPrimaryContainer,
                       AppUiStyle.mornye => isDark ? Colors.white : Colors.black,
+                      AppUiStyle.monolith =>
+                        Theme.of(context).colorScheme.primary,
+                      AppUiStyle.liquid =>
+                        Theme.of(context).colorScheme.primary,
                       AppUiStyle.beatboss => AppTheme.primaryGreen,
                     },
                     unselectedLabelColor:
@@ -278,22 +293,45 @@ class _LibraryScreenState extends State<LibraryScreen> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              ElevatedButton.icon(
-                onPressed: () => _showCreateLibraryDialog(isLocal: true),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(AppStrings.of(context).newPlaylist),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen,
-                  foregroundColor: Colors.black,
-                  elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20)),
-                  textStyle: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 13),
+              if (settings.uiStyle == AppUiStyle.liquid)
+                GlassButton.custom(
+                  onTap: () => _showCreateLibraryDialog(isLocal: true),
+                  style: GlassButtonStyle.prominent,
+                  shape: const LiquidRoundedSuperellipse(borderRadius: 19),
+                  height: 38,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(CupertinoIcons.add, size: 17),
+                        const SizedBox(width: 6),
+                        Text(
+                          AppStrings.of(context).newPlaylist,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                ElevatedButton.icon(
+                  onPressed: () => _showCreateLibraryDialog(isLocal: true),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(AppStrings.of(context).newPlaylist),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen,
+                    foregroundColor: Colors.black,
+                    elevation: 0,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                    textStyle: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
                 ),
-              ),
               PopupMenuButton<String>(
                 onSelected: (choice) async {
                   final s = AppStrings.of(context);
@@ -463,25 +501,52 @@ class _LibraryScreenState extends State<LibraryScreen> {
         children: <Widget>[
           Row(
             children: [
-              ElevatedButton.icon(
-                onPressed: supportsCloud
-                    ? () => _showCreateLibraryDialog(isLocal: false)
-                    : () => _showCreateLibraryDialog(isLocal: true),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(
-                    supportsCloud ? s.newCloudPlaylist : s.newLocalPlaylist),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen,
-                  foregroundColor: Colors.black,
-                  elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20)),
-                  textStyle: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 13),
+              if (settings.uiStyle == AppUiStyle.liquid)
+                GlassButton.custom(
+                  onTap: supportsCloud
+                      ? () => _showCreateLibraryDialog(isLocal: false)
+                      : () => _showCreateLibraryDialog(isLocal: true),
+                  style: GlassButtonStyle.prominent,
+                  shape: const LiquidRoundedSuperellipse(borderRadius: 19),
+                  height: 38,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(CupertinoIcons.add, size: 17),
+                        const SizedBox(width: 6),
+                        Text(
+                          supportsCloud
+                              ? s.newCloudPlaylist
+                              : s.newLocalPlaylist,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                ElevatedButton.icon(
+                  onPressed: supportsCloud
+                      ? () => _showCreateLibraryDialog(isLocal: false)
+                      : () => _showCreateLibraryDialog(isLocal: true),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(
+                      supportsCloud ? s.newCloudPlaylist : s.newLocalPlaylist),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryGreen,
+                    foregroundColor: Colors.black,
+                    elevation: 0,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                    textStyle: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
                 ),
-              ),
               const Spacer(),
               IconButton(
                 icon: const Icon(Icons.refresh_rounded),
@@ -846,14 +911,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (!kIsWeb &&
         customPath != null &&
         customPath.isNotEmpty &&
-        File(customPath).existsSync()) {
+        PlatformHelper.fileExists(customPath)) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: SizedBox(
           width: 52,
           height: 52,
-          child: Image.file(
-            File(customPath),
+          child: PlatformHelper.buildLocalFileImage(
+            customPath,
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) =>
                 _fallbackArtBox(isDark, isLocal, isSystem),

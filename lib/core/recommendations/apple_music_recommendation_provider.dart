@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../utils/web_cors_proxy.dart';
 import 'rec_models.dart';
 import 'recommendation_provider.dart';
 
@@ -15,7 +16,7 @@ class AppleMusicRecommendationProvider implements RecommendationProvider {
   AppleMusicRecommendationProvider({
     http.Client? client,
     this.country = 'us',
-  }) : _client = client ?? http.Client();
+  }) : _client = client ?? createWebCorsHttpClient();
 
   @override
   String get id => 'apple_rss';

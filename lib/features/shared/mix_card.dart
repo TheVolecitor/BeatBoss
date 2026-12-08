@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../core/services/settings_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import 'media_card.dart';
 
 /// A "made for you" card: a 2x2 collage of covers, the title over the art and
@@ -30,19 +34,31 @@ class MixCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isMonolith = uiStyle == AppUiStyle.monolith;
+    final cardRadius = isMonolith ? 0.0 : 14.0;
 
     return SizedBox(
       width: width,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(cardRadius),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AspectRatio(
               aspectRatio: 1,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+              child: Container(
+                decoration: isMonolith
+                    ? BoxDecoration(
+                        border: Border.all(
+                            color: MonolithTheme.border(isDark), width: 1),
+                      )
+                    : null,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(cardRadius),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -98,10 +114,14 @@ class MixCard extends StatelessWidget {
                         bottom: 8,
                         child: Material(
                           color: scheme.primary,
-                          shape: const CircleBorder(),
+                          shape: isMonolith
+                              ? const RoundedRectangleBorder()
+                              : const CircleBorder(),
                           elevation: 3,
                           child: InkWell(
-                            customBorder: const CircleBorder(),
+                            customBorder: isMonolith
+                                ? const RoundedRectangleBorder()
+                                : const CircleBorder(),
                             onTap: onPlay,
                             child: Padding(
                               padding: const EdgeInsets.all(8),
@@ -116,6 +136,7 @@ class MixCard extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
             if (subtitle != null) ...[
               const SizedBox(height: 8),

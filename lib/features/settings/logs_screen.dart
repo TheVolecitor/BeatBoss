@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -121,7 +120,7 @@ class _BeatBossLogsScreenState extends State<BeatBossLogsScreen> {
       type: FileType.custom,
     );
     if (savePath == null) return;
-    await File(savePath).writeAsString(content);
+    await PlatformHelper.writeTextFile(savePath, content);
     if (mounted) {
       AppToast.show(context, 'Exported ${items.length} logs to $savePath');
     }

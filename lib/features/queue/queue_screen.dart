@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import 'queue_list.dart';
@@ -17,12 +18,23 @@ class QueueScreen extends StatelessWidget {
     final player = context.watch<AudioPlayerService>();
     final settings = context.watch<SettingsService>();
     final isDark = settings.isDarkMode;
+    final isMonolith = settings.uiStyle == AppUiStyle.monolith;
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        height: MediaQuery.of(context).size.height * 0.75,
       decoration: BoxDecoration(
-        color: isDark ? AppTheme.darkCard : AppTheme.lightCard,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        color: isMonolith
+            ? MonolithTheme.scaffoldBackground(isDark)
+            : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
+        borderRadius: isMonolith
+            ? BorderRadius.zero
+            : const BorderRadius.vertical(top: Radius.circular(20)),
+        border: isMonolith
+            ? Border(
+                top: BorderSide(color: MonolithTheme.border(isDark), width: 1))
+            : null,
       ),
       child: Column(
         children: [
@@ -43,12 +55,20 @@ class QueueScreen extends StatelessWidget {
             child: Row(
               children: [
                 Text(
-                  AppStrings.of(context).queue,
-                  style: TextStyle(
-                    color: isDark ? Colors.white : Colors.black,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  isMonolith
+                      ? AppStrings.of(context).queue.toUpperCase()
+                      : AppStrings.of(context).queue,
+                  style: isMonolith
+                      ? MonolithTheme.displayStyle(
+                          isDark: isDark,
+                          fontSize: 22,
+                          letterSpacing: 1.2,
+                        )
+                      : TextStyle(
+                          color: isDark ? Colors.white : Colors.black,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
                 ),
                 const Spacer(),
                 TextButton(
@@ -73,6 +93,7 @@ class QueueScreen extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -1,17 +1,18 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../models/addon_models.dart';
+import '../utils/platform_helper.dart';
+import '../utils/web_cors_proxy.dart';
 import 'user_addon_handler.dart';
 
 /// Built-in addon for KuGou synced lyrics.
 class KugouLyricsAddonHandler extends UserAddonHandler {
-  final Dio _dio = Dio(BaseOptions(
+  final Dio _dio = attachWebCorsProxy(Dio(BaseOptions(
     baseUrl: 'http://lyrics.kugou.com',
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 15),
-  ));
+  )));
 
   final Map<String, String?> _cache = {};
 
@@ -144,7 +145,7 @@ class KugouLyricsAddonHandler extends UserAddonHandler {
         raw.length - 4,
         (i) => raw[i + 4] ^ key[i % 16],
       );
-      final krcText = utf8.decode(zlib.decode(xored), allowMalformed: true);
+      final krcText = utf8.decode(PlatformHelper.zlibDecode(xored), allowMalformed: true);
       return _krcToEnhancedLrc(krcText);
     } catch (_) {
       return null;

@@ -6,12 +6,14 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../core/l10n/app_strings.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/aurora_icons.dart';
+import '../core/theme/monolith_theme.dart';
 import '../core/theme/mornye_theme.dart';
 import '../core/utils/app_toast.dart';
 import '../core/services/audio_player_service.dart';
@@ -26,6 +28,7 @@ import 'settings/settings_screen.dart';
 import 'search/search_screen.dart';
 import 'addons/addons_screen.dart';
 import 'player/player_bar.dart';
+import 'player/styles/liquid_players.dart';
 import 'shared/update_dialog.dart';
 
 /// Main App Shell - responsive layout with sidebar + viewport + player bar
@@ -43,6 +46,8 @@ class _AppShellState extends State<AppShell> {
   final GlobalKey<SearchScreenState> _searchKey = GlobalKey<SearchScreenState>();
   late FocusNode _appFocusNode;
   StreamSubscription? _noticeSub;
+  bool _liquidDockMinimized = false;
+  Timer? _liquidDockIdleTimer;
 
   // Responsive breakpoint
   static const double _mobileBreakpoint = 768;
@@ -101,8 +106,10 @@ class _AppShellState extends State<AppShell> {
 
 
   void _onNavTap(int index) {
+    _resetLiquidDockIdleTimer();
     setState(() {
       _selectedIndex = index;
+      _liquidDockMinimized = false;
     });
     
     // Auto-focus search field if navigating to search tab
@@ -129,8 +136,42 @@ class _AppShellState extends State<AppShell> {
 
   // ... rest of class ...
 
+  void _resetLiquidDockIdleTimer() {
+    _liquidDockIdleTimer?.cancel();
+    if (context.read<AudioPlayerService>().currentTrack == null) return;
+    _liquidDockIdleTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted) return;
+      final uiStyle = context.read<SettingsService>().uiStyle;
+      final hasTrack = context.read<AudioPlayerService>().currentTrack != null;
+      if (uiStyle == AppUiStyle.liquid && hasTrack && !_liquidDockMinimized) {
+        setState(() => _liquidDockMinimized = true);
+      }
+    });
+  }
+
+  bool _handleMobileScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final uiStyle = context.read<SettingsService>().uiStyle;
+    if (uiStyle != AppUiStyle.liquid) return false;
+    _resetLiquidDockIdleTimer();
+    if (notification is ScrollUpdateNotification &&
+        notification.scrollDelta != null) {
+      final delta = notification.scrollDelta!;
+      if (delta > 5.0 &&
+          notification.metrics.pixels > 24.0 &&
+          !_liquidDockMinimized) {
+        setState(() => _liquidDockMinimized = true);
+      } else if ((delta < -7.0 || notification.metrics.pixels <= 8.0) &&
+          _liquidDockMinimized) {
+        setState(() => _liquidDockMinimized = false);
+      }
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    _liquidDockIdleTimer?.cancel();
     _noticeSub?.cancel();
     _appFocusNode.dispose();
     super.dispose();
@@ -191,6 +232,7 @@ class _AppShellState extends State<AppShell> {
             _handleBack();
           },
           child: Scaffold(
+            extendBody: isMobile && settings.uiStyle == AppUiStyle.liquid,
             backgroundColor: AppTheme.shellBackground(isDark, settings.uiStyle),
             body: Stack(
               children: [
@@ -201,12 +243,16 @@ class _AppShellState extends State<AppShell> {
                       child: SafeArea(
                         bottom: false, // Don't add padding below content
                         child: isMobile
-                            ? _buildMobileLayout(isDark)
+                            ? NotificationListener<ScrollNotification>(
+                                onNotification: _handleMobileScrollNotification,
+                                child: _buildMobileLayout(isDark),
+                              )
                             : _buildDesktopLayout(isDark),
                       ),
                     ),
-                    // Player bar at bottom - sits flush
-                    PlayerBar(avoidBottomInset: !isMobile),
+                    // Player bar at bottom - sits flush (Liquid mobile uses dynamic dock)
+                    if (!(isMobile && settings.uiStyle == AppUiStyle.liquid))
+                      PlayerBar(avoidBottomInset: !isMobile),
                   ],
                 ),
                 // Overlay for Background Imports
@@ -333,6 +379,8 @@ class _AppShellState extends State<AppShell> {
   Widget _buildSidebar(bool isDark, AppUiStyle uiStyle) {
     final isAurora = uiStyle == AppUiStyle.aurora;
     final isMornye = uiStyle == AppUiStyle.mornye;
+    final isMonolith = uiStyle == AppUiStyle.monolith;
+    final isLiquid = uiStyle == AppUiStyle.liquid;
     final sidebarContent = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -347,7 +395,8 @@ class _AppShellState extends State<AppShell> {
           child: Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(isAurora ? 14 : 10),
+                borderRadius: BorderRadius.circular(
+                    isMonolith ? 0 : (isAurora ? 14 : 10)),
                 child: Image.asset(
                   'assets/icon.png',
                   width: isMornye ? 34 : 38,
@@ -363,14 +412,20 @@ class _AppShellState extends State<AppShell> {
               ),
               const SizedBox(width: 12),
               Text(
-                'BeatBoss',
-                style: TextStyle(
-                  fontFamily: isMornye ? 'Google Sans Flex' : null,
-                  color: isDark ? Colors.white : Colors.black,
-                  fontSize: isMornye ? 20 : 19,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
+                isMonolith ? 'BEATBOSS' : 'BeatBoss',
+                style: isMonolith
+                    ? MonolithTheme.displayStyle(
+                        isDark: isDark,
+                        fontSize: 19,
+                        letterSpacing: 1.2,
+                      )
+                    : TextStyle(
+                        fontFamily: isMornye ? 'Google Sans Flex' : null,
+                        color: isDark ? Colors.white : Colors.black,
+                        fontSize: isMornye ? 20 : 19,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
               ),
             ],
           ),
@@ -385,6 +440,36 @@ class _AppShellState extends State<AppShell> {
         ),
       ],
     );
+
+    if (isMonolith) {
+      return Container(
+        width: 240,
+        decoration: BoxDecoration(
+          color: MonolithTheme.sidebarBackground(isDark),
+          border: Border(
+            right: BorderSide(
+              color: MonolithTheme.border(isDark),
+              width: 1,
+            ),
+          ),
+        ),
+        child: sidebarContent,
+      );
+    }
+
+    if (isLiquid) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(10, 10, 0, 10),
+        child: RepaintBoundary(
+          child: GlassContainer(
+            width: 232,
+            quality: GlassQuality.minimal,
+            useOwnLayer: true,
+            child: sidebarContent,
+          ),
+        ),
+      );
+    }
 
     if (isAurora) {
       return Container(
@@ -417,6 +502,22 @@ class _AppShellState extends State<AppShell> {
             child: sidebarContent,
           ),
         ),
+      );
+    }
+
+    if (isMonolith) {
+      return Container(
+        width: 240,
+        decoration: BoxDecoration(
+          color: MonolithTheme.sidebarBackground(isDark),
+          border: Border(
+            right: BorderSide(
+              color: MonolithTheme.border(isDark),
+              width: 1,
+            ),
+          ),
+        ),
+        child: sidebarContent,
       );
     }
 
@@ -457,43 +558,45 @@ class _AppShellState extends State<AppShell> {
     final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final homeIcon = switch (uiStyle) {
       AppUiStyle.aurora => Broken.home_2,
-      AppUiStyle.mornye => CupertinoIcons.house,
-      AppUiStyle.beatboss => Icons.home_outlined,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.house,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.home_outlined,
     };
     final homeActive = switch (uiStyle) {
       AppUiStyle.aurora => Broken.home_2,
-      AppUiStyle.mornye => CupertinoIcons.house_fill,
-      AppUiStyle.beatboss => Icons.home_rounded,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.house_fill,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.home_rounded,
     };
     final searchIcon = switch (uiStyle) {
       AppUiStyle.aurora => Broken.search_normal_1,
-      AppUiStyle.mornye => CupertinoIcons.search,
-      AppUiStyle.beatboss => Icons.search_rounded,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.search,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.search_rounded,
     };
     final libIcon = switch (uiStyle) {
       AppUiStyle.aurora => Broken.music_library_2,
-      AppUiStyle.mornye => CupertinoIcons.music_albums,
-      AppUiStyle.beatboss => Icons.library_music_outlined,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.music_albums,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.library_music_outlined,
     };
     final libActive = switch (uiStyle) {
       AppUiStyle.aurora => Broken.music_library_2,
-      AppUiStyle.mornye => CupertinoIcons.music_albums_fill,
-      AppUiStyle.beatboss => Icons.library_music_rounded,
+      AppUiStyle.mornye ||
+      AppUiStyle.liquid =>
+        CupertinoIcons.music_albums_fill,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.library_music_rounded,
     };
     final addIcon = switch (uiStyle) {
       AppUiStyle.aurora => Broken.add_square,
-      AppUiStyle.mornye => CupertinoIcons.plus_square,
-      AppUiStyle.beatboss => Icons.add_box_outlined,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.plus_square,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.add_box_outlined,
     };
     final settingsIcon = switch (uiStyle) {
       AppUiStyle.aurora => Broken.setting_2,
-      AppUiStyle.mornye => CupertinoIcons.gear_alt,
-      AppUiStyle.beatboss => Icons.settings_outlined,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.gear_alt,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.settings_outlined,
     };
     final settingsActive = switch (uiStyle) {
       AppUiStyle.aurora => Broken.setting_2,
-      AppUiStyle.mornye => CupertinoIcons.gear_alt_fill,
-      AppUiStyle.beatboss => Icons.settings_rounded,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.gear_alt_fill,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.settings_rounded,
     };
 
     return [
@@ -515,14 +618,20 @@ class _AppShellState extends State<AppShell> {
       String label, bool isDark) {
     final isSelected = _selectedIndex == index;
     final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
-    final navRadius = uiStyle == AppUiStyle.aurora ? 14.0 : 10.0;
+    final navRadius = switch (uiStyle) {
+      AppUiStyle.aurora || AppUiStyle.liquid => 14.0,
+      AppUiStyle.monolith => 0.0,
+      AppUiStyle.beatboss || AppUiStyle.mornye => 10.0,
+    };
     final selectedBg = switch (uiStyle) {
       AppUiStyle.beatboss =>
         AppTheme.primaryGreen.withValues(alpha: isDark ? 0.16 : 0.12),
       AppUiStyle.aurora =>
         Theme.of(context).colorScheme.primary.withValues(alpha: isDark ? 0.22 : 0.15),
-      AppUiStyle.mornye =>
+      AppUiStyle.mornye || AppUiStyle.liquid =>
         (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.11 : 0.07),
+      AppUiStyle.monolith =>
+        AppTheme.primaryGreen.withValues(alpha: isDark ? 0.14 : 0.10),
     };
 
     return Padding(
@@ -685,12 +794,20 @@ class _AppShellState extends State<AppShell> {
     final activeIndex = _selectedIndex > 3 ? 0 : _selectedIndex;
     // Keep the nav items clear of the system navigation bar (gesture pill or
     // 3-button bar) when the app is drawn edge-to-edge.
-    final bottomInset = MediaQuery.of(context).viewPadding.bottom;
+    final viewBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final padBottom = MediaQuery.paddingOf(context).bottom;
+    final bottomInset = viewBottom > padBottom ? viewBottom : padBottom;
     if (uiStyle == AppUiStyle.mornye) {
       return _buildMornyeFloatingBottomBar(isDark, activeIndex, bottomInset);
     }
     if (uiStyle == AppUiStyle.aurora) {
       return _buildAuroraBottomBar(isDark, activeIndex, bottomInset);
+    }
+    if (uiStyle == AppUiStyle.monolith) {
+      return _buildMonolithBottomBar(isDark, activeIndex, bottomInset);
+    }
+    if (uiStyle == AppUiStyle.liquid) {
+      return _buildLiquidBottomBar(isDark, activeIndex, bottomInset);
     }
     final navBg = isDark
         ? AppTheme.darkBackground.withOpacity(0.9)
@@ -725,6 +842,211 @@ class _AppShellState extends State<AppShell> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildLiquidBottomBar(
+      bool isDark, int activeIndex, double bottomInset) {
+    final s = AppStrings.of(context);
+    final player = context.read<AudioPlayerService>();
+    final currentTrack =
+        context.select<AudioPlayerService, dynamic>((p) => p.currentTrack);
+    const navIndices = [0, 1, 3, 2];
+    final currentTab = navIndices.indexOf(activeIndex);
+    final safeTab = currentTab < 0 ? 0 : currentTab;
+
+    final tabIcons = const [
+      CupertinoIcons.house_fill,
+      CupertinoIcons.music_albums_fill,
+      CupertinoIcons.search,
+      CupertinoIcons.gear_alt_fill,
+    ];
+
+    final hasTrack = currentTrack != null;
+    final isMinimized = _liquidDockMinimized;
+    final expandedHeight = hasTrack ? 128.0 : 62.0;
+    const minimizedHeight = 58.0;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: isMinimized ? 1.0 : 0.0),
+      duration: const Duration(milliseconds: 340),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, _) {
+        final dockHeight =
+            ui.lerpDouble(expandedHeight, minimizedHeight, t) ?? expandedHeight;
+        final miniLeft = hasTrack ? (ui.lerpDouble(0.0, 68.0, t) ?? 0.0) : 0.0;
+        final miniBottom =
+            hasTrack ? (ui.lerpDouble(70.0, 0.0, t) ?? 0.0) : 0.0;
+        final tabSlideY = 84.0 * t;
+        final homeSlideY = 72.0 * (1.0 - t);
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(12, 6, 12, bottomInset + 10),
+            child: SizedBox(
+              height: dockHeight,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 62,
+                    child: Visibility(
+                      visible: t < 0.98,
+                      maintainState: true,
+                      child: IgnorePointer(
+                        ignoring: t > 0.45,
+                        child: Transform.translate(
+                          offset: Offset(0, tabSlideY),
+                          child: Transform.scale(
+                            scale: ui.lerpDouble(1.0, 0.88, t) ?? 1.0,
+                            alignment: Alignment.centerLeft,
+                            child: GlassTabBar.bottom(
+                              verticalPadding: 0,
+                              horizontalPadding: 0,
+                              selectedIndex: safeTab,
+                              onTabSelected: (tabIdx) =>
+                                  _onNavTap(navIndices[tabIdx]),
+                              tabs: [
+                                GlassTab(
+                                  icon: const Icon(CupertinoIcons.house_fill),
+                                  label: s.home,
+                                ),
+                                GlassTab(
+                                  icon: const Icon(
+                                      CupertinoIcons.music_albums_fill),
+                                  label: s.library,
+                                ),
+                                GlassTab(
+                                  icon: const Icon(CupertinoIcons.search),
+                                  label: s.search,
+                                ),
+                                GlassTab(
+                                  icon: const Icon(
+                                      CupertinoIcons.gear_alt_fill),
+                                  label: s.settings,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    bottom: 0,
+                    width: 58,
+                    height: 58,
+                    child: Visibility(
+                      visible: t > 0.02,
+                      maintainState: true,
+                      child: IgnorePointer(
+                        ignoring: t < 0.45,
+                        child: Transform.translate(
+                          offset: Offset(0, homeSlideY),
+                          child: Transform.scale(
+                            scale: ui.lerpDouble(0.75, 1.0, t) ?? 1.0,
+                            alignment: Alignment.center,
+                            child: GlassButton(
+                              width: 58,
+                              height: 58,
+                              icon: Icon(tabIcons[safeTab]),
+                              onTap: () {
+                                _resetLiquidDockIdleTimer();
+                                setState(() => _liquidDockMinimized = false);
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (hasTrack)
+                    Positioned(
+                      left: miniLeft,
+                      right: 0,
+                      bottom: miniBottom,
+                      height: 58,
+                      child: LiquidMobileMiniBar(
+                        track: currentTrack,
+                        player: player,
+                        isDark: isDark,
+                        compact: t > 0.65,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMonolithBottomBar(
+      bool isDark, int activeIndex, double bottomInset) {
+    final s = AppStrings.of(context);
+    final accent = Theme.of(context).colorScheme.primary;
+    final borderCol = MonolithTheme.border(isDark);
+    final muted = MonolithTheme.mutedText(isDark);
+    final items = [
+      (0, Icons.home_outlined, Icons.home, s.home),
+      (1, Icons.library_music_outlined, Icons.library_music, s.library),
+      (3, Icons.search, Icons.search, s.search),
+      (2, Icons.tune, Icons.tune, s.settings),
+    ];
+    return Container(
+      height: 62 + bottomInset,
+      decoration: BoxDecoration(
+        color: MonolithTheme.sidebarBackground(isDark),
+        border: Border(top: BorderSide(color: borderCol, width: 1)),
+      ),
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: Row(
+        children: [
+          for (final (idx, icon, activeIcon, label) in items)
+            Expanded(
+              child: InkWell(
+                onTap: () => _onNavTap(idx),
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: activeIndex == idx
+                        ? Border(top: BorderSide(color: accent, width: 2))
+                        : null,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        activeIndex == idx ? activeIcon : icon,
+                        size: 20,
+                        color: activeIndex == idx ? accent : muted,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        label.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: MonolithTheme.monoStyle(
+                          isDark: isDark,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                          color: activeIndex == idx ? accent : muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

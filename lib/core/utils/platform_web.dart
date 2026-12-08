@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart';
+
 /// Web stub for platform helpers.
 /// On web there is no dart:io, so all platform checks return safe defaults.
 class PlatformHelper {
@@ -9,6 +11,17 @@ class PlatformHelper {
 
   /// Always false on web — no local filesystem access
   static bool fileExists(String path) => false;
+
+  static List<int> zlibDecode(List<int> bytes) => const <int>[];
+
+  static Future<void> writeTextFile(String path, String contents) async {}
+
+  static Widget buildLocalFileImage(
+    String path, {
+    BoxFit fit = BoxFit.cover,
+    Widget Function(BuildContext, Object, StackTrace?)? errorBuilder,
+  }) =>
+      const SizedBox.shrink();
 
   /// Always empty on web
   static String get pathSeparator => '/';

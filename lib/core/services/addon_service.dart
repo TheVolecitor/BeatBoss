@@ -182,6 +182,10 @@ class AddonService extends ChangeNotifier {
   /// Called at app startup. Loads saved addons and pre-installs built-ins.
   Future<void> initAddons() async {
     _installedAddons = _settings.loadAddons();
+    if (kIsWeb) {
+      _installedAddons
+          .removeWhere((a) => a.isBuiltIn && !_userHandlers.containsKey(a.id));
+    }
     _activeAddonId = _settings.getActiveAddonId();
 
     // Pre-install any registered user handler whose manifest isn't stored yet
@@ -346,6 +350,20 @@ class AddonService extends ChangeNotifier {
     return AddonManifest.fromEclipseJson(data, baseUrl: baseUrl);
   }
 
+  Future<AddonManifest> installUserAddon(UserAddonHandler handler) async {
+    final manifest = handler.manifest;
+    _userHandlers[manifest.id] = handler;
+    _installedAddons.removeWhere((a) => a.id == manifest.id);
+    _installedAddons.add(manifest);
+    await _settings.saveAddons(_installedAddons);
+    if (_activeAddonId == null && manifest.supportsSearch) {
+      _activeAddonId = manifest.id;
+      await _settings.setActiveAddonId(manifest.id);
+    }
+    notifyListeners();
+    return manifest;
+  }
+
   Future<void> uninstallAddon(String addonId) async {
     final addon = _installedAddons.firstWhere(
       (a) => a.id == addonId,
@@ -357,6 +375,12 @@ class AddonService extends ChangeNotifier {
     }
 
     _installedAddons.removeWhere((a) => a.id == addonId);
+    _userHandlers.remove(addonId);
+    if (addonId == 'com.beatboss.subsonic' || addonId == 'com.beatboss.jellyfin') {
+      await _settings.setAddonSetting(addonId, 'serverUrl', '');
+      await _settings.setAddonSetting(addonId, 'password', '');
+      await _settings.setAddonSetting(addonId, 'accessToken', '');
+    }
     await _settings.saveAddons(_installedAddons);
 
     if (_activeAddonId == addonId) {

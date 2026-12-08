@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'; // For kIsWeb
-import 'package:mpv_audio_kit/mpv_audio_kit.dart';
+import 'core/services/mpv_kit_bridge.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_log_handler/flutter_log_handler.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'core/l10n/app_strings.dart';
 import 'core/utils/hive/hive_provider.dart';
@@ -46,6 +47,8 @@ import 'core/services/netease_lyrics_addon_handler.dart';
 import 'core/services/qqmusic_lyrics_addon_handler.dart';
 import 'core/services/kugou_lyrics_addon_handler.dart';
 import 'core/services/megalobiz_lyrics_addon_handler.dart';
+import 'core/services/subsonic_addon_handler.dart';
+import 'core/services/jellyfin_addon_handler.dart';
 import 'core/services/youtube_music_addon_handler.dart';
 import 'core/services/local_library_service.dart';
 import 'core/services/navigation_service.dart';
@@ -67,6 +70,11 @@ void main() async {
       PlatformHelper.ensureMpvConfig();
       MpvAudioKit.ensureInitialized();
     }
+
+    // Initialize Liquid Glass shader/widget pipeline
+    try {
+      await LiquidGlassWidgets.initialize();
+    } catch (_) {}
 
     // Initialize Hive for local storage
     await Hive.initFlutter();
@@ -104,11 +112,11 @@ void main() async {
 
     final addonService = AddonService(settingsService: settingsService);
 
-    final netEaseHandler = NetEaseLyricsAddonHandler();
-    addonService.registerUserHandler(netEaseHandler.manifest.id, netEaseHandler);
-
     final lrcLibHandler = LrcLibAddonHandler();
     addonService.registerUserHandler('net.lrclib', lrcLibHandler);
+
+    final netEaseHandler = NetEaseLyricsAddonHandler();
+    addonService.registerUserHandler(netEaseHandler.manifest.id, netEaseHandler);
 
     final qqMusicHandler = QqMusicLyricsAddonHandler();
     addonService.registerUserHandler(qqMusicHandler.manifest.id, qqMusicHandler);
@@ -120,10 +128,24 @@ void main() async {
     addonService.registerUserHandler(
         megalobizHandler.manifest.id, megalobizHandler);
 
-    final ytMusicHandler =
-        YouTubeMusicAddonHandler(settingsService: settingsService);
-    addonService.registerUserHandler(
-        YouTubeMusicAddonHandler.addonId, ytMusicHandler);
+    if (!kIsWeb) {
+      final ytMusicHandler =
+          YouTubeMusicAddonHandler(settingsService: settingsService);
+      addonService.registerUserHandler(
+          YouTubeMusicAddonHandler.addonId, ytMusicHandler);
+    }
+
+    final subsonicHandler = SubsonicAddonHandler(settingsService: settingsService);
+    if (subsonicHandler.isConfigured) {
+      addonService.registerUserHandler(
+          SubsonicAddonHandler.addonId, subsonicHandler);
+    }
+
+    final jellyfinHandler = JellyfinAddonHandler(settingsService: settingsService);
+    if (jellyfinHandler.isConfigured) {
+      addonService.registerUserHandler(
+          JellyfinAddonHandler.addonId, jellyfinHandler);
+    }
 
     await addonService.initAddons();
 
@@ -150,7 +172,7 @@ void main() async {
       print('Error initializing ListenBrainz: $e');
     }
 
-    // Recommendations: Last.fm, ListenBrainz, YouTube Music, Deezer & Apple Music Charts.
+    // Recommendations: Last.fm, ListenBrainz, YouTube Music, Deezer, Apple Music & ReccoBeats.
     final recommendationService = RecommendationService(
       settings: settingsService,
       addons: addonService,
@@ -243,8 +265,23 @@ void main() async {
       Timer.periodic(const Duration(seconds: 45), (_) => trimLinuxMemory());
     }
 
+    final isMobilePlatform =
+        !kIsWeb && (PlatformHelper.isAndroid || PlatformHelper.isIOS);
+
     runApp(
-      MultiProvider(
+      LiquidGlassWidgets.wrap(
+        adaptiveQuality: isMobilePlatform,
+        respectSystemAccessibility: true,
+        brightnessResolver: Theme.maybeBrightnessOf,
+        theme: const GlassThemeData(
+          light: GlassThemeVariant(
+            settings: GlassThemeSettings(blur: 14.0, frostOpacity: 0.24),
+          ),
+          dark: GlassThemeVariant(
+            settings: GlassThemeSettings(blur: 14.0, frostOpacity: 0.24),
+          ),
+        ),
+        child: MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: settingsService),
           ChangeNotifierProvider.value(value: audioPlayerService),
@@ -267,6 +304,7 @@ void main() async {
           Provider(create: (_) => AnimatedArtworkService()),
         ],
         child: const BeatBossApp(),
+      ),
       ),
     );
   } catch (e, st) {
@@ -317,7 +355,9 @@ class BeatBossApp extends StatelessWidget {
                 isDark ? Brightness.light : Brightness.dark,
             statusBarBrightness:
                 isDark ? Brightness.dark : Brightness.light,
-            systemNavigationBarColor: scaffoldBg,
+            systemNavigationBarColor: settings.uiStyle == AppUiStyle.liquid
+                ? Colors.transparent
+                : scaffoldBg,
             systemNavigationBarIconBrightness:
                 isDark ? Brightness.light : Brightness.dark,
             systemNavigationBarDividerColor: Colors.transparent,

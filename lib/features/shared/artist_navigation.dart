@@ -136,6 +136,78 @@ Future<bool> openArtistByName(BuildContext context, String name) async {
   return true;
 }
 
+/// Opens the page of an album the addon knows by id.
+void openAlbumPage(
+  BuildContext context, {
+  required String id,
+  required String addonId,
+  required String title,
+  String? artwork,
+}) {
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => AddonDetailScreen(
+        id: id,
+        type: AddonDetailType.album,
+        addonId: addonId,
+        initialTitle: title,
+        initialArtwork: artwork,
+      ),
+    ),
+  );
+}
+
+/// Opens the page for the album called [albumTitle], looking it up in the
+/// active addon. Returns false when no matching album is found.
+Future<bool> openAlbumByName(
+  BuildContext context,
+  String albumTitle, {
+  String? artistName,
+}) async {
+  final target = albumTitle.trim();
+  if (target.isEmpty) return false;
+  final addons = context.read<AddonService>();
+  AddonSearchResult? result;
+  try {
+    result = await addons.search(target, limit: 15);
+  } catch (e) {
+    print('openAlbumByName: search failed for "$target": $e');
+  }
+  final albums = result?.albums ?? const <AddonAlbum>[];
+  if (albums.isEmpty || !context.mounted) return false;
+  final wantedAlbum = normalizeForMatch(target);
+  final wantedArtist =
+      artistName != null ? normalizeForMatch(artistName) : '';
+  AddonAlbum? match;
+  for (final a in albums) {
+    if (normalizeForMatch(a.title) == wantedAlbum) {
+      if (wantedArtist.isEmpty ||
+          normalizeForMatch(a.artist).contains(wantedArtist) ||
+          wantedArtist.contains(normalizeForMatch(a.artist))) {
+        match = a;
+        break;
+      }
+      match ??= a;
+    }
+  }
+  match ??= albums.firstWhere(
+    (a) => normalizeForMatch(a.title) == wantedAlbum,
+    orElse: () => albums.first,
+  );
+  if (normalizeForMatch(match.title) != wantedAlbum || !context.mounted) {
+    return false;
+  }
+  openAlbumPage(
+    context,
+    id: match.id,
+    addonId: match.addonId,
+    title: match.title,
+    artwork: match.artworkURL,
+  );
+  return true;
+}
+
 /// Renders comma-separated artist names where each artist is individually
 /// tappable to open that specific artist's page.
 class ClickableArtistText extends StatefulWidget {

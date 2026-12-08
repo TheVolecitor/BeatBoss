@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:mpv_audio_kit/mpv_audio_kit.dart' show Player, PcmFrame;
+import 'mpv_kit_bridge.dart' show Player, PcmFrame;
 
 import 'diagnostic_log_service.dart';
 import 'dart:async';

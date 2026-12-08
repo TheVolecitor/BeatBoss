@@ -1,5 +1,8 @@
 package com.example.beatboss
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -26,6 +29,8 @@ class MainActivity : FlutterActivity() {
     private val autoChannelName = "com.beatboss.app/android_auto"
     private val displayChannelName = "com.beatboss.app/display"
     private val updaterChannelName = "com.beatboss.app/updater"
+    private val downloadsChannelName = "com.beatboss.app/downloads"
+    private val downloadNotifChannelId = "beatboss_downloads"
     private var networkChannel: MethodChannel? = null
     private var widgetChannel: MethodChannel? = null
     private var autoChannel: MethodChannel? = null
@@ -112,6 +117,33 @@ class MainActivity : FlutterActivity() {
                     } else {
                         installApk(path, result)
                     }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(messenger, downloadsChannelName).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "showProgress" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    val title = call.argument<String>("title") ?: "Downloading"
+                    val subtitle = call.argument<String>("subtitle") ?: ""
+                    val progress = (call.argument<Number>("progress") ?: 0).toInt()
+                    showDownloadProgressNotification(id, title, subtitle, progress)
+                    result.success(true)
+                }
+                "complete" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    val title = call.argument<String>("title") ?: "Download"
+                    val success = call.argument<Boolean>("success") ?: true
+                    val message = call.argument<String>("message")
+                    completeDownloadNotification(id, title, success, message)
+                    result.success(true)
+                }
+                "cancel" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    cancelDownloadNotification(id)
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }
@@ -377,5 +409,91 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             result.error("INSTALL_FAILED", e.message ?: "Failed to launch APK installer", null)
         }
+    }
+
+    private fun downloadNotifId(id: String): Int =
+        10000 + ((id.hashCode() and 0x7FFFFFFF) % 90000)
+
+    private fun ensureDownloadChannel(): NotificationManager? {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            nm.getNotificationChannel(downloadNotifChannelId) == null
+        ) {
+            val ch = NotificationChannel(
+                downloadNotifChannelId,
+                "Downloads",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Track download progress"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(ch)
+        }
+        return nm
+    }
+
+    private fun showDownloadProgressNotification(
+        id: String,
+        title: String,
+        subtitle: String,
+        progress: Int,
+    ) {
+        val nm = ensureDownloadChannel() ?: return
+        val pct = progress.coerceIn(0, 100)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, downloadNotifChannelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notif = builder
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title)
+            .setContentText(if (subtitle.isNotEmpty()) "$subtitle · $pct%" else "$pct%")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(100, pct, pct <= 0)
+            .build()
+        try {
+            nm.notify(downloadNotifId(id), notif)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun completeDownloadNotification(
+        id: String,
+        title: String,
+        success: Boolean,
+        message: String?,
+    ) {
+        val nm = ensureDownloadChannel() ?: return
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, downloadNotifChannelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notif = builder
+            .setSmallIcon(
+                if (success) android.R.drawable.stat_sys_download_done
+                else android.R.drawable.stat_notify_error
+            )
+            .setContentTitle(title)
+            .setContentText(message ?: if (success) "Download complete" else "Download failed")
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setProgress(0, 0, false)
+            .build()
+        try {
+            nm.notify(downloadNotifId(id), notif)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun cancelDownloadNotification(id: String) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+        nm.cancel(downloadNotifId(id))
     }
 }

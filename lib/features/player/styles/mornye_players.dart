@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -14,6 +15,7 @@ import '../../../core/services/audio_player_service.dart';
 import '../../../core/services/desktop_tray_service.dart';
 import '../../../core/services/local_library_service.dart';
 import '../../../core/services/settings_service.dart';
+import '../../../core/services/web_pip.dart';
 import '../../../core/theme/mornye_theme.dart';
 import '../../lyrics/lyrics_screen.dart';
 import '../../queue/queue_list.dart';
@@ -713,15 +715,16 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                         ),
                       ],
                       const Spacer(),
-                      IconButton(
-                        tooltip: 'Visualiser',
-                        icon: Icon(Icons.graphic_eq_rounded, color: fg),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const VisualizerScreen(),
+                      if (!kIsWeb)
+                        IconButton(
+                          tooltip: 'Visualiser',
+                          icon: Icon(Icons.graphic_eq_rounded, color: fg),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const VisualizerScreen(),
+                            ),
                           ),
                         ),
-                      ),
                       PopupMenuButton<String>(
                         icon: Icon(CupertinoIcons.ellipsis, color: fg),
                         onSelected: (value) {
@@ -1264,29 +1267,37 @@ class _MornyeDesktopFullscreenPlayerState
                                   onPressed: () => showAddTracksToLibrarySheet(
                                       context, [track]),
                                 ),
-                                IconButton(
-                                  tooltip: 'Visualiser',
-                                  icon: Icon(
-                                    Icons.graphic_eq_rounded,
-                                    color: muted,
-                                  ),
-                                  onPressed: () => Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => const VisualizerScreen(),
+                                if (!kIsWeb)
+                                  IconButton(
+                                    tooltip: 'Visualiser',
+                                    icon: Icon(
+                                      Icons.graphic_eq_rounded,
+                                      color: muted,
+                                    ),
+                                    onPressed: () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => const VisualizerScreen(),
+                                      ),
                                     ),
                                   ),
-                                ),
                                 if (context
-                                    .read<DesktopTrayService>()
-                                    .isSupported)
+                                        .read<DesktopTrayService>()
+                                        .isSupported ||
+                                    kIsWeb)
                                   IconButton(
                                     icon: Icon(
                                       Icons.picture_in_picture_alt_rounded,
                                       color: muted,
                                     ),
-                                    onPressed: () => context
-                                        .read<DesktopTrayService>()
-                                        .enterMiniPlayer(),
+                                    onPressed: () {
+                                      if (kIsWeb) {
+                                        WebPipService.toggle(player);
+                                      } else {
+                                        context
+                                            .read<DesktopTrayService>()
+                                            .enterMiniPlayer();
+                                      }
+                                    },
                                   ),
                                 PopupMenuButton<String>(
                                   icon: Icon(CupertinoIcons.ellipsis,
@@ -1294,6 +1305,8 @@ class _MornyeDesktopFullscreenPlayerState
                                   onSelected: (value) {
                                     if (value == 'artist') {
                                       openArtistForTrack(context, track);
+                                    } else if (value == 'album') {
+                                      openAlbumForTrack(context, track);
                                     } else if (value == 'download') {
                                       downloadTrackWithFeedback(context, track);
                                     } else if (value == 'radio') {
@@ -1315,6 +1328,18 @@ class _MornyeDesktopFullscreenPlayerState
                                                 size: 18),
                                             const SizedBox(width: 10),
                                             Text(s.goToArtist),
+                                          ],
+                                        ),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'album',
+                                        enabled: trackHasAlbum(track),
+                                        child: const Row(
+                                          children: [
+                                            Icon(CupertinoIcons.music_albums,
+                                                size: 18),
+                                            SizedBox(width: 10),
+                                            Text('Go to Album'),
                                           ],
                                         ),
                                       ),

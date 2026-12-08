@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:mpv_audio_kit/mpv_audio_kit.dart' show PcmFrame;
+import '../../../core/services/mpv_kit_bridge.dart' show PcmFrame;
 import 'package:provider/provider.dart';
 import 'package:waveforms_audio/waveforms_audio.dart';
 

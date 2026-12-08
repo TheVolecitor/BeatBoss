@@ -59,6 +59,36 @@ Future<void> openArtistForTrack(BuildContext context, Track track) async {
   }
 }
 
+/// Whether [track] carries a non-empty album title.
+bool trackHasAlbum(Track track) =>
+    (track.albumTitle?.trim().isNotEmpty ?? false);
+
+/// Opens the album page for [track] when [track.albumTitle] is supplied.
+Future<void> openAlbumForTrack(BuildContext context, Track track) async {
+  final albumTitle = track.albumTitle?.trim() ?? '';
+  if (albumTitle.isEmpty) return;
+  final albumId = track.albumId;
+  final addonId = track.addonId;
+  if (albumId != null &&
+      albumId.isNotEmpty &&
+      addonId != null &&
+      addonId.isNotEmpty) {
+    openAlbumPage(
+      context,
+      id: albumId,
+      addonId: addonId,
+      title: albumTitle,
+      artwork: track.albumCover,
+    );
+    return;
+  }
+  if (!await openAlbumByName(context, albumTitle, artistName: track.artist) &&
+      context.mounted) {
+    AppToast.show(context, 'No album page found for "$albumTitle"',
+        isError: true);
+  }
+}
+
 /// Opens the page of the artist of [track]. The tooltip shows on long-press.
 class GoToArtistButton extends StatelessWidget {
   final Track track;

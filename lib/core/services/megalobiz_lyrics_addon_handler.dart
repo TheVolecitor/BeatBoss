@@ -1,11 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../models/addon_models.dart';
+import '../utils/web_cors_proxy.dart';
 import 'user_addon_handler.dart';
 
 /// Built-in addon for Megalobiz LRC lyrics (kept lowest priority due to strict rate limits).
 class MegalobizLyricsAddonHandler extends UserAddonHandler {
-  final Dio _dio = Dio(BaseOptions(
+  final Dio _dio = attachWebCorsProxy(Dio(BaseOptions(
     baseUrl: 'https://www.megalobiz.com',
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 15),
@@ -16,7 +17,7 @@ class MegalobizLyricsAddonHandler extends UserAddonHandler {
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           },
-  ));
+  )));
 
   final Map<String, String?> _cache = {};
 

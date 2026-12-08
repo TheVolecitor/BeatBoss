@@ -4,6 +4,9 @@ import 'package:provider/provider.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/models/addon_models.dart';
 import '../../core/services/addon_service.dart';
+import '../../core/services/jellyfin_addon_handler.dart';
+import '../../core/services/settings_service.dart';
+import '../../core/services/subsonic_addon_handler.dart';
 import '../../core/theme/app_theme.dart';
 
 class AddonInstallDialog extends StatefulWidget {
@@ -29,8 +32,14 @@ class AddonInstallDialog extends StatefulWidget {
   State<AddonInstallDialog> createState() => _AddonInstallDialogState();
 }
 
+enum _InstallMode { url, navidrome, jellyfin }
+
 class _AddonInstallDialogState extends State<AddonInstallDialog> {
   final _urlController = TextEditingController();
+  final _serverUrlController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  _InstallMode _mode = _InstallMode.url;
   bool _isLoading = false;
   String? _error;
   AddonManifest? _previewManifest;
@@ -49,7 +58,54 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
   @override
   void dispose() {
     _urlController.dispose();
+    _serverUrlController.dispose();
+    _usernameController.dispose();
+    _passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _connectMediaServer() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final settings = context.read<SettingsService>();
+      final addons = context.read<AddonService>();
+      final url = _serverUrlController.text.trim();
+      final user = _usernameController.text.trim();
+      final pass = _passwordController.text;
+      if (_mode == _InstallMode.navidrome) {
+        final handler = SubsonicAddonHandler(settingsService: settings);
+        await handler.configureAndTest(
+            serverUrl: url, username: user, password: pass);
+        await addons.installUserAddon(handler);
+        if (mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Connected Navidrome (Subsonic)')),
+          );
+        }
+      } else {
+        final handler = JellyfinAddonHandler(settingsService: settings);
+        await handler.authenticateAndSave(
+            serverUrl: url, username: user, password: pass);
+        await addons.installUserAddon(handler);
+        if (mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Connected Jellyfin')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceAll('Exception: ', '');
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -72,7 +128,11 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                s.installAddon,
+                _mode == _InstallMode.navidrome
+                    ? 'Connect Navidrome'
+                    : _mode == _InstallMode.jellyfin
+                        ? 'Connect Jellyfin'
+                        : s.installAddon,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               IconButton(
@@ -82,7 +142,73 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
             ],
           ),
           const SizedBox(height: 16),
-          if (_previewManifest == null) ...[
+          if (_mode != _InstallMode.url) ...[
+            TextField(
+              controller: _serverUrlController,
+              decoration: InputDecoration(
+                labelText: 'Server URL',
+                hintText: _mode == _InstallMode.navidrome
+                    ? 'https://music.example.com'
+                    : 'https://jellyfin.example.com',
+                prefixIcon: const Icon(Icons.dns_outlined),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _usernameController,
+              decoration: const InputDecoration(
+                labelText: 'Username',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passwordController,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                prefixIcon: const Icon(Icons.lock_outline),
+                errorText: _error,
+              ),
+              onSubmitted: (_) => _connectMediaServer(),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _isLoading
+                        ? null
+                        : () => setState(() {
+                              _mode = _InstallMode.url;
+                              _error = null;
+                            }),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: Text(s.cancel),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: _isLoading ? null : _connectMediaServer,
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    child: _isLoading
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                                color: Colors.black, strokeWidth: 2),
+                          )
+                        : const Text('Connect'),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (_previewManifest == null) ...[
             TextField(
               controller: _urlController,
               decoration: InputDecoration(
@@ -93,12 +219,44 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
               ),
               onSubmitted: (_) => _fetchManifest(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => setState(() {
+                      _mode = _InstallMode.navidrome;
+                      _error = null;
+                    }),
+                    icon: const Icon(Icons.album_outlined, size: 16),
+                    label: const Text('Navidrome', style: TextStyle(fontSize: 12.5)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => setState(() {
+                      _mode = _InstallMode.jellyfin;
+                      _error = null;
+                    }),
+                    icon: const Icon(Icons.dns_outlined, size: 16),
+                    label: const Text('Jellyfin', style: TextStyle(fontSize: 12.5)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             Text(
               s.addonManifestHint,
               style: const TextStyle(fontSize: 13, color: Colors.grey),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             ElevatedButton(
               onPressed: _isLoading ? null : _fetchManifest,
               style: ElevatedButton.styleFrom(

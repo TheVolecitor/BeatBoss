@@ -1147,6 +1147,53 @@ class SettingsService extends ChangeNotifier {
       !discordShowPauseState &&
       !discordShowButtons;
 
+  // ========== Addon Catalog Shelves (Order & Visibility) ==========
+
+  static const List<String> defaultAddonCatalogShelfOrder = [
+    'tracks',
+    'albums',
+    'playlists',
+  ];
+
+  List<String> get addonCatalogShelfOrder {
+    final raw = _box.get('addon_catalog_shelf_order');
+    if (raw is List) {
+      final list = raw.map((e) => e.toString()).where((e) => defaultAddonCatalogShelfOrder.contains(e)).toList();
+      for (final d in defaultAddonCatalogShelfOrder) {
+        if (!list.contains(d)) list.add(d);
+      }
+      if (list.isNotEmpty) return list;
+    }
+    return List<String>.from(defaultAddonCatalogShelfOrder);
+  }
+
+  Future<void> setAddonCatalogShelfOrder(List<String> order) async {
+    await _box.put('addon_catalog_shelf_order', order);
+    notifyListeners();
+  }
+
+  List<String> get disabledAddonCatalogShelves {
+    final raw = _box.get('disabled_addon_catalog_shelves');
+    if (raw is List) {
+      return raw.map((e) => e.toString()).toList();
+    }
+    return const [];
+  }
+
+  bool isAddonCatalogShelfEnabled(String key) =>
+      !disabledAddonCatalogShelves.contains(key);
+
+  Future<void> setAddonCatalogShelfEnabled(String key, bool enabled) async {
+    final list = List<String>.from(disabledAddonCatalogShelves);
+    if (enabled) {
+      list.remove(key);
+    } else if (!list.contains(key)) {
+      list.add(key);
+    }
+    await _box.put('disabled_addon_catalog_shelves', list);
+    notifyListeners();
+  }
+
   Future<void> setDiscordTitleArtistOnly(bool onlyTitleArtist) async {
     await _box.put(_keyDiscordShowAlbum, !onlyTitleArtist);
     await _box.put(_keyDiscordShowCoverArt, !onlyTitleArtist);

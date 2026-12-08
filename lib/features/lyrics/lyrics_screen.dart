@@ -11,6 +11,7 @@ import '../../core/models/models.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/aurora_icons.dart';
+import '../../core/theme/monolith_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/lyrics_script_service.dart';
@@ -44,6 +45,8 @@ class LyricsScreen extends StatelessWidget {
             final topRadius = switch (uiStyle) {
               AppUiStyle.aurora => 28.0,
               AppUiStyle.mornye => 32.0,
+              AppUiStyle.liquid => 26.0,
+              AppUiStyle.monolith => 0.0,
               AppUiStyle.beatboss => 24.0,
             };
             final content = SafeArea(
@@ -69,7 +72,12 @@ class LyricsScreen extends StatelessWidget {
                         if (track != null && track.displayImage.isNotEmpty) ...[
                           ClipRRect(
                             borderRadius: BorderRadius.circular(
-                                uiStyle == AppUiStyle.aurora ? 12 : 10),
+                              switch (uiStyle) {
+                                AppUiStyle.monolith => 0.0,
+                                AppUiStyle.aurora || AppUiStyle.liquid => 12.0,
+                                AppUiStyle.mornye || AppUiStyle.beatboss => 10.0,
+                              },
+                            ),
                             child: CachedNetworkImage(
                               imageUrl: track.displayImage,
                               width: 42,
@@ -152,6 +160,23 @@ class LyricsScreen extends StatelessWidget {
                     ),
                     child: content,
                   ),
+                ),
+              );
+            }
+
+            if (uiStyle == AppUiStyle.monolith) {
+              return Material(
+                color: MonolithTheme.scaffoldBackground(isDark),
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(
+                        color: MonolithTheme.border(isDark),
+                        width: 1,
+                      ),
+                    ),
+                  ),
+                  child: content,
                 ),
               );
             }

@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:mpv_audio_kit/mpv_audio_kit.dart' hide Track;
+import 'package:http/http.dart' as http;
+import '../utils/platform_helper.dart';
+import 'mpv_kit_bridge.dart' hide Track;
 
 import '../models/models.dart';
 
@@ -99,11 +100,10 @@ class AudioFileProbeService {
     }
 
     int? fileSizeBytes;
-    if (effectivePath != null && !effectivePath.startsWith('http')) {
+    if (!kIsWeb && effectivePath != null && !effectivePath.startsWith('http')) {
       try {
-        final f = File(effectivePath);
-        if (await f.exists()) {
-          fileSizeBytes = await f.length();
+        if (PlatformHelper.fileExists(effectivePath)) {
+          fileSizeBytes = PlatformHelper.fileSize(effectivePath);
         }
       } catch (_) {}
     }
@@ -382,15 +382,18 @@ class AudioFileProbeService {
   }
 
   static Future<(String?, int?)> _probeRemoteHeaders(String url) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    if (kIsWeb) return (null, null);
     try {
-      final req = await client.getUrl(Uri.parse(url));
-      req.headers.set('User-Agent', 'BeatBoss/1.0 (Flutter)');
-      req.headers.set('Range', 'bytes=0-0');
-      final resp = await req.close().timeout(const Duration(seconds: 4));
+      final resp = await http.get(
+        Uri.parse(url),
+        headers: const {
+          'User-Agent': 'BeatBoss/1.0 (Flutter)',
+          'Range': 'bytes=0-0',
+        },
+      ).timeout(const Duration(seconds: 4));
 
       String? name;
-      final cd = resp.headers.value('content-disposition');
+      final cd = resp.headers['content-disposition'];
       if (cd != null) {
         final starMatch = RegExp(
           r"filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;\r\n]+)",
@@ -408,29 +411,26 @@ class AudioFileProbeService {
         }
       }
 
-      if ((name == null || name.isEmpty) && resp.redirects.isNotEmpty) {
-        final finalUri = resp.redirects.last.location;
-        name = _extractFilename(finalUri.toString());
+      if ((name == null || name.isEmpty) && resp.request?.url != null) {
+        name = _extractFilename(resp.request!.url.toString());
       }
 
       int? size;
-      final cr = resp.headers.value('content-range');
+      final cr = resp.headers['content-range'];
       if (cr != null) {
         final slash = cr.lastIndexOf('/');
         if (slash >= 0) {
           size = int.tryParse(cr.substring(slash + 1).trim());
         }
       }
-      if (size == null && resp.contentLength > 1) {
-        size = resp.contentLength;
+      final cl = int.tryParse(resp.headers['content-length'] ?? '');
+      if (size == null && cl != null && cl > 1) {
+        size = cl;
       }
 
-      await resp.drain<void>();
       return (name != null && name.isNotEmpty ? name : null, size);
     } catch (_) {
       return (null, null);
-    } finally {
-      client.close(force: true);
     }
   }
 

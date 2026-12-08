@@ -102,9 +102,10 @@ class MediaCard extends StatelessWidget {
         context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardRadiusValue = switch (uiStyle) {
-      AppUiStyle.beatboss => 12.0,
+      AppUiStyle.beatboss || AppUiStyle.liquid => 12.0,
       AppUiStyle.aurora => 16.0,
       AppUiStyle.mornye => MornyeTheme.radiusCover,
+      AppUiStyle.monolith => 0.0,
     };
     final radius = BorderRadius.circular(circle ? width : cardRadiusValue);
 

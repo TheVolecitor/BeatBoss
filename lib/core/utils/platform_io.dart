@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Native (dart:io) platform helpers — only compiled on native targets.
@@ -10,6 +11,22 @@ class PlatformHelper {
   static bool get isMacOS => Platform.isMacOS;
 
   static bool fileExists(String path) => File(path).existsSync();
+
+  static List<int> zlibDecode(List<int> bytes) => zlib.decode(bytes);
+
+  static Future<void> writeTextFile(String path, String contents) =>
+      File(path).writeAsString(contents);
+
+  static Widget buildLocalFileImage(
+    String path, {
+    BoxFit fit = BoxFit.cover,
+    Widget Function(BuildContext, Object, StackTrace?)? errorBuilder,
+  }) =>
+      Image.file(
+        File(path),
+        fit: fit,
+        errorBuilder: errorBuilder,
+      );
 
   static String get pathSeparator => Platform.pathSeparator;
 

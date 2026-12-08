@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'aurora_theme.dart';
+import 'liquid_theme.dart';
+import 'monolith_theme.dart';
 import 'mornye_theme.dart';
 
 /// App-wide UI layout & visual theme preset.
-enum AppUiStyle { beatboss, aurora, mornye }
+enum AppUiStyle { beatboss, aurora, mornye, monolith, liquid }
 
 AppUiStyle uiStyleFromString(String? raw) {
   return AppUiStyle.values.firstWhere(
@@ -28,6 +30,10 @@ class AppTheme {
         return AuroraTheme.scaffoldBackground(isDark, accentColor);
       case AppUiStyle.mornye:
         return MornyeTheme.scaffoldBackground(isDark);
+      case AppUiStyle.monolith:
+        return MonolithTheme.scaffoldBackground(isDark);
+      case AppUiStyle.liquid:
+        return LiquidGlassTheme.scaffoldBackground(isDark);
     }
   }
 
@@ -39,6 +45,10 @@ class AppTheme {
         return AuroraTheme.sidebarBackground(isDark, accentColor);
       case AppUiStyle.mornye:
         return MornyeTheme.sidebarBackground(isDark);
+      case AppUiStyle.monolith:
+        return MonolithTheme.sidebarBackground(isDark);
+      case AppUiStyle.liquid:
+        return LiquidGlassTheme.sidebarBackground(isDark);
     }
   }
 
@@ -50,6 +60,10 @@ class AppTheme {
         return AuroraTheme.cardBackground(isDark, accentColor);
       case AppUiStyle.mornye:
         return MornyeTheme.cardBackground(isDark);
+      case AppUiStyle.monolith:
+        return MonolithTheme.cardBackground(isDark);
+      case AppUiStyle.liquid:
+        return LiquidGlassTheme.cardBackground(isDark);
     }
   }
 
@@ -66,6 +80,7 @@ class AppTheme {
     (name: 'Cyan', color: Color(0xFF06B6D4)),
     (name: 'Lime', color: Color(0xFF84CC16)),
     (name: 'Silver', color: Color(0xFFE5E7EB)),
+    (name: 'Monolith Red', color: Color(0xFFE52A20)),
   ];
 
   static const Color darkBackground = Color(0xFF020202);
@@ -91,6 +106,20 @@ class AppTheme {
     }
     if (uiStyle == AppUiStyle.mornye) {
       return MornyeTheme.buildTheme(
+        isDark: true,
+        accent: primaryGreen,
+        fontFamily: fontFamily,
+      );
+    }
+    if (uiStyle == AppUiStyle.monolith) {
+      return MonolithTheme.buildTheme(
+        isDark: true,
+        accent: primaryGreen,
+        fontFamily: fontFamily,
+      );
+    }
+    if (uiStyle == AppUiStyle.liquid) {
+      return LiquidGlassTheme.buildTheme(
         isDark: true,
         accent: primaryGreen,
         fontFamily: fontFamily,
@@ -224,6 +253,20 @@ class AppTheme {
     }
     if (uiStyle == AppUiStyle.mornye) {
       return MornyeTheme.buildTheme(
+        isDark: false,
+        accent: primaryGreen,
+        fontFamily: fontFamily,
+      );
+    }
+    if (uiStyle == AppUiStyle.monolith) {
+      return MonolithTheme.buildTheme(
+        isDark: false,
+        accent: primaryGreen,
+        fontFamily: fontFamily,
+      );
+    }
+    if (uiStyle == AppUiStyle.liquid) {
+      return LiquidGlassTheme.buildTheme(
         isDark: false,
         accent: primaryGreen,
         fontFamily: fontFamily,

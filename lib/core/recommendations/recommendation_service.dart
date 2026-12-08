@@ -68,7 +68,8 @@ class RecommendationService extends ChangeNotifier {
   }
 
   /// A recommendation source is switched on in Settings (not "Off").
-  bool get sourceEnabled => _settings.recSourceEnabled;
+  /// Disabled altogether on Flutter Web.
+  bool get sourceEnabled => !kIsWeb && _settings.recSourceEnabled;
 
   /// The user switched on personal recommendations in Settings (and a source
   /// is on).
@@ -231,7 +232,8 @@ class RecommendationService extends ChangeNotifier {
 
   String artistMixShelfId(String artist) => 'artist_mix:${normalizeKeyPart(artist)}';
 
-  Future<RecShelf?> artistMixShelf(String artist, {bool force = false}) {
+  Future<RecShelf?> artistMixShelf(String artist, {bool force = false}) async {
+    if (!canRecommend) return null;
     return _trackShelf(
       artistMixShelfId(artist),
       '$artist Mix',

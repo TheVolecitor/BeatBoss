@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +5,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/models/models.dart';
 import '../../core/services/animated_artwork_service.dart';
+import '../../core/utils/platform_helper.dart';
 
 /// Manages fetching and playing the animated cover art HLS stream for [track],
 /// exposing a single shared [VideoPlayerController] to [builder] so both the
@@ -35,7 +34,7 @@ class _AnimatedArtworkScopeState extends State<AnimatedArtworkScope> {
   String? _activeRequestKey;
   int _generation = 0;
 
-  bool get _isPlatformSupported => kIsWeb || !Platform.isLinux;
+  bool get _isPlatformSupported => kIsWeb || !PlatformHelper.isLinux;
 
   String _trackKey(Track t) => '${t.id}|${t.artist}|${t.album}|${t.title}';
 

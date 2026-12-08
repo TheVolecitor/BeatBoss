@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/models.dart';
 import '../services/history_service.dart';
+import '../utils/web_cors_proxy.dart';
 import 'rec_models.dart';
 import 'recommendation_provider.dart';
 
@@ -18,7 +19,7 @@ class DeezerRecommendationProvider implements RecommendationProvider {
   DeezerRecommendationProvider({
     http.Client? client,
     HistoryService? history,
-  })  : _client = client ?? http.Client(),
+  })  : _client = client ?? createWebCorsHttpClient(),
         _history = history;
 
   @override

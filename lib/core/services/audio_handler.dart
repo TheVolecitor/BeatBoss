@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import '../utils/platform_helper.dart';
 import 'package:http/http.dart' as http;
-import 'package:mpv_audio_kit/mpv_audio_kit.dart' hide Track;
+import 'mpv_kit_bridge.dart' hide Track;
 
 import '../models/addon_models.dart';
 import '../models/models.dart';
@@ -308,9 +308,7 @@ class AppAudioHandler {
           break;
       }
     });
-    if (!kIsWeb) {
-      _initPlayer();
-    }
+    _initPlayer();
   }
 
   Future<void> _initPlayer() async {
@@ -765,20 +763,18 @@ class AppAudioHandler {
       _broadcastState();
       return;
     }
-    if (!kIsWeb) {
-      if (_isSwitchingTrack) return;
-      if (_currentSourcePath == null &&
-          _q.isNotEmpty &&
-          _q.currentIndex >= 0 &&
-          _q.currentIndex < _q.length) {
-        await _playQueueItem(_q.currentIndex);
-        return;
-      }
-      try {
-        await _player.play();
-      } catch (_) {}
-      _broadcastState();
+    if (_isSwitchingTrack) return;
+    if (_currentSourcePath == null &&
+        _q.isNotEmpty &&
+        _q.currentIndex >= 0 &&
+        _q.currentIndex < _q.length) {
+      await _playQueueItem(_q.currentIndex);
+      return;
     }
+    try {
+      await _player.play();
+    } catch (_) {}
+    _broadcastState();
   }
 
   Future<void> pause() async {
@@ -787,12 +783,10 @@ class AppAudioHandler {
       _broadcastState();
       return;
     }
-    if (!kIsWeb) {
-      try {
-        await _player.pause();
-      } catch (_) {}
-      _broadcastState();
-    }
+    try {
+      await _player.pause();
+    } catch (_) {}
+    _broadcastState();
   }
 
   Future<void> stop() async {
@@ -809,7 +803,7 @@ class AppAudioHandler {
       _isDashActive = false;
       _stopPositionPolling();
     }
-    if (!kIsWeb && _playerInstance != null) {
+    if (_playerInstance != null) {
       await _player.stop();
       await _player.setMediaSession(null);
     }
@@ -823,17 +817,15 @@ class AppAudioHandler {
       _broadcastState();
       return;
     }
-    if (!kIsWeb) {
-      if (_playerInstance == null ||
-          _currentSourcePath == null ||
-          _isSwitchingTrack) {
-        return;
-      }
-      try {
-        await _player.seek(position);
-      } catch (_) {}
-      _broadcastState();
+    if (_playerInstance == null ||
+        _currentSourcePath == null ||
+        _isSwitchingTrack) {
+      return;
     }
+    try {
+      await _player.seek(position);
+    } catch (_) {}
+    _broadcastState();
   }
 
   Future<void> seekBy(Duration delta) async {
@@ -847,7 +839,7 @@ class AppAudioHandler {
 
   Future<void> setVolume(double volume) async {
     _userVolume = volume.clamp(0.0, 1.0);
-    if (!kIsWeb && !_isCrossfading && _playerInstance != null) {
+    if (!_isCrossfading && _playerInstance != null) {
       await _player.setVolume((_userVolume * 100.0).clamp(0.0, 100.0));
     }
   }
@@ -1187,12 +1179,10 @@ class AppAudioHandler {
       duration: trackDur,
     );
 
-    if (!kIsWeb) {
-      try {
-        await _player.pause();
-        await _player.seek(Duration.zero);
-      } catch (_) {}
-    }
+    try {
+      await _player.pause();
+      await _player.seek(Duration.zero);
+    } catch (_) {}
 
     try {
       String? audioUrl;
@@ -1200,7 +1190,7 @@ class AppAudioHandler {
 
       if (_downloadManager.isDownloaded(track.id)) {
         final localPath = _downloadManager.getLocalPath(track.id);
-        if (localPath != null && await File(localPath).exists()) {
+        if (localPath != null && PlatformHelper.fileExists(localPath)) {
           audioUrl = localPath;
           isLocalFile = true;
         }
@@ -1363,7 +1353,13 @@ class AppAudioHandler {
               return;
             }
             _isDashActive = false;
-            await _player.open(Media(localUri.toString()), play: true);
+            await _player.open(
+              Media(
+                localUri.toString(),
+                extras: _mediaExtras(activeTrack),
+              ),
+              play: true,
+            );
             _isSwitchingTrack = false;
             _failureStreak = 0;
             _broadcastState();
@@ -1384,13 +1380,7 @@ class AppAudioHandler {
           httpHeaders: isLocalFile
               ? null
               : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
-          extras: {
-            'title': activeTrack.title,
-            'artist': activeTrack.artist,
-            if (activeTrack.albumTitle != null &&
-                activeTrack.albumTitle!.isNotEmpty)
-              'album': activeTrack.albumTitle,
-          },
+          extras: _mediaExtras(activeTrack),
         ),
         play: true,
       );
@@ -1414,6 +1404,13 @@ class AppAudioHandler {
       }
     }
   }
+
+  Map<String, dynamic> _mediaExtras(Track t) => {
+        'title': t.title,
+        'artist': t.artist,
+        if (t.albumTitle != null && t.albumTitle!.isNotEmpty)
+          'album': t.albumTitle,
+      };
 
   // ========== CROSSFADE (DISABLED IN BIT-PERFECT MODE) ==========
 
@@ -1482,7 +1479,7 @@ class AppAudioHandler {
 
       if (_downloadManager.isDownloaded(nextTrack.id)) {
         final localPath = _downloadManager.getLocalPath(nextTrack.id);
-        if (localPath != null && await File(localPath).exists()) {
+        if (localPath != null && PlatformHelper.fileExists(localPath)) {
           audioUrl = localPath;
           isLocalFile = true;
         }
@@ -1533,6 +1530,7 @@ class AppAudioHandler {
           httpHeaders: isLocalFile
               ? null
               : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+          extras: _mediaExtras(nextTrack),
         ),
         play: true,
       );

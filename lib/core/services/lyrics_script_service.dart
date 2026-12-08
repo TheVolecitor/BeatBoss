@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../utils/hive/hive_provider.dart';
+import '../utils/web_cors_proxy.dart';
 
 class LyricsScriptOption {
   final String id;
@@ -173,9 +174,139 @@ class LyricsScriptService {
     return romanLines.map((line) {
       return line.replaceAllMapped(wordPattern, (m) {
         final raw = m.group(0)!;
-        return _wordCache[raw.toLowerCase()] ?? raw;
+        final lower = raw.toLowerCase();
+        return _wordCache[lower] ?? _offlineDevanagari(lower);
       });
     }).toList();
+  }
+
+  static const Map<String, String> _consonants = {
+    'ksh': 'क्ष',
+    'gya': 'ज्ञ',
+    'kh': 'ख',
+    'gh': 'घ',
+    'chh': 'छ',
+    'ch': 'च',
+    'jh': 'झ',
+    'th': 'थ',
+    'dh': 'ध',
+    'ph': 'फ',
+    'bh': 'भ',
+    'sh': 'श',
+    'ng': 'ंग',
+    'k': 'क',
+    'q': 'क',
+    'c': 'क',
+    'g': 'ग',
+    'j': 'ज',
+    'z': 'ज़',
+    't': 'त',
+    'd': 'द',
+    'n': 'न',
+    'p': 'प',
+    'f': 'फ़',
+    'b': 'ब',
+    'm': 'म',
+    'y': 'य',
+    'r': 'र',
+    'l': 'ल',
+    'v': 'व',
+    'w': 'व',
+    's': 'स',
+    'h': 'ह',
+    'x': 'क्स',
+  };
+
+  static const Map<String, String> _vowels = {
+    'aa': 'अ',
+    'ee': 'ई',
+    'oo': 'ऊ',
+    'ai': 'ऐ',
+    'au': 'औ',
+    'ou': 'औ',
+    'ei': 'ए',
+    'a': 'अ',
+    'i': 'इ',
+    'u': 'उ',
+    'e': 'ए',
+    'o': 'ओ',
+  };
+
+  static const Map<String, String> _matras = {
+    'aa': 'ा',
+    'ee': 'ी',
+    'oo': 'ू',
+    'ai': 'ै',
+    'au': 'ौ',
+    'ou': 'ौ',
+    'ei': 'े',
+    'a': 'ा',
+    'i': 'ि',
+    'u': 'ु',
+    'e': 'े',
+    'o': 'ो',
+  };
+
+  /// Lightweight offline Latin-to-Devanagari phonetic fallback (used on Web
+  /// where inputtools.google.com may be CORS-blocked, or when offline).
+  String _offlineDevanagari(String word) {
+    final w = word.toLowerCase();
+    final out = StringBuffer();
+    var i = 0;
+    var afterConsonant = false;
+
+    while (i < w.length) {
+      String? matchedV;
+      for (final len in [2, 1]) {
+        if (i + len <= w.length) {
+          final sub = w.substring(i, i + len);
+          if (_vowels.containsKey(sub)) {
+            matchedV = sub;
+            break;
+          }
+        }
+      }
+      if (matchedV != null) {
+        if (afterConsonant) {
+          if (matchedV != 'a' || i + 1 == w.length) {
+            out.write(_matras[matchedV]!);
+          }
+          afterConsonant = false;
+        } else {
+          out.write(_vowels[matchedV]!);
+        }
+        i += matchedV.length;
+        continue;
+      }
+
+      String? matchedC;
+      for (final len in [3, 2, 1]) {
+        if (i + len <= w.length) {
+          final sub = w.substring(i, i + len);
+          if (_consonants.containsKey(sub)) {
+            matchedC = sub;
+            break;
+          }
+        }
+      }
+      if (matchedC != null) {
+        if (afterConsonant && matchedC != 'ng') {
+          // Check if next is another consonant -> halant
+          out.write('्');
+        }
+        out.write(_consonants[matchedC]!);
+        afterConsonant = matchedC != 'ng';
+        i += matchedC.length;
+        continue;
+      }
+
+      out.write(w[i]);
+      afterConsonant = false;
+      i++;
+    }
+    final res = out.toString();
+    _wordCache[w] = res;
+    return res;
   }
 
   Future<void> _fetchDevanagariWord(String word) async {
@@ -190,7 +321,9 @@ class LyricsScriptService {
         'ie': 'utf-8',
         'oe': 'utf-8',
       });
-      final res = await http.get(uri).timeout(const Duration(seconds: 6));
+      final res = await http
+          .get(corsProxiedUri(uri))
+          .timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         if (decoded is List &&

@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -19,6 +20,8 @@ import '../../core/services/stream_cache_service.dart';
 import '../../core/services/update_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/aurora_icons.dart';
+import '../../core/theme/liquid_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../../core/utils/platform_helper.dart';
 import 'package:silky_scroll/silky_scroll.dart';
@@ -68,6 +71,8 @@ class SettingsScreen extends StatelessWidget {
       AppUiStyle.beatboss => strings.uiThemeBeatboss,
       AppUiStyle.aurora => strings.uiThemeAurora,
       AppUiStyle.mornye => strings.uiThemeMornye,
+      AppUiStyle.monolith => strings.uiThemeMonolith,
+      AppUiStyle.liquid => strings.uiThemeLiquid,
     };
 
     return Center(
@@ -162,6 +167,76 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
               ],
+              if (settings.uiStyle == AppUiStyle.liquid) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: GlassContainer.card(
+                    surfaceStyle: GlassSurfaceStyle.solid,
+                    padding: const EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.primary,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(
+                            CupertinoIcons.sparkles,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$styleLabel · ${isDark ? strings.darkLabel : strings.lightLabel}',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark ? Colors.white : Colors.black,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Customize theme, colors, seekbar & fonts',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: isDark
+                                      ? Colors.white60
+                                      : Colors.black54,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        GlassButton.custom(
+                          onTap: () => _open(
+                              context, const _AppearanceSettingsPage()),
+                          width: 108,
+                          height: 38,
+                          shape: const LiquidRoundedSuperellipse(
+                              borderRadius: 19),
+                          style: GlassButtonStyle.prominent,
+                          child: const Center(
+                            child: Text(
+                              'Customize',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               _SettingsSection(
                 title: strings.appAndPlayback,
                 isDark: isDark,
@@ -210,7 +285,7 @@ class SettingsScreen extends StatelessWidget {
                           color: isDark ? Colors.white54 : Colors.black54,
                         ),
                       ),
-                      trailing: Switch(
+                      trailing: _ThemedSwitch(
                         value: settings.closeToTray,
                         onChanged: (val) => settings.setCloseToTray(val),
                         activeThumbColor: AppTheme.primaryGreen,
@@ -349,31 +424,31 @@ class SettingsScreen extends StatelessWidget {
                         );
                       },
                     ),
-                  ],
-                  ListTile(
-                    leading: Icon(
-                      Icons.bug_report_outlined,
-                      color: isDark ? Colors.white70 : Colors.black54,
-                    ),
-                    title: Text(
-                      strings.crashAndAppLogs,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      settings.enableDiagnosticLogging
-                          ? 'Active · view or export local logs'
-                          : 'Off · enable on demand to capture crashes',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? Colors.white54 : Colors.black54,
+                    ListTile(
+                      leading: Icon(
+                        Icons.bug_report_outlined,
+                        color: isDark ? Colors.white70 : Colors.black54,
                       ),
+                      title: Text(
+                        strings.crashAndAppLogs,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        settings.enableDiagnosticLogging
+                            ? 'Active · view or export local logs'
+                            : 'Off · enable on demand to capture crashes',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.white54 : Colors.black54,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        color: isDark ? Colors.white54 : Colors.black45,
+                      ),
+                      onTap: () => _open(context, const BeatBossLogsScreen()),
                     ),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      color: isDark ? Colors.white54 : Colors.black45,
-                    ),
-                    onTap: () => _open(context, const BeatBossLogsScreen()),
-                  ),
+                  ],
                   ListTile(
                     leading: Icon(
                       Icons.code_rounded,
@@ -598,6 +673,39 @@ class _SettingsNavRow extends StatelessWidget {
       );
     }
 
+    if (uiStyle == AppUiStyle.liquid) {
+      return GlassListTile(
+        leading: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: badgeColor ?? scheme.primary,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: Colors.white, size: 17),
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white : Colors.black,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            color: isDark ? Colors.white54 : Colors.black54,
+          ),
+        ),
+        trailing: GlassListTile.chevron,
+        onTap: onTap,
+      );
+    }
+
     if (uiStyle == AppUiStyle.mornye) {
       return InkWell(
         onTap: onTap,
@@ -695,6 +803,54 @@ class _SettingsPageScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
+    if (uiStyle == AppUiStyle.liquid) {
+      return GlassScaffold(
+        backgroundColor: LiquidGlassTheme.scaffoldBackground(isDark),
+        appBar: GlassAppBar(
+          surfaceStyle: GlassAppBarSurfaceStyle.transparent,
+          leading: Navigator.canPop(context)
+              ? GlassIconButton(
+                  icon: const Icon(CupertinoIcons.back),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                )
+              : null,
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+        ),
+        body: Material(
+          type: MaterialType.transparency,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 800),
+              child: SilkyScroll(
+                builder: (context, controller, physics, _) {
+                  final safePad = MediaQuery.paddingOf(context);
+                  final viewTop = MediaQuery.viewPaddingOf(context).top;
+                  final baseTop =
+                      safePad.top > viewTop ? safePad.top : viewTop;
+                  final topOffset = safePad.top > viewTop + 36
+                      ? safePad.top + 12.0
+                      : baseTop + 68.0;
+                  return ListView(
+                    controller: controller,
+                    physics: physics,
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      topOffset,
+                      20,
+                      safePad.bottom + 40,
+                    ),
+                    children: children,
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -832,9 +988,23 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                     value: AppUiStyle.mornye,
                     child: Text(s.uiThemeMornye),
                   ),
+                  DropdownMenuItem(
+                    value: AppUiStyle.monolith,
+                    child: Text(s.uiThemeMonolith),
+                  ),
+                  DropdownMenuItem(
+                    value: AppUiStyle.liquid,
+                    child: Text(s.uiThemeLiquid),
+                  ),
                 ],
                 onChanged: (style) {
-                  if (style != null) settings.setUiStyle(style);
+                  if (style != null) {
+                    settings.setUiStyle(style);
+                    if (style == AppUiStyle.monolith) {
+                      settings.setAccentColor(
+                          MonolithTheme.defaultAccent.toARGB32());
+                    }
+                  }
                 },
               ),
             ),
@@ -842,7 +1012,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.dark_mode_outlined),
               title: Text(s.darkMode),
               subtitle: Text(s.darkModeSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: isDark,
                 onChanged: (_) => settings.toggleTheme(),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -852,7 +1022,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.auto_awesome_outlined),
               title: Text(s.dynamicPlayerColors),
               subtitle: Text(s.dynamicPlayerColorsSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.useDynamicPlayerColors,
                 onChanged: (v) => settings.setUseDynamicPlayerColors(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1288,8 +1458,9 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                   ),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            if (!kIsWeb)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1374,7 +1545,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.layers_outlined),
               title: Text(s.coverArtShadow),
               subtitle: Text(s.coverArtShadowSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.playerArtShadow,
                 onChanged: (v) => settings.setPlayerArtShadow(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1384,7 +1555,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.wallpaper_outlined),
               title: Text(s.blurredBackdrop),
               subtitle: Text(s.blurredBackdropSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.playerShowBgArt,
                 onChanged: (v) => settings.setPlayerShowBgArt(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1394,7 +1565,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.motion_photos_on_outlined),
               title: Text(s.animatedCoverArt),
               subtitle: Text(s.animatedCoverArtSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.animatedCoverArt,
                 onChanged: (v) => settings.setAnimatedCoverArt(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1444,7 +1615,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.text_rotation_none_rounded),
               title: Text(s.marqueeTitle),
               subtitle: Text(s.marqueeSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.enableMarquee,
                 onChanged: (v) => settings.setEnableMarquee(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1454,7 +1625,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.speed_rounded),
               title: Text(s.highFpsMode),
               subtitle: Text(s.highFpsModeSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.highFpsMode,
                 onChanged: (v) => settings.setHighFpsMode(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1464,7 +1635,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.density_small_rounded),
               title: Text(s.compactTrackLists),
               subtitle: Text(s.compactTrackListsSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.compactTrackList,
                 onChanged: (v) => settings.setCompactTrackList(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1474,7 +1645,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.image_outlined),
               title: Text(s.showTrackArt),
               subtitle: Text(s.showTrackArtSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.showTrackArtInLists,
                 onChanged: (v) => settings.setShowTrackArtInLists(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1484,7 +1655,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.high_quality_outlined),
               title: Text(s.showQualityBadges),
               subtitle: Text(s.showQualityBadgesSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.showQualityBadges,
                 onChanged: (v) => settings.setShowQualityBadges(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1494,7 +1665,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               leading: const Icon(Icons.subtitles_outlined),
               title: Text(s.wordSyncedLyrics),
               subtitle: Text(s.wordSyncedLyricsSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.wordSyncedLyrics,
                 onChanged: (v) => settings.setWordSyncedLyrics(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1542,7 +1713,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               subtitle: Text(settings.lyricsCentered
                   ? s.centeredKaraoke
                   : s.leftAlignedLyrics),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.lyricsCentered,
                 onChanged: (v) => settings.setLyricsCentered(v),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1594,7 +1765,7 @@ class _GeneralSettingsPage extends StatelessWidget {
               leading: const Icon(Icons.bolt),
               title: Text(s.instantTrackSwitching),
               subtitle: Text(s.instantTrackSwitchingSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.enablePrefetch,
                 onChanged: (val) => settings.setEnablePrefetch(val),
                 activeThumbColor: AppTheme.primaryGreen,
@@ -1669,7 +1840,7 @@ class _GeneralSettingsPage extends StatelessWidget {
                 subtitle: Text(
                   s.bitPerfectModeSub,
                 ),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.bitPerfectMode,
                   onChanged: (val) => settings.setBitPerfectMode(val),
                   activeThumbColor: AppTheme.primaryGreen,
@@ -1834,129 +2005,195 @@ class _IntegrationsSettingsPage extends StatelessWidget {
           title: 'Recommendations',
           isDark: isDark,
           children: [
-            ListTile(
-              leading: const Icon(Icons.hub_outlined),
-              title: const Text('Homescreen Recommendation source'),
-              subtitle: const Text(
-                  'Where home shelves, autoplay and radio come from. Off turns them all off.'),
-              trailing: _compactDropdown<String>(
-                value: selected,
-                items: [
-                  for (final p in providers)
-                    DropdownMenuItem(
-                      value: p.id,
-                      child: Text(p.displayName),
-                    ),
-                  const DropdownMenuItem(
-                    value: SettingsService.recSourceOff,
-                    child: Text('Off'),
-                  ),
-                ],
-                onChanged: (id) {
-                  if (id != null) settings.setRecProviderId(id);
-                },
-              ),
-            ),
-            ListTile(
-              enabled: settings.recSourceEnabled,
-              leading: const Icon(Icons.recommend_outlined),
-              title: Text(s.personalRecs),
-              subtitle: Text(s.personalRecsSub(sourceName)),
-              trailing: Switch(
-                value: settings.useLastFmRecommendations,
-                onChanged: settings.recSourceEnabled
-                    ? (val) => settings.setUseLastFmRecommendations(val)
-                    : null,
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              enabled: settings.recSourceEnabled,
-              leading: const Icon(Icons.auto_awesome),
-              title: Text(s.autoplaySimilar),
-              subtitle: Text(s.autoplaySimilarSub),
-              trailing: Switch(
-                value: settings.autoplaySimilar,
-                onChanged: settings.recSourceEnabled
-                    ? (val) => settings.setAutoplaySimilar(val)
-                    : null,
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              enabled: settings.recSourceEnabled && settings.autoplaySimilar,
-              leading: const Icon(Icons.queue_music_outlined),
-              title: Text(s.autoplayRadioSource),
-              subtitle: Text(s.autoplayRadioSourceSub),
-              trailing: _compactDropdown<String>(
-                value: settings.autoplayProviderId ==
-                            SettingsService.autoplayAuto ||
-                        providers.any((p) =>
-                            p.id == settings.autoplayProviderId &&
-                            (!p.needsLogin || p.isLoggedIn) &&
-                            p.capabilities
-                                .contains(RecCapability.similarTracks))
-                    ? settings.autoplayProviderId
-                    : SettingsService.autoplayAuto,
-                items: [
-                  DropdownMenuItem(
-                    value: SettingsService.autoplayAuto,
-                    child: Text(s.autoLabel),
-                  ),
-                  for (final p in providers)
-                    if ((!p.needsLogin || p.isLoggedIn) &&
-                        p.capabilities.contains(RecCapability.similarTracks))
+            if (!kIsWeb) ...[
+              ListTile(
+                leading: const Icon(Icons.hub_outlined),
+                title: const Text('Homescreen Recommendation source'),
+                subtitle: const Text(
+                    'Where home shelves, autoplay and radio come from. Off turns them all off.'),
+                trailing: _compactDropdown<String>(
+                  value: selected,
+                  items: [
+                    for (final p in providers)
                       DropdownMenuItem(
                         value: p.id,
                         child: Text(p.displayName),
                       ),
-                ],
-                onChanged: settings.recSourceEnabled && settings.autoplaySimilar
-                    ? (id) {
-                        if (id != null) {
-                          settings.setAutoplayProviderId(id);
-                        }
-                      }
-                    : null,
+                    const DropdownMenuItem(
+                      value: SettingsService.recSourceOff,
+                      child: Text('Off'),
+                    ),
+                  ],
+                  onChanged: (id) {
+                    if (id != null) settings.setRecProviderId(id);
+                  },
+                ),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.manage_search_outlined),
-              title: Text(s.primaryResolveMethod),
-              subtitle: Text(s.primaryResolveMethodSub),
-              trailing: _compactDropdown<String>(
-                value: settings.primaryResolveMethod ==
-                        SettingsService.resolveMethodTitleArtist
-                    ? SettingsService.resolveMethodTitleArtist
-                    : SettingsService.resolveMethodIsrc,
-                items: [
-                  const DropdownMenuItem(
-                    value: SettingsService.resolveMethodIsrc,
-                    child: Text('ISRC'),
-                  ),
-                  DropdownMenuItem(
-                    value: SettingsService.resolveMethodTitleArtist,
-                    child: Text(s.titlePlusArtist),
-                  ),
-                ],
-                onChanged: (method) {
-                  if (method != null) {
-                    settings.setPrimaryResolveMethod(method);
-                  }
-                },
+              ListTile(
+                enabled: settings.recSourceEnabled,
+                leading: const Icon(Icons.recommend_outlined),
+                title: Text(s.personalRecs),
+                subtitle: Text(s.personalRecsSub(sourceName)),
+                trailing: _ThemedSwitch(
+                  value: settings.useLastFmRecommendations,
+                  onChanged: settings.recSourceEnabled
+                      ? (val) => settings.setUseLastFmRecommendations(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
               ),
-            ),
+              ListTile(
+                enabled: settings.recSourceEnabled,
+                leading: const Icon(Icons.auto_awesome),
+                title: Text(s.autoplaySimilar),
+                subtitle: Text(s.autoplaySimilarSub),
+                trailing: _ThemedSwitch(
+                  value: settings.autoplaySimilar,
+                  onChanged: settings.recSourceEnabled
+                      ? (val) => settings.setAutoplaySimilar(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                enabled: settings.recSourceEnabled && settings.autoplaySimilar,
+                leading: const Icon(Icons.queue_music_outlined),
+                title: Text(s.autoplayRadioSource),
+                subtitle: Text(s.autoplayRadioSourceSub),
+                trailing: _compactDropdown<String>(
+                  value: settings.autoplayProviderId ==
+                              SettingsService.autoplayAuto ||
+                          providers.any((p) =>
+                              p.id == settings.autoplayProviderId &&
+                              (!p.needsLogin || p.isLoggedIn) &&
+                              p.capabilities
+                                  .contains(RecCapability.similarTracks))
+                      ? settings.autoplayProviderId
+                      : SettingsService.autoplayAuto,
+                  items: [
+                    DropdownMenuItem(
+                      value: SettingsService.autoplayAuto,
+                      child: Text(s.autoLabel),
+                    ),
+                    for (final p in providers)
+                      if ((!p.needsLogin || p.isLoggedIn) &&
+                          p.capabilities.contains(RecCapability.similarTracks))
+                        DropdownMenuItem(
+                          value: p.id,
+                          child: Text(p.displayName),
+                        ),
+                  ],
+                  onChanged:
+                      settings.recSourceEnabled && settings.autoplaySimilar
+                          ? (id) {
+                              if (id != null) {
+                                settings.setAutoplayProviderId(id);
+                              }
+                            }
+                          : null,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.manage_search_outlined),
+                title: Text(s.primaryResolveMethod),
+                subtitle: Text(s.primaryResolveMethodSub),
+                trailing: _compactDropdown<String>(
+                  value: settings.primaryResolveMethod ==
+                          SettingsService.resolveMethodTitleArtist
+                      ? SettingsService.resolveMethodTitleArtist
+                      : SettingsService.resolveMethodIsrc,
+                  items: [
+                    const DropdownMenuItem(
+                      value: SettingsService.resolveMethodIsrc,
+                      child: Text('ISRC'),
+                    ),
+                    DropdownMenuItem(
+                      value: SettingsService.resolveMethodTitleArtist,
+                      child: Text(s.titlePlusArtist),
+                    ),
+                  ],
+                  onChanged: (method) {
+                    if (method != null) {
+                      settings.setPrimaryResolveMethod(method);
+                    }
+                  },
+                ),
+              ),
+            ],
             ListTile(
               leading: const Icon(Icons.extension_outlined),
               title: Text(s.addonRecommendations),
               subtitle: Text(s.addonRecommendationsSub),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.useAddonCatalogRecommendations,
                 onChanged: (val) =>
                     settings.setUseAddonCatalogRecommendations(val),
                 activeThumbColor: AppTheme.primaryGreen,
               ),
             ),
+            if (settings.useAddonCatalogRecommendations)
+              for (var i = 0; i < settings.addonCatalogShelfOrder.length; i++)
+                Builder(
+                  builder: (context) {
+                    final order = settings.addonCatalogShelfOrder;
+                    final key = order[i];
+                    final label = switch (key) {
+                      'tracks' => 'Addon Tracks',
+                      'albums' => s.albums,
+                      'playlists' => s.playlists,
+                      _ => key,
+                    };
+                    final icon = switch (key) {
+                      'tracks' => Icons.music_note_outlined,
+                      'albums' => Icons.album_outlined,
+                      'playlists' => Icons.playlist_play_rounded,
+                      _ => Icons.view_carousel_outlined,
+                    };
+                    final enabled = settings.isAddonCatalogShelfEnabled(key);
+                    return ListTile(
+                      leading: Icon(icon, size: 20),
+                      title: Text(label),
+                      subtitle: const Text('Reorder or toggle addon shelf'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'Move up',
+                            onPressed: i > 0
+                                ? () {
+                                    final next = List<String>.from(order);
+                                    final item = next.removeAt(i);
+                                    next.insert(i - 1, item);
+                                    settings.setAddonCatalogShelfOrder(next);
+                                  }
+                                : null,
+                            icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'Move down',
+                            onPressed: i < order.length - 1
+                                ? () {
+                                    final next = List<String>.from(order);
+                                    final item = next.removeAt(i);
+                                    next.insert(i + 1, item);
+                                    settings.setAddonCatalogShelfOrder(next);
+                                  }
+                                : null,
+                            icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                          ),
+                          _ThemedSwitch(
+                            value: enabled,
+                            onChanged: (v) =>
+                                settings.setAddonCatalogShelfEnabled(key, v),
+                            activeThumbColor: AppTheme.primaryGreen,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
           ],
         ),
         if (!kIsWeb &&
@@ -1972,7 +2209,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.headset_mic_outlined),
                 title: Text(s.enableDiscordRpc),
                 subtitle: Text(s.discordRpcSub),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.discordRpcEnabled,
                   onChanged: (val) => settings.setDiscordRpcEnabled(val),
                   activeThumbColor: AppTheme.primaryGreen,
@@ -1983,7 +2220,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.extension_rounded),
                 title: Text(s.showAddonName),
                 subtitle: Text(s.showAddonNameSub),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.discordShowAddonName,
                   onChanged: settings.discordRpcEnabled
                       ? (val) => settings.setDiscordShowAddonName(val)
@@ -2019,7 +2256,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.album_outlined),
                 title: Text(s.showAlbumName),
                 subtitle: Text(s.showAlbumNameSub),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.discordShowAlbum,
                   onChanged: settings.discordRpcEnabled
                       ? (val) => settings.setDiscordShowAlbum(val)
@@ -2032,7 +2269,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.image_outlined),
                 title: Text(s.showCoverArt),
                 subtitle: Text(s.showCoverArtSub),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.discordShowCoverArt,
                   onChanged: settings.discordRpcEnabled
                       ? (val) => settings.setDiscordShowCoverArt(val)
@@ -2045,7 +2282,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.pause_circle_outline),
                 title: Text(s.showPlayPauseBadge),
                 subtitle: Text(s.showPlayPauseBadgeSub),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.discordShowPauseState,
                   onChanged: settings.discordRpcEnabled
                       ? (val) => settings.setDiscordShowPauseState(val)
@@ -2058,7 +2295,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.visibility_off_outlined),
                 title: Text(s.clearOnPause),
                 subtitle: Text(s.clearOnPauseSub),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.discordClearOnPause,
                   onChanged: settings.discordRpcEnabled
                       ? (val) => settings.setDiscordClearOnPause(val)
@@ -2070,7 +2307,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 enabled: settings.discordRpcEnabled,
                 leading: const Icon(Icons.link_rounded),
                 title: Text(s.showVisitButton),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.discordShowButtons,
                   onChanged: settings.discordRpcEnabled
                       ? (val) => settings.setDiscordShowButtons(val)
@@ -2083,7 +2320,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 leading: const Icon(Icons.text_fields_rounded),
                 title: Text(s.titleArtistOnly),
                 subtitle: Text(s.titleArtistOnlySub),
-                trailing: Switch(
+                trailing: _ThemedSwitch(
                   value: settings.discordTitleArtistOnly,
                   onChanged: settings.discordRpcEnabled
                       ? (val) => settings.setDiscordTitleArtistOnly(val)
@@ -2337,6 +2574,38 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
   }
 }
 
+class _ThemedSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final Color? activeThumbColor;
+
+  const _ThemedSwitch({
+    required this.value,
+    required this.onChanged,
+    this.activeThumbColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    if (uiStyle == AppUiStyle.monolith) {
+      return MonolithSwitch(value: value, onChanged: onChanged);
+    }
+    if (uiStyle == AppUiStyle.liquid) {
+      return GlassSwitch(
+        value: value,
+        onChanged: onChanged,
+      );
+    }
+    return Switch(
+      value: value,
+      onChanged: onChanged,
+      activeThumbColor: activeThumbColor,
+    );
+  }
+}
+
 class _SettingsSection extends StatelessWidget {
   final String title;
   final bool isDark;
@@ -2352,10 +2621,32 @@ class _SettingsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final scheme = Theme.of(context).colorScheme;
+    if (uiStyle == AppUiStyle.liquid) {
+      return GlassGroupedSection(
+        surfaceStyle: GlassSurfaceStyle.solid,
+        margin: EdgeInsets.zero,
+        header: Padding(
+          padding: const EdgeInsets.only(left: 6, bottom: 8),
+          child: Text(
+            title.toUpperCase(),
+            style: TextStyle(
+              color: isDark ? Colors.white54 : Colors.black54,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+            ),
+          ),
+        ),
+        children: children,
+      );
+    }
+
     final radius = switch (uiStyle) {
       AppUiStyle.aurora => 24.0,
       AppUiStyle.mornye => 12.0,
       AppUiStyle.beatboss => 16.0,
+      AppUiStyle.monolith => 0.0,
+      AppUiStyle.liquid => 16.0,
     };
     final cardColor = AppTheme.cardBackground(isDark, uiStyle);
 
@@ -2796,7 +3087,7 @@ class _EqualizerSettingsPage extends StatelessWidget {
                     ? 'Preset: ${settings.equalizerPreset}'
                     : 'Flat / Bypassed',
               ),
-              trailing: Switch(
+              trailing: _ThemedSwitch(
                 value: settings.equalizerEnabled,
                 onChanged: settings.bitPerfectMode
                     ? null

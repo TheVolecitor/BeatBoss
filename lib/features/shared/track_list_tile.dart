@@ -1,9 +1,12 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/liquid_theme.dart';
 import '../../core/services/local_library_service.dart';
 
 import '../../core/services/audio_player_service.dart';
@@ -87,8 +90,9 @@ class TrackListTile extends StatelessWidget {
     final isFirst = index == 0;
     final isLast = tracks.isEmpty || index >= tracks.length - 1;
     final effectiveRadius = switch (uiStyle) {
-      AppUiStyle.aurora => 16.0,
+      AppUiStyle.aurora || AppUiStyle.liquid => 16.0,
       AppUiStyle.mornye => 12.0,
+      AppUiStyle.monolith => 0.0,
       AppUiStyle.beatboss => uiSettings.cardRadius,
     };
     final r = Radius.circular(effectiveRadius);
@@ -143,7 +147,11 @@ class TrackListTile extends StatelessWidget {
                         ? Border.all(
                             color: AppTheme.primaryGreen.withValues(alpha: 0.3),
                             width: 1)
-                        : null,
+                        : uiStyle == AppUiStyle.liquid
+                            ? Border.all(
+                                color: LiquidGlassTheme.hairlineBorder(isDark),
+                                width: 0.6)
+                            : null,
               ),
         child: Material(
           type: MaterialType.transparency,
@@ -282,32 +290,100 @@ class TrackListTile extends StatelessWidget {
             _buildDownloadButton(context, track),
             // More menu
             SizedBox(
-              width: 28,
+              width: 32,
               height: 32,
-              child: PopupMenuButton<String>(
-                padding: EdgeInsets.zero,
-                iconSize: 20,
-                icon: Icon(Icons.more_vert,
-                    color: isDark ? Colors.white54 : Colors.black45),
-                onSelected: (value) => _handleMenuAction(context, value),
-              itemBuilder: (ctx) {
-                final menuStrings = AppStrings.of(ctx);
-                return [
-                  ...trackMenuItems(includeDownload: false, strings: menuStrings),
-                  PopupMenuItem(
-                      value: localLibrary.isFavourite(track.id) ? 'unlike' : 'like',
-                      child: Text(localLibrary.isFavourite(track.id)
-                          ? menuStrings.unlikeRemove
-                          : menuStrings.likeTrack)),
-                  if (onRemove != null)
-                    PopupMenuItem(
-                      value: 'remove',
-                      child: Text(removeLabel ?? menuStrings.removeFromLibrary,
-                          style: const TextStyle(color: Colors.red)),
+              child: uiStyle == AppUiStyle.liquid
+                  ? GlassPullDownButton(
+                      quality: GlassQuality.minimal,
+                      icon: Icon(
+                        CupertinoIcons.ellipsis,
+                        size: 17,
+                        color: isDark ? Colors.white70 : Colors.black54,
+                      ),
+                      buttonWidth: 32,
+                      buttonHeight: 32,
+                      useRootOverlay: true,
+                      items: [
+                        GlassMenuItem(
+                          title: s.addToQueue,
+                          icon: const Icon(Icons.queue_music),
+                          onTap: () => _handleMenuAction(
+                              context, TrackMenuAction.addQueue),
+                        ),
+                        GlassMenuItem(
+                          title: s.playNext,
+                          icon: const Icon(Icons.playlist_play),
+                          onTap: () => _handleMenuAction(
+                              context, TrackMenuAction.playNext),
+                        ),
+                        GlassMenuItem(
+                          title: s.startRadio,
+                          icon: const Icon(Icons.radio),
+                          onTap: () => _handleMenuAction(
+                              context, TrackMenuAction.startRadio),
+                        ),
+                        GlassMenuItem(
+                          title: s.addToLibrary,
+                          icon: const Icon(Icons.library_add),
+                          onTap: () => _handleMenuAction(
+                              context, TrackMenuAction.addLibrary),
+                        ),
+                        GlassMenuItem(
+                          title: s.castLabel,
+                          icon: const Icon(Icons.cast_rounded),
+                          onTap: () =>
+                              _handleMenuAction(context, TrackMenuAction.cast),
+                        ),
+                        GlassMenuItem(
+                          title: localLibrary.isFavourite(track.id)
+                              ? s.unlikeRemove
+                              : s.likeTrack,
+                          icon: Icon(localLibrary.isFavourite(track.id)
+                              ? CupertinoIcons.heart_slash
+                              : CupertinoIcons.heart),
+                          onTap: () => _handleMenuAction(
+                              context,
+                              localLibrary.isFavourite(track.id)
+                                  ? 'unlike'
+                                  : 'like'),
+                        ),
+                        if (onRemove != null)
+                          GlassMenuItem(
+                            title: removeLabel ?? s.removeFromLibrary,
+                            icon: const Icon(CupertinoIcons.trash),
+                            isDestructive: true,
+                            onTap: () => _handleMenuAction(context, 'remove'),
+                          ),
+                      ],
+                    )
+                  : PopupMenuButton<String>(
+                      padding: EdgeInsets.zero,
+                      iconSize: 20,
+                      icon: Icon(Icons.more_vert,
+                          color: isDark ? Colors.white54 : Colors.black45),
+                      onSelected: (value) => _handleMenuAction(context, value),
+                      itemBuilder: (ctx) {
+                        final menuStrings = AppStrings.of(ctx);
+                        return [
+                          ...trackMenuItems(
+                              includeDownload: false, strings: menuStrings),
+                          PopupMenuItem(
+                              value: localLibrary.isFavourite(track.id)
+                                  ? 'unlike'
+                                  : 'like',
+                              child: Text(localLibrary.isFavourite(track.id)
+                                  ? menuStrings.unlikeRemove
+                                  : menuStrings.likeTrack)),
+                          if (onRemove != null)
+                            PopupMenuItem(
+                              value: 'remove',
+                              child: Text(
+                                  removeLabel ?? menuStrings.removeFromLibrary,
+                                  style: const TextStyle(color: Colors.red)),
+                            ),
+                        ];
+                      },
                     ),
-                ];
-              },
-              ),
             ),
           ],
         ),
@@ -336,6 +412,128 @@ class TrackListTile extends StatelessWidget {
           ),
       ),
       ),
+      ),
+    );
+  }
+
+  Future<void> _showLiquidTrackMenuSheet(
+    BuildContext context,
+    LocalLibraryService localLibrary,
+    bool isDark,
+  ) {
+    final s = AppStrings.of(context);
+    final isFav = localLibrary.isFavourite(track.id);
+    return GlassModalSheet.show<void>(
+      context: context,
+      detents: const {GlassSheetDetent.fitted},
+      surfaceStyle: GlassSurfaceStyle.solid,
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              GlassGroupedSection(
+                surfaceStyle: GlassSurfaceStyle.solid,
+                margin: EdgeInsets.zero,
+                children: [
+                  GlassListTile(
+                    leading: const Icon(Icons.queue_music),
+                    title: Text(s.addToQueue),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _handleMenuAction(context, TrackMenuAction.addQueue);
+                    },
+                  ),
+                  GlassListTile(
+                    leading: const Icon(Icons.playlist_play),
+                    title: Text(s.playNext),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _handleMenuAction(context, TrackMenuAction.playNext);
+                    },
+                  ),
+                  GlassListTile(
+                    leading: const Icon(Icons.radio),
+                    title: Text(s.startRadio),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _handleMenuAction(context, TrackMenuAction.startRadio);
+                    },
+                  ),
+                  GlassListTile(
+                    leading: const Icon(Icons.library_add),
+                    title: Text(s.addToLibrary),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _handleMenuAction(context, TrackMenuAction.addLibrary);
+                    },
+                  ),
+                  GlassListTile(
+                    leading: const Icon(Icons.cast_rounded),
+                    title: Text(s.castLabel),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _handleMenuAction(context, TrackMenuAction.cast);
+                    },
+                  ),
+                  GlassListTile(
+                    leading: Icon(
+                        isFav ? CupertinoIcons.heart_slash : CupertinoIcons.heart),
+                    title: Text(isFav ? s.unlikeRemove : s.likeTrack),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _handleMenuAction(context, isFav ? 'unlike' : 'like');
+                    },
+                  ),
+                  if (onRemove != null)
+                    GlassListTile(
+                      leading:
+                          const Icon(CupertinoIcons.trash, color: Colors.red),
+                      title: Text(
+                        removeLabel ?? s.removeFromLibrary,
+                        style: const TextStyle(color: Colors.red),
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        _handleMenuAction(context, 'remove');
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

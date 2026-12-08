@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
@@ -123,7 +124,7 @@ class MornyeHomeView extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      if (loggedOut)
+                      if (!kIsWeb && loggedOut)
                         ConnectBanner(onConnect: () => onNavigate?.call(2)),
 
                       // Mornye Hero Mix Banner

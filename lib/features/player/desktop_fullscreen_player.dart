@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +12,7 @@ import '../../core/models/addon_models.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/desktop_tray_service.dart';
 import '../../core/services/settings_service.dart';
+import '../../core/services/web_pip.dart';
 import '../../core/utils/linux_memory_trim.dart';
 import '../../core/services/youtube_music_addon_handler.dart';
 import '../../core/services/ytmusic_innertube.dart';
@@ -26,6 +28,8 @@ import '../shared/marquee_text.dart';
 import '../shared/track_menu.dart';
 import 'player_seekbar.dart';
 import 'styles/aurora_players.dart';
+import 'styles/liquid_players.dart';
+import 'styles/monolith_players.dart';
 import 'styles/mornye_players.dart';
 import 'visualizer_screen.dart';
 
@@ -85,6 +89,12 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
     }
     if (settings.uiStyle == AppUiStyle.mornye) {
       return const MornyeDesktopFullscreenPlayer();
+    }
+    if (settings.uiStyle == AppUiStyle.monolith) {
+      return const MonolithDesktopFullscreenPlayer();
+    }
+    if (settings.uiStyle == AppUiStyle.liquid) {
+      return const LiquidDesktopFullscreenPlayer();
     }
     final isDark = settings.isDarkMode;
     final playerMeta = context.select<
@@ -221,28 +231,37 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                               onPressed: () => Navigator.of(context).pop(),
                             ),
                             const Spacer(),
-                            IconButton(
-                              tooltip: 'Visualiser',
-                              icon: Icon(
-                                Icons.graphic_eq_rounded,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
-                              onPressed: () => Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const VisualizerScreen(),
+                            if (!kIsWeb)
+                              IconButton(
+                                tooltip: 'Visualiser',
+                                icon: Icon(
+                                  Icons.graphic_eq_rounded,
+                                  color: isDark ? Colors.white70 : Colors.black54,
+                                ),
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const VisualizerScreen(),
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (context.read<DesktopTrayService>().isSupported)
+                            if (context.read<DesktopTrayService>().isSupported ||
+                                kIsWeb)
                               IconButton(
                                 tooltip: AppStrings.of(context).miniplayer,
                                 icon: Icon(
                                   Icons.picture_in_picture_alt_rounded,
                                   color: isDark ? Colors.white70 : Colors.black54,
                                 ),
-                                onPressed: () => context
-                                    .read<DesktopTrayService>()
-                                    .enterMiniPlayer(),
+                                onPressed: () {
+                                  if (kIsWeb) {
+                                    WebPipService.toggle(
+                                        context.read<AudioPlayerService>());
+                                  } else {
+                                    context
+                                        .read<DesktopTrayService>()
+                                        .enterMiniPlayer();
+                                  }
+                                },
                               ),
                             PopupMenuButton<String>(
                               icon: Icon(
@@ -254,6 +273,8 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                   showAddTracksToLibrarySheet(context, [track]);
                                 } else if (value == 'artist') {
                                   openArtistForTrack(context, track);
+                                } else if (value == 'album') {
+                                  openAlbumForTrack(context, track);
                                 } else if (value == 'download') {
                                   downloadTrackWithFeedback(context, track);
                                 } else if (value == 'radio') {
@@ -293,6 +314,17 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                         const Icon(Icons.person_outline, size: 18),
                                         const SizedBox(width: 10),
                                         Text(s.goToArtist),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'album',
+                                    enabled: trackHasAlbum(track),
+                                    child: const Row(
+                                      children: [
+                                        Icon(Icons.album_outlined, size: 18),
+                                        SizedBox(width: 10),
+                                        Text('Go to Album'),
                                       ],
                                     ),
                                   ),

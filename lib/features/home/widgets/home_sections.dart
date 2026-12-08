@@ -8,6 +8,7 @@ import '../../../core/recommendations/resolved_shelf.dart';
 import '../../../core/recommendations/track_matching.dart';
 import '../../../core/services/addon_service.dart';
 import '../../../core/services/audio_player_service.dart';
+import '../../../core/services/settings_service.dart';
 import '../../search/search_screen.dart';
 import '../../shared/addon_detail_screen.dart';
 import '../../shared/media_card.dart';
@@ -200,88 +201,110 @@ class AddonCatalogSection extends StatelessWidget {
         : (addons.activeAddon?.name ?? 'your addon');
 
     final s = AppStrings.of(context);
+    final settings = context.watch<SettingsService>();
+    final order = settings.addonCatalogShelfOrder;
+
+    Widget buildTracksShelf() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ShelfSection(
+              title: s.fromSource(addonName),
+              height: kCardRowHeight,
+              children: [
+                for (var i = 0; i < tracks.length; i++)
+                  MediaCard(
+                    key: ValueKey('catalog-${tracks[i].id}'),
+                    imageUrl: tracks[i].albumCover,
+                    title: tracks[i].title,
+                    subtitle: tracks[i].artist,
+                    onTap: () => context
+                        .read<AudioPlayerService>()
+                        .playAll(tracks, startIndex: i),
+                    menu: TrackMenuButton(track: tracks[i]),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 28),
+          ],
+        );
+
+    Widget buildAlbumsShelf() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ShelfSection(
+              title: s.albums,
+              height: kCardRowHeight,
+              children: [
+                for (final album in albums)
+                  MediaCard(
+                    key: ValueKey('catalog-album-${album.id}'),
+                    imageUrl: album.artworkURL,
+                    title: album.title,
+                    subtitle: album.artist,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AddonDetailScreen(
+                          id: album.id,
+                          type: AddonDetailType.album,
+                          addonId: album.addonId,
+                          initialTitle: album.title,
+                          initialArtwork: album.artworkURL,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 28),
+          ],
+        );
+
+    Widget buildPlaylistsShelf() => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ShelfSection(
+              title: s.playlists,
+              height: kCardRowHeight,
+              children: [
+                for (final playlist in playlists)
+                  MediaCard(
+                    key: ValueKey('catalog-playlist-${playlist.id}'),
+                    imageUrl: playlist.artworkURL,
+                    title: playlist.title,
+                    subtitle: playlist.creator ??
+                        (playlist.trackCount != null
+                            ? '${playlist.trackCount} tracks'
+                            : null),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AddonDetailScreen(
+                          id: playlist.id,
+                          type: AddonDetailType.playlist,
+                          addonId: playlist.addonId,
+                          initialTitle: playlist.title,
+                          initialArtwork: playlist.artworkURL,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 28),
+          ],
+        );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (tracks.isNotEmpty) ...[
-          ShelfSection(
-            title: s.fromSource(addonName),
-            height: kCardRowHeight,
-            children: [
-              for (var i = 0; i < tracks.length; i++)
-                MediaCard(
-                  key: ValueKey('catalog-${tracks[i].id}'),
-                  imageUrl: tracks[i].albumCover,
-                  title: tracks[i].title,
-                  subtitle: tracks[i].artist,
-                  onTap: () => context
-                      .read<AudioPlayerService>()
-                      .playAll(tracks, startIndex: i),
-                  menu: TrackMenuButton(track: tracks[i]),
-                ),
-            ],
-          ),
-          const SizedBox(height: 28),
-        ],
-        if (albums.isNotEmpty) ...[
-          ShelfSection(
-            title: s.albums,
-            height: kCardRowHeight,
-            children: [
-              for (final album in albums)
-                MediaCard(
-                  key: ValueKey('catalog-album-${album.id}'),
-                  imageUrl: album.artworkURL,
-                  title: album.title,
-                  subtitle: album.artist,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => AddonDetailScreen(
-                        id: album.id,
-                        type: AddonDetailType.album,
-                        addonId: album.addonId,
-                        initialTitle: album.title,
-                        initialArtwork: album.artworkURL,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 28),
-        ],
-        if (playlists.isNotEmpty) ...[
-          ShelfSection(
-            title: s.playlists,
-            height: kCardRowHeight,
-            children: [
-              for (final playlist in playlists)
-                MediaCard(
-                  key: ValueKey('catalog-playlist-${playlist.id}'),
-                  imageUrl: playlist.artworkURL,
-                  title: playlist.title,
-                  subtitle: playlist.creator ??
-                      (playlist.trackCount != null
-                          ? '${playlist.trackCount} tracks'
-                          : null),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => AddonDetailScreen(
-                        id: playlist.id,
-                        type: AddonDetailType.playlist,
-                        addonId: playlist.addonId,
-                        initialTitle: playlist.title,
-                        initialArtwork: playlist.artworkURL,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 28),
-        ],
+        for (final key in order)
+          if (settings.isAddonCatalogShelfEnabled(key)) ...[
+            if (key == 'tracks' && tracks.isNotEmpty) buildTracksShelf(),
+            if (key == 'albums' && albums.isNotEmpty) buildAlbumsShelf(),
+            if (key == 'playlists' && playlists.isNotEmpty)
+              buildPlaylistsShelf(),
+          ],
       ],
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +9,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/desktop_tray_service.dart';
 import '../../core/services/settings_service.dart';
@@ -30,8 +32,11 @@ import 'desktop_fullscreen_player.dart';
 import 'player_seekbar.dart';
 import 'now_playing_actions.dart';
 import 'styles/aurora_players.dart';
+import 'styles/liquid_players.dart';
+import 'styles/monolith_players.dart';
 import 'styles/mornye_players.dart';
 import 'visualizer_screen.dart';
+import 'widgets/artwork_swipe_deck.dart';
 
 /// Player Bar - bottom player controls matching original exactly
 class PlayerBar extends StatefulWidget {
@@ -70,6 +75,8 @@ class _PlayerBarState extends State<PlayerBar> {
       builder: (context) {
         final screenWidth = MediaQuery.of(context).size.width;
         final sidebarWidth = (screenWidth * 0.34).clamp(340.0, 440.0);
+        final uiStyle =
+            context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
 
         return Positioned(
           top: 0,
@@ -96,14 +103,18 @@ class _PlayerBarState extends State<PlayerBar> {
               },
               child: Material(
                 elevation: 16,
-                color: (isDark ? AppTheme.darkCard : AppTheme.lightCard)
-                    .withValues(alpha: 0.97),
+                color: uiStyle == AppUiStyle.monolith
+                    ? MonolithTheme.scaffoldBackground(isDark)
+                    : (isDark ? AppTheme.darkCard : AppTheme.lightCard)
+                        .withValues(alpha: 0.97),
                 child: Container(
                   decoration: BoxDecoration(
                     border: Border(
                       left: BorderSide(
-                        color: (isDark ? Colors.white : Colors.black)
-                            .withValues(alpha: 0.08),
+                        color: uiStyle == AppUiStyle.monolith
+                            ? MonolithTheme.border(isDark)
+                            : (isDark ? Colors.white : Colors.black)
+                                .withValues(alpha: 0.08),
                       ),
                     ),
                   ),
@@ -201,6 +212,57 @@ class _PlayerBarState extends State<PlayerBar> {
                   isDark: isDark,
                 )
               : MornyeDesktopBar(
+                  track: track,
+                  player: player,
+                  isDark: isDark,
+                  isLyricsOpen: _lyricsOverlay != null,
+                  onLyricsTap: () => _toggleLyrics(context, isDark),
+                  onCloseLyrics: _removeLyricsOverlay,
+                ),
+        ),
+      );
+    }
+
+    if (uiStyle == AppUiStyle.monolith) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: SizedBox(
+          height: isMobile ? 62 : 74,
+          child: isMobile
+              ? MonolithMobileMiniBar(
+                  track: track,
+                  player: player,
+                  isDark: isDark,
+                )
+              : MonolithDesktopBar(
+                  track: track,
+                  player: player,
+                  isDark: isDark,
+                  isLyricsOpen: _lyricsOverlay != null,
+                  onLyricsTap: () => _toggleLyrics(context, isDark),
+                  onCloseLyrics: _removeLyricsOverlay,
+                ),
+        ),
+      );
+    }
+
+    if (uiStyle == AppUiStyle.liquid) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          isMobile ? 10 : 14,
+          0,
+          isMobile ? 10 : 14,
+          (widget.avoidBottomInset ? 6 : 6) + bottomInset,
+        ),
+        child: SizedBox(
+          height: isMobile ? 62 : 74,
+          child: isMobile
+              ? LiquidMobileMiniBar(
+                  track: track,
+                  player: player,
+                  isDark: isDark,
+                )
+              : LiquidDesktopBar(
                   track: track,
                   player: player,
                   isDark: isDark,
@@ -1003,10 +1065,14 @@ class _MobilePlayerBar extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      enableDrag: false,
       useRootNavigator: true, // Ensure it covers app bar
       constraints: const BoxConstraints(maxWidth: double.infinity),
       backgroundColor: Colors.transparent,
-      builder: (context) => const _ExpandedMobilePlayer(),
+      builder: (sheetCtx) => PlayerSwipeDismissWrapper(
+        onDismiss: () => Navigator.of(sheetCtx).pop(),
+        child: const _ExpandedMobilePlayer(),
+      ),
     );
   }
 }
@@ -1159,7 +1225,11 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                     ),
                   Builder(
                     builder: (context) {
-                      final artBox = SizedBox(
+                      final artBox = ArtworkSwipeDeck(
+                    trackKey: track.id,
+                    onNext: player.nextTrack,
+                    onPrevious: player.previousTrack,
+                    child: SizedBox(
                     height: artSize,
                     child: Center(
                       child: Container(
@@ -1205,6 +1275,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ),
                   );
 
                   final detailsColumn = Column(
@@ -1215,18 +1286,21 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 6),
                         child: Row(
                         children: [
-                          IconButton(
-                            tooltip: 'Visualiser',
-                            icon: Icon(
-                              Icons.graphic_eq_rounded,
-                              color: secondaryColor,
-                            ),
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const VisualizerScreen(),
+                          if (!kIsWeb)
+                            IconButton(
+                              tooltip: 'Visualiser',
+                              icon: Icon(
+                                Icons.graphic_eq_rounded,
+                                color: secondaryColor,
                               ),
-                            ),
-                          ),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const VisualizerScreen(),
+                                ),
+                              ),
+                            )
+                          else
+                            const SizedBox(width: 48),
                           Expanded(
                             child: Center(
                               child: Container(
@@ -1249,6 +1323,8 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                 showAddTracksToLibrarySheet(context, [track]);
                               } else if (value == 'artist') {
                                 _openArtist(context, track);
+                              } else if (value == 'album') {
+                                openAlbumForTrack(context, track);
                               } else if (value == 'download') {
                                 downloadTrackWithFeedback(context, track);
                               } else if (value == 'radio') {
@@ -1281,6 +1357,17 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     const Icon(Icons.person_outline, size: 18),
                                     const SizedBox(width: 10),
                                     Text(s.goToArtist),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'album',
+                                enabled: trackHasAlbum(track),
+                                child: const Row(
+                                  children: [
+                                    Icon(Icons.album_outlined, size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Go to Album'),
                                   ],
                                 ),
                               ),
@@ -1678,7 +1765,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                 builder: (context, localLibrary, child) {
                                   final isFav =
                                       localLibrary.isFavourite(track.id);
-                                  return Container(
+    return Container(
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
                                       color: isDark

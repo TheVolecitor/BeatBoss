@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/addon_models.dart';
 import '../models/models.dart';
+import '../utils/web_cors_proxy.dart';
 
 /// Lightweight YouTube Music (`WEB_REMIX`) InnerTube client for pure YT Music
 /// search (tracks, artists, albums, playlists), catalog detail pages, and
@@ -16,13 +17,14 @@ class YtMusicInnerTube {
   final http.Client _client;
   static final Map<String, String> _artworkCache = {};
 
-  YtMusicInnerTube({http.Client? client}) : _client = client ?? http.Client();
+  YtMusicInnerTube({http.Client? client})
+      : _client = client ?? createWebCorsHttpClient();
 
   /// Fetches the highest-resolution artwork for a YouTube Music [videoId]
   /// via `next` (queue panel square album art) with `player` fallback, cached
   /// in memory per videoId.
   Future<String?> getTrackArtwork(String videoId) async {
-    if (videoId.isEmpty) return null;
+    if (kIsWeb || videoId.isEmpty) return null;
     final cached = _artworkCache[videoId];
     if (cached != null) return cached;
 
@@ -150,6 +152,7 @@ class YtMusicInnerTube {
     String endpoint,
     Map<String, dynamic> extra,
   ) async {
+    if (kIsWeb) return null;
     try {
       final body = {..._context, ...extra};
       final resp = await _client.post(
@@ -662,6 +665,7 @@ class YtMusicInnerTube {
   /// `youtube_explode_dart`). Tries YouTube Music `WEB_REMIX` browse with
   /// continuations first, then falls back to `darttubefix` `WEB` browse.
   Future<List<YouTubePlaylistItem>> getPlaylistItems(String playlistId) async {
+    if (kIsWeb) return const [];
     final browseId =
         playlistId.startsWith('VL') ? playlistId : 'VL$playlistId';
     final items = <YouTubePlaylistItem>[];

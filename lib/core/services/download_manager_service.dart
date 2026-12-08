@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:dio/dio.dart';
 import 'dart:async';
 
@@ -12,6 +13,8 @@ import 'download_manager_native.dart'
     if (dart.library.js_interop) 'download_manager_web.dart' as _dm;
 
 class DownloadManagerService extends ChangeNotifier {
+  static const MethodChannel _notifChannel =
+      MethodChannel('com.beatboss.app/downloads');
   final SettingsService _settingsService;
   final Dio _dio = Dio(
     BaseOptions(
@@ -22,8 +25,44 @@ class DownloadManagerService extends ChangeNotifier {
 
   // Active downloads: trackId -> progress (0-100)
   final Map<String, double> _activeDownloads = {};
+  final Map<String, int> _lastNotifPercent = {};
   final Map<String, CancelToken> _cancelTokens = {};
   final Map<String, String> _lastErrors = {};
+
+  void _notifyProgress(String trackId, String title, String artist, int pct) {
+    if (kIsWeb || !PlatformHelper.isAndroid) return;
+    final prev = _lastNotifPercent[trackId];
+    if (prev != null && pct < 100 && (pct - prev).abs() < 2) return;
+    _lastNotifPercent[trackId] = pct;
+    _notifChannel.invokeMethod('showProgress', {
+      'id': trackId,
+      'title': title,
+      'subtitle': artist,
+      'progress': pct.clamp(0, 100),
+    }).catchError((_) {});
+  }
+
+  void _notifyComplete(
+    String trackId,
+    String title, {
+    required bool success,
+    String? message,
+  }) {
+    _lastNotifPercent.remove(trackId);
+    if (kIsWeb || !PlatformHelper.isAndroid) return;
+    _notifChannel.invokeMethod('complete', {
+      'id': trackId,
+      'title': title,
+      'success': success,
+      if (message != null) 'message': message,
+    }).catchError((_) {});
+  }
+
+  void _notifyCancel(String trackId) {
+    _lastNotifPercent.remove(trackId);
+    if (kIsWeb || !PlatformHelper.isAndroid) return;
+    _notifChannel.invokeMethod('cancel', {'id': trackId}).catchError((_) {});
+  }
 
   Map<String, double> get activeDownloads => Map.unmodifiable(_activeDownloads);
   bool get hasActiveDownloads => _activeDownloads.isNotEmpty;
@@ -35,6 +74,7 @@ class DownloadManagerService extends ChangeNotifier {
     if (token != null && !token.isCancelled) {
       token.cancel('Download cancelled by user');
     }
+    _notifyCancel(trackId);
     if (_activeDownloads.remove(trackId) != null) {
       notifyListeners();
     }
@@ -44,6 +84,9 @@ class DownloadManagerService extends ChangeNotifier {
   void cancelAllDownloads() {
     final tokens = Map<String, CancelToken>.from(_cancelTokens);
     _cancelTokens.clear();
+    for (final id in tokens.keys) {
+      _notifyCancel(id);
+    }
     for (final token in tokens.values) {
       if (!token.isCancelled) {
         token.cancel('All downloads stopped by user');
@@ -178,6 +221,8 @@ class DownloadManagerService extends ChangeNotifier {
           }
           await _settingsService.registerDownload(trackId, promoted,
               track: track);
+          _notifyComplete(trackId, title,
+              success: true, message: 'Downloaded · $artist');
           notifyListeners();
           onComplete?.call(true, null);
           return true;
@@ -190,6 +235,7 @@ class DownloadManagerService extends ChangeNotifier {
     // ── NATIVE: standard file download ──────────────────────────────────────
     await _nativeRequestPermissions();
     _activeDownloads[trackId] = 0;
+    _notifyProgress(trackId, title, artist, 0);
     notifyListeners();
 
     try {
@@ -212,6 +258,7 @@ class DownloadManagerService extends ChangeNotifier {
           if (total > 0) {
             final progress = (received / total) * 100;
             _activeDownloads[trackId] = progress;
+            _notifyProgress(trackId, title, artist, progress.round());
             onProgress?.call(progress);
             notifyListeners();
           }
@@ -244,6 +291,8 @@ class DownloadManagerService extends ChangeNotifier {
 
       _cancelTokens.remove(trackId);
       _activeDownloads.remove(trackId);
+      _notifyComplete(trackId, title,
+          success: true, message: 'Downloaded · $artist');
       notifyListeners();
 
       print('[Download] Complete: $finalPath');
@@ -262,6 +311,11 @@ class DownloadManagerService extends ChangeNotifier {
       debugPrint('[Download] FAILED "$title" ($trackId): $errText\n$st');
       _cancelTokens.remove(trackId);
       _activeDownloads.remove(trackId);
+      if (isCancelled) {
+        _notifyCancel(trackId);
+      } else {
+        _notifyComplete(trackId, title, success: false, message: errText);
+      }
       notifyListeners();
       onComplete?.call(false, errText);
       return false;
@@ -335,6 +389,9 @@ class DownloadManagerService extends ChangeNotifier {
         onComplete: onComplete,
       );
     }
+    if (!kIsWeb) {
+      _notifyProgress(track.id, track.title, track.artist, 0);
+    }
     return _dm.downloadDashTrack(
       track: track,
       manifestDataUri: manifestDataUri,
@@ -344,8 +401,19 @@ class DownloadManagerService extends ChangeNotifier {
       dio: _dio,
       activeDownloads: _activeDownloads,
       notifyCallback: notifyListeners,
-      onProgress: onProgress,
-      onComplete: onComplete,
+      onProgress: (p) {
+        _notifyProgress(track.id, track.title, track.artist, p.round());
+        onProgress?.call(p);
+      },
+      onComplete: (ok, err) {
+        _notifyComplete(
+          track.id,
+          track.title,
+          success: ok,
+          message: ok ? 'Downloaded · ${track.artist}' : err,
+        );
+        onComplete?.call(ok, err);
+      },
     );
   }
 

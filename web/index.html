@@ -7,7 +7,7 @@
   <meta name="description" content="BeatBoss - High-Fidelity Music Player.">
 
   <title>beatboss</title>
-  <link rel="manifest" href="manifest.json">
+  <link rel="manifest" href="manifest.json?v=203k8m2q">
   <style>
     body { background-color: #0a0a0a; margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
     .loading-container { display: flex; flex-direction: column; align-items: center; }
@@ -22,6 +22,41 @@
     <div class="spinner"></div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <script>
+    // Enable HLS (.m3u8) playback on <video> elements (e.g. animated artwork) when native HLS is unsupported.
+    (function() {
+      var desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      if (!desc || !desc.set || !desc.get) return;
+      Object.defineProperty(HTMLVideoElement.prototype, 'src', {
+        configurable: true,
+        enumerable: true,
+        get: function() {
+          return this._hlsUrl || desc.get.call(this);
+        },
+        set: function(val) {
+          if (this._hls) {
+            try { this._hls.destroy(); } catch (_) {}
+            this._hls = null;
+          }
+          this._hlsUrl = null;
+          if (typeof val === 'string' &&
+              /\.m3u8(\?|#|$)/i.test(val) &&
+              !this.canPlayType('application/vnd.apple.mpegurl') &&
+              typeof Hls !== 'undefined' &&
+              Hls.isSupported()) {
+            this._hlsUrl = val;
+            var hls = new Hls({ enableWorker: true });
+            hls.loadSource(val);
+            hls.attachMedia(this);
+            this._hls = hls;
+            return;
+          }
+          desc.set.call(this, val);
+        }
+      });
+    })();
+  </script>
   <script src="https://cdn.dashjs.org/latest/dash.all.min.js"></script>
   <script>
     // DASH Engine - Simplified for pure playback
@@ -46,6 +81,13 @@
     window.dash_pos = function() { return window._currentDashPlayer ? window._currentDashPlayer.time() : 0; };
     window.dash_dur = function() { return window._currentDashPlayer ? window._currentDashPlayer.duration() : 0; };
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    (function() {
+      var s = document.createElement('script');
+      s.src = 'flutter_bootstrap.js?v=' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      s.async = true;
+      document.body.appendChild(s);
+    })();
+  </script>
 </body>
 </html>

@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../models/addon_models.dart';
+import '../utils/web_cors_proxy.dart';
 import 'user_addon_handler.dart';
 
 /// Built-in addon for QQ Music synced lyrics.
 class QqMusicLyricsAddonHandler extends UserAddonHandler {
-  final Dio _dio = Dio(BaseOptions(
+  final Dio _dio = attachWebCorsProxy(Dio(BaseOptions(
     baseUrl: 'https://c.y.qq.com',
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 15),
@@ -17,7 +18,7 @@ class QqMusicLyricsAddonHandler extends UserAddonHandler {
             'User-Agent':
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
           },
-  ));
+  )));
 
   final Map<String, String?> _cache = {};
   DateTime _lastRequest = DateTime.fromMillisecondsSinceEpoch(0);

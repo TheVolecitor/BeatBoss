@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
@@ -346,7 +347,8 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
         : switch (uiStyle) {
             AppUiStyle.aurora => 24.0,
             AppUiStyle.mornye => 10.0,
-            AppUiStyle.beatboss => 16.0,
+            AppUiStyle.monolith => 0.0,
+            AppUiStyle.liquid || AppUiStyle.beatboss => 16.0,
           };
     return Stack(
       fit: StackFit.expand,
@@ -392,8 +394,12 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                             icon: Icon(
                               switch (uiStyle) {
                                 AppUiStyle.aurora => Broken.arrow_left_2,
-                                AppUiStyle.mornye => CupertinoIcons.back,
-                                AppUiStyle.beatboss => Icons.arrow_back,
+                                AppUiStyle.mornye ||
+                                AppUiStyle.liquid =>
+                                  CupertinoIcons.back,
+                                AppUiStyle.beatboss ||
+                                AppUiStyle.monolith =>
+                                  Icons.arrow_back,
                               },
                               color: Colors.white,
                             ),
@@ -457,9 +463,11 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                                   icon: Icon(
                                     switch (uiStyle) {
                                       AppUiStyle.aurora => Broken.music_playlist,
-                                      AppUiStyle.mornye =>
+                                      AppUiStyle.mornye ||
+                                      AppUiStyle.liquid =>
                                         CupertinoIcons.plus_square,
-                                      AppUiStyle.beatboss =>
+                                      AppUiStyle.beatboss ||
+                                      AppUiStyle.monolith =>
                                         Icons.library_add_rounded,
                                     },
                                     color: Colors.white,
@@ -478,9 +486,11 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                                     switch (uiStyle) {
                                       AppUiStyle.aurora =>
                                         Broken.document_download,
-                                      AppUiStyle.mornye =>
+                                      AppUiStyle.mornye ||
+                                      AppUiStyle.liquid =>
                                         CupertinoIcons.arrow_down_circle,
-                                      AppUiStyle.beatboss =>
+                                      AppUiStyle.beatboss ||
+                                      AppUiStyle.monolith =>
                                         Icons.download_rounded,
                                     },
                                     color: Colors.white,
@@ -579,54 +589,123 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                       if (_tracks.isNotEmpty)
                         SizedBox(
                           width: double.infinity,
-                          child: ElevatedButton.icon(
-                            onPressed: () => player.playAll(_tracks),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: uiStyle == AppUiStyle.mornye
-                                  ? Colors.white
-                                  : scheme.primary,
-                              foregroundColor: uiStyle == AppUiStyle.mornye
-                                  ? Colors.black
-                                  : scheme.onPrimary,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  switch (uiStyle) {
-                                    AppUiStyle.aurora => 20,
-                                    AppUiStyle.mornye => 14,
-                                    AppUiStyle.beatboss => 30,
-                                  },
+                          child: uiStyle == AppUiStyle.liquid
+                              ? GlassButton.custom(
+                                  onTap: () => player.playAll(_tracks),
+                                  style: GlassButtonStyle.prominent,
+                                  shape: const LiquidRoundedSuperellipse(
+                                      borderRadius: 24),
+                                  height: 50,
+                                  child: Center(
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(CupertinoIcons.play_fill,
+                                            size: 18),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          AppStrings.of(context)
+                                              .playAll
+                                              .toUpperCase(),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : ElevatedButton.icon(
+                                  onPressed: () => player.playAll(_tracks),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: uiStyle == AppUiStyle.mornye
+                                        ? Colors.white
+                                        : scheme.primary,
+                                    foregroundColor: uiStyle == AppUiStyle.mornye
+                                        ? Colors.black
+                                        : scheme.onPrimary,
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 16),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        switch (uiStyle) {
+                                          AppUiStyle.aurora => 20,
+                                          AppUiStyle.mornye ||
+                                          AppUiStyle.liquid =>
+                                            14,
+                                          AppUiStyle.monolith => 0,
+                                          AppUiStyle.beatboss => 30,
+                                        },
+                                      ),
+                                    ),
+                                    elevation: 0,
+                                  ),
+                                  icon: Icon(switch (uiStyle) {
+                                    AppUiStyle.aurora => Broken.play,
+                                    AppUiStyle.mornye ||
+                                    AppUiStyle.liquid =>
+                                      CupertinoIcons.play_fill,
+                                    AppUiStyle.beatboss ||
+                                    AppUiStyle.monolith =>
+                                      Icons.play_arrow,
+                                  }),
+                                  label: Text(
+                                    AppStrings.of(context).playAll.toUpperCase(),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14),
+                                  ),
                                 ),
-                              ),
-                              elevation: 0,
-                            ),
-                            icon: Icon(switch (uiStyle) {
-                              AppUiStyle.aurora => Broken.play,
-                              AppUiStyle.mornye => CupertinoIcons.play_fill,
-                              AppUiStyle.beatboss => Icons.play_arrow,
-                            }),
-                            label: Text(
-                              AppStrings.of(context).playAll.toUpperCase(),
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                          ),
                         ),
                       if (_isArtist && _tracks.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _artistRadio,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(color: Colors.white54),
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                            ),
-                            icon: const Icon(Icons.radio),
-                            label: Text(AppStrings.of(context).artistRadio.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          ),
+                          child: uiStyle == AppUiStyle.liquid
+                              ? GlassButton.custom(
+                                  onTap: _artistRadio,
+                                  shape: const LiquidRoundedSuperellipse(
+                                      borderRadius: 24),
+                                  height: 50,
+                                  child: Center(
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.radio,
+                                            size: 18, color: Colors.white),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          AppStrings.of(context)
+                                              .artistRadio
+                                              .toUpperCase(),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14,
+                                              color: Colors.white),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : OutlinedButton.icon(
+                                  onPressed: _artistRadio,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: const BorderSide(color: Colors.white54),
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 16),
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(30)),
+                                  ),
+                                  icon: const Icon(Icons.radio),
+                                  label: Text(
+                                      AppStrings.of(context)
+                                          .artistRadio
+                                          .toUpperCase(),
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14)),
+                                ),
                         ),
                       ],
                       const Spacer(),
@@ -649,12 +728,29 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
   }
 
   Widget _buildMobileView(BuildContext context, bool isDark, AudioPlayerService player) {
+    final isLiquid =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle) ==
+            AppUiStyle.liquid;
     return CustomScrollView(
       slivers: [
         SliverAppBar(
           expandedHeight: 350,
           pinned: true,
-          backgroundColor: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
+          elevation: isLiquid ? 0 : null,
+          scrolledUnderElevation: isLiquid ? 0 : null,
+          surfaceTintColor: isLiquid ? Colors.transparent : null,
+          backgroundColor: isLiquid
+              ? Colors.transparent
+              : (isDark ? AppTheme.darkBackground : AppTheme.lightBackground),
+          leading: isLiquid
+              ? Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: GlassIconButton(
+                    icon: const Icon(CupertinoIcons.back),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                )
+              : null,
           flexibleSpace: FlexibleSpaceBar(
             background: Stack(
               fit: StackFit.expand,
@@ -724,56 +820,94 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                 Consumer<LocalLibraryService>(
                   builder: (context, local, _) {
                     final saved = local.isAlbumSaved(widget.id);
+                    final iconWidget = Icon(
+                      saved
+                          ? Icons.bookmark_added_rounded
+                          : Icons.bookmark_add_outlined,
+                      color: saved ? AppTheme.primaryGreen : null,
+                    );
+                    Future<void> onSaveTap() async {
+                      if (saved) {
+                        await local.removeSavedAlbum(widget.id);
+                        if (context.mounted) {
+                          AppToast.show(
+                              context, 'Removed album from library');
+                        }
+                      } else {
+                        await local.saveAlbum(
+                          id: widget.id,
+                          addonId: widget.addonId,
+                          title: _title ?? widget.initialTitle ?? 'Album',
+                          artist: _subtitle,
+                          artworkUrl: _artwork,
+                          tracks: _tracks,
+                        );
+                        if (context.mounted) {
+                          AppToast.show(context, 'Saved album to library');
+                        }
+                      }
+                    }
+
+                    if (isLiquid) {
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: GlassIconButton(
+                          icon: iconWidget,
+                          onPressed: onSaveTap,
+                        ),
+                      );
+                    }
                     return IconButton(
-                      icon: Icon(
-                        saved
-                            ? Icons.bookmark_added_rounded
-                            : Icons.bookmark_add_outlined,
-                        color: saved ? AppTheme.primaryGreen : null,
-                      ),
+                      icon: iconWidget,
                       tooltip: saved
                           ? 'Remove saved album'
                           : 'Save album to library',
-                      onPressed: () async {
-                        if (saved) {
-                          await local.removeSavedAlbum(widget.id);
-                          if (context.mounted) {
-                            AppToast.show(
-                                context, 'Removed album from library');
-                          }
-                        } else {
-                          await local.saveAlbum(
-                            id: widget.id,
-                            addonId: widget.addonId,
-                            title: _title ?? widget.initialTitle ?? 'Album',
-                            artist: _subtitle,
-                            artworkUrl: _artwork,
-                            tracks: _tracks,
-                          );
-                          if (context.mounted) {
-                            AppToast.show(context, 'Saved album to library');
-                          }
-                        }
-                      },
+                      onPressed: onSaveTap,
                     );
                   },
                 ),
-              IconButton(
-                icon: const Icon(Icons.library_add_rounded),
-                tooltip: AppStrings.of(context).addAllToLibrary,
-                onPressed: () =>
-                    showAddTracksToLibrarySheet(context, _tracks),
-              ),
-              IconButton(
-                icon: const Icon(Icons.download),
-                tooltip: AppStrings.of(context).downloadAll,
-                onPressed: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) => BatchDownloadDialog(tracks: _tracks),
-                  );
-                },
-              ),
+              if (isLiquid)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: GlassIconButton(
+                    icon: const Icon(Icons.library_add_rounded),
+                    onPressed: () =>
+                        showAddTracksToLibrarySheet(context, _tracks),
+                  ),
+                )
+              else
+                IconButton(
+                  icon: const Icon(Icons.library_add_rounded),
+                  tooltip: AppStrings.of(context).addAllToLibrary,
+                  onPressed: () =>
+                      showAddTracksToLibrarySheet(context, _tracks),
+                ),
+              if (isLiquid)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GlassIconButton(
+                    icon: const Icon(Icons.download),
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (context) =>
+                            BatchDownloadDialog(tracks: _tracks),
+                      );
+                    },
+                  ),
+                )
+              else
+                IconButton(
+                  icon: const Icon(Icons.download),
+                  tooltip: AppStrings.of(context).downloadAll,
+                  onPressed: () {
+                    showDialog(
+                      context: context,
+                      builder: (context) =>
+                          BatchDownloadDialog(tracks: _tracks),
+                    );
+                  },
+                ),
             ],
           ],
         ),
@@ -781,17 +915,43 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.all(16.0),
-              child: ElevatedButton.icon(
-                onPressed: () => player.playAll(_tracks),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.primaryGreen,
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                ),
-                icon: const Icon(Icons.play_arrow),
-                label: Text(AppStrings.of(context).playAll.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold)),
-              ),
+              child: context.select<SettingsService, AppUiStyle>(
+                          (s) => s.uiStyle) ==
+                      AppUiStyle.liquid
+                  ? GlassButton.custom(
+                      onTap: () => player.playAll(_tracks),
+                      style: GlassButtonStyle.prominent,
+                      shape:
+                          const LiquidRoundedSuperellipse(borderRadius: 24),
+                      height: 50,
+                      child: Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(CupertinoIcons.play_fill, size: 18),
+                            const SizedBox(width: 8),
+                            Text(
+                              AppStrings.of(context).playAll.toUpperCase(),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ElevatedButton.icon(
+                      onPressed: () => player.playAll(_tracks),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryGreen,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30)),
+                      ),
+                      icon: const Icon(Icons.play_arrow),
+                      label: Text(AppStrings.of(context).playAll.toUpperCase(),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ),
             ),
           ),
         if (_isArtist && _tracks.isNotEmpty)

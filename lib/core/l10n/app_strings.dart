@@ -172,6 +172,8 @@ class AppStrings {
   String get dockToTrayOnClose => _t('dockToTrayOnClose');
 
   // Appearance Subpage
+  String get uiThemeMonolith => 'NullBeat Monolith';
+  String get uiThemeLiquid => 'Liquid Glass';
   String get themeAndColors => _t('themeAndColors');
   String get darkMode => _t('darkMode');
   String get darkModeSub => _t('darkModeSub');

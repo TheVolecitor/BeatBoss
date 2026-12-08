@@ -50,3 +50,4 @@ serve_wasm.py
 serve_web.bat
 .metadata
 devtools_options.yaml
+.agents/

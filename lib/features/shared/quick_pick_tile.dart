@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import 'media_card.dart';
 
 /// Number of quick-pick columns for a given screen width.
@@ -36,7 +37,8 @@ class QuickPickTile extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final radius = switch (uiStyle) {
       AppUiStyle.aurora => 14.0,
-      AppUiStyle.mornye => 10.0,
+      AppUiStyle.mornye || AppUiStyle.liquid => 10.0,
+      AppUiStyle.monolith => 0.0,
       AppUiStyle.beatboss => 8.0,
     };
 
@@ -44,13 +46,21 @@ class QuickPickTile extends StatelessWidget {
       color: scheme.surfaceContainerHighest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(radius),
-        side: uiStyle == AppUiStyle.mornye
-            ? BorderSide(
-                color: (isDark ? Colors.white : Colors.black)
-                    .withValues(alpha: 0.08),
-                width: 0.5,
-              )
-            : BorderSide.none,
+        side: switch (uiStyle) {
+          AppUiStyle.mornye => BorderSide(
+              color: (isDark ? Colors.white : Colors.black)
+                  .withValues(alpha: 0.08),
+              width: 0.5,
+            ),
+          AppUiStyle.monolith => BorderSide(
+              color: MonolithTheme.border(isDark),
+              width: 1,
+            ),
+          AppUiStyle.beatboss ||
+          AppUiStyle.aurora ||
+          AppUiStyle.liquid =>
+            BorderSide.none,
+        },
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

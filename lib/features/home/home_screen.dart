@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
@@ -11,6 +12,8 @@ import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
 import 'home_controller.dart';
 import 'styles/aurora_home.dart';
+import 'styles/liquid_home.dart';
+import 'styles/monolith_home.dart';
 import 'styles/mornye_home.dart';
 import 'widgets/home_header.dart';
 import 'widgets/home_sections.dart';
@@ -80,6 +83,20 @@ class _HomeScreenState extends State<HomeScreen>
     }
     if (uiStyle == AppUiStyle.mornye) {
       return MornyeHomeView(
+        controller: _controller,
+        recent: recent,
+        onNavigate: _goTo,
+      );
+    }
+    if (uiStyle == AppUiStyle.monolith) {
+      return MonolithHomeView(
+        controller: _controller,
+        recent: recent,
+        onNavigate: _goTo,
+      );
+    }
+    if (uiStyle == AppUiStyle.liquid) {
+      return LiquidHomeView(
         controller: _controller,
         recent: recent,
         onNavigate: _goTo,
@@ -159,7 +176,7 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 20),
           Text('Start playing music!',
               style: TextStyle(color: muted, fontSize: 18)),
-          if (!sourceEnabled) ...[
+          if (!kIsWeb && !sourceEnabled) ...[
             const SizedBox(height: 8),
             Text('Recommendations are turned off in Settings.',
                 style: TextStyle(color: muted)),

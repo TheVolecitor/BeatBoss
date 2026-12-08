@@ -5,6 +5,9 @@ import 'package:provider/provider.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
+import '../../core/services/settings_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import 'queue_widgets.dart';
 
@@ -45,6 +48,10 @@ class QueueList extends StatelessWidget {
       ),
     );
     final scheme = Theme.of(context).colorScheme;
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isMonolith = uiStyle == AppUiStyle.monolith;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final queue = queueState.queue;
     final s = AppStrings.of(context);
 
@@ -80,10 +87,23 @@ class QueueList extends StatelessWidget {
 
         final tile = Container(
           decoration: BoxDecoration(
-            color: isPlaying
-                ? scheme.primary.withValues(alpha: 0.2)
-                : (large ? scheme.onSurface.withValues(alpha: 0.08) : null),
-            borderRadius: BorderRadius.circular(large ? 16 : 12),
+            color: isMonolith
+                ? (isPlaying
+                    ? scheme.primary.withValues(alpha: 0.14)
+                    : MonolithTheme.cardBackground(isDark))
+                : (isPlaying
+                    ? scheme.primary.withValues(alpha: 0.2)
+                    : (large ? scheme.onSurface.withValues(alpha: 0.08) : null)),
+            borderRadius: BorderRadius.circular(
+                isMonolith ? 0 : (large ? 16 : 12)),
+            border: isMonolith
+                ? Border.all(
+                    color: isPlaying
+                        ? scheme.primary.withValues(alpha: 0.55)
+                        : MonolithTheme.border(isDark),
+                    width: 1,
+                  )
+                : null,
           ),
           child: Material(
         type: MaterialType.transparency,
@@ -102,7 +122,7 @@ class QueueList extends StatelessWidget {
                   ),
                 ),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(isMonolith ? 0 : 8),
                   child: SizedBox(
                     width: large ? 60 : 50,
                     height: large ? 60 : 50,

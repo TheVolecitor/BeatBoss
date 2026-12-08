@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/services/settings_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import 'horizontal_scroll_wrapper.dart';
 
 /// A titled, horizontally scrolling row of cards, with an optional "See all".
@@ -28,10 +32,22 @@ class ShelfSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isMonolith = uiStyle == AppUiStyle.monolith;
+
     return HorizontalScrollWrapper(
-      title: title,
+      title: isMonolith ? title.toUpperCase() : title,
       subtitle: subtitle,
-      titleStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+      titleStyle: isMonolith
+          ? MonolithTheme.displayStyle(
+              isDark: isDark,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.0,
+            )
+          : const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
       itemWidth: itemWidth,
       itemSpacing: spacing,
       listHeight: height,

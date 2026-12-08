@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +7,7 @@ import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import '../../core/utils/app_toast.dart';
 
 /// Stops the running radio if there is one, otherwise starts one from [track].
@@ -50,20 +52,28 @@ class QueueControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb) return const SizedBox.shrink();
     final player = context.read<AudioPlayerService>();
     final settings = context.read<SettingsService>();
     final radio =
         context.select<AudioPlayerService, Track?>((p) => p.radioSeed);
     final settingsSnap = context.select<
         SettingsService,
-        ({bool isDark, bool autoplaySimilar, bool recSourceEnabled})>(
+        ({
+          bool isDark,
+          bool autoplaySimilar,
+          bool recSourceEnabled,
+          AppUiStyle uiStyle,
+        })>(
       (s) => (
         isDark: s.isDarkMode,
         autoplaySimilar: s.autoplaySimilar,
         recSourceEnabled: s.recSourceEnabled,
+        uiStyle: s.uiStyle,
       ),
     );
     final isDark = settingsSnap.isDark;
+    final isMonolith = settingsSnap.uiStyle == AppUiStyle.monolith;
     final muted = isDark ? Colors.white70 : Colors.black54;
     final s = AppStrings.of(context);
 
@@ -106,13 +116,21 @@ class QueueControls extends StatelessWidget {
               child: Text(s.autoplaySimilar,
                   style: TextStyle(color: muted)),
             ),
-            Switch(
-              value: settings.autoplaySimilar,
-              // Without a recommendation source there is nothing to autoplay.
-              onChanged:
-                  settings.recSourceEnabled ? settings.setAutoplaySimilar : null,
-              activeThumbColor: AppTheme.primaryGreen,
-            ),
+            if (isMonolith)
+              MonolithSwitch(
+                value: settings.autoplaySimilar,
+                onChanged: settings.recSourceEnabled
+                    ? settings.setAutoplaySimilar
+                    : null,
+              )
+            else
+              Switch(
+                value: settings.autoplaySimilar,
+                // Without a recommendation source there is nothing to autoplay.
+                onChanged:
+                    settings.recSourceEnabled ? settings.setAutoplaySimilar : null,
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
           ],
         ),
       ],

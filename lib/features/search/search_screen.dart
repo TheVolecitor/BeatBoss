@@ -1,11 +1,13 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/aurora_icons.dart';
+import '../../core/theme/liquid_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
@@ -110,30 +112,56 @@ class SearchScreenState extends State<SearchScreen> {
                   IconButton(
                     icon: Icon(switch (settings.uiStyle) {
                       AppUiStyle.aurora => Broken.arrow_left_2,
-                      AppUiStyle.mornye => CupertinoIcons.back,
-                      AppUiStyle.beatboss => Icons.arrow_back,
+                      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.back,
+                      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.arrow_back,
                     }),
                     color: isDark ? Colors.white : Colors.black,
                     onPressed: () => widget.onNavigate?.call(0),
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    AppStrings.of(context).search,
+                    settings.uiStyle == AppUiStyle.monolith
+                        ? AppStrings.of(context).search.toUpperCase()
+                        : AppStrings.of(context).search,
                     style: TextStyle(
                       fontFamily: settings.uiStyle == AppUiStyle.mornye
                           ? 'Google Sans Flex'
-                          : null,
+                          : settings.uiStyle == AppUiStyle.monolith
+                              ? 'LexendDeca'
+                              : null,
                       color: isDark ? Colors.white : Colors.black,
                       fontSize:
                           settings.uiStyle == AppUiStyle.mornye ? 32 : 28,
                       fontWeight: FontWeight.bold,
-                      letterSpacing:
-                          settings.uiStyle == AppUiStyle.mornye ? -0.6 : 0,
+                      letterSpacing: settings.uiStyle == AppUiStyle.mornye
+                          ? -0.6
+                          : (settings.uiStyle == AppUiStyle.monolith ? 1.4 : 0),
                     ),
                   ),
                 ],
               ),
-              if (settings.uiStyle == AppUiStyle.aurora)
+              if (settings.uiStyle == AppUiStyle.liquid)
+                GlassButton.custom(
+                  onTap: () => PlaylistImportDialog.show(context),
+                  style: GlassButtonStyle.prominent,
+                  shape: const LiquidRoundedSuperellipse(borderRadius: 19),
+                  height: 38,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(CupertinoIcons.plus_circle, size: 17),
+                        const SizedBox(width: 6),
+                        Text(
+                          AppStrings.of(context).importLabel,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else if (settings.uiStyle == AppUiStyle.aurora)
                 FilledButton.tonalIcon(
                   onPressed: () => PlaylistImportDialog.show(context),
                   icon: const Icon(Broken.music_playlist, size: 18),
@@ -180,7 +208,22 @@ class SearchScreenState extends State<SearchScreen> {
 
           const SizedBox(height: 12),
 
-          TextField(
+          if (settings.uiStyle == AppUiStyle.liquid)
+            GlassSearchBar(
+              surfaceStyle: GlassSurfaceStyle.solid,
+              controller: _searchController,
+              focusNode: _focusNode,
+              autofocus: true,
+              placeholder: AppStrings.of(context).searchHint,
+              onChanged: (value) => setState(() {}),
+              onSubmitted: _search,
+              onCancel: () {
+                _searchController.clear();
+                setState(() => _results = null);
+              },
+            )
+          else
+            TextField(
             controller: _searchController,
             focusNode: _focusNode,
             autofocus: true,
@@ -191,18 +234,32 @@ class SearchScreenState extends State<SearchScreen> {
                   ? MornyeTheme.controlFill(isDark)
                   : settings.uiStyle == AppUiStyle.aurora
                       ? Theme.of(context).colorScheme.surfaceContainerHigh
-                      : null,
+                      : settings.uiStyle == AppUiStyle.monolith
+                          ? (isDark ? const Color(0xFF0A0A0A) : Colors.white)
+                          : null,
               border: settings.uiStyle == AppUiStyle.beatboss
                   ? null
                   : OutlineInputBorder(
                       borderRadius: BorderRadius.circular(
-                          settings.uiStyle == AppUiStyle.aurora ? 24 : 12),
-                      borderSide: BorderSide.none,
+                        switch (settings.uiStyle) {
+                          AppUiStyle.monolith => 0.0,
+                          AppUiStyle.aurora => 24.0,
+                          AppUiStyle.liquid => 16.0,
+                          AppUiStyle.mornye || AppUiStyle.beatboss => 12.0,
+                        },
+                      ),
+                      borderSide: settings.uiStyle == AppUiStyle.monolith
+                          ? BorderSide(
+                              color: isDark
+                                  ? const Color(0xFF2A2A2A)
+                                  : const Color(0xFFD0D0D0),
+                            )
+                          : BorderSide.none,
                     ),
               prefixIcon: Icon(switch (settings.uiStyle) {
                 AppUiStyle.aurora => Broken.search_normal_1,
-                AppUiStyle.mornye => CupertinoIcons.search,
-                AppUiStyle.beatboss => Icons.search,
+                AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.search,
+                AppUiStyle.beatboss || AppUiStyle.monolith => Icons.search,
               }),
               suffixIcon: _searchController.text.isNotEmpty
                   ? IconButton(
@@ -234,15 +291,54 @@ class SearchScreenState extends State<SearchScreen> {
 
   Widget _buildAddonSelector(BuildContext context, AddonService addonService, bool isDark) {
     final active = addonService.activeAddon!;
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isMonolith = uiStyle == AppUiStyle.monolith;
+    if (uiStyle == AppUiStyle.liquid) {
+      return GlassButton.custom(
+        surfaceStyle: GlassSurfaceStyle.solid,
+        shape: const LiquidRoundedSuperellipse(borderRadius: 17),
+        onTap: () => _showAddonPicker(context, addonService),
+        height: 34,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(CupertinoIcons.cube_box,
+                  size: 15, color: isDark ? Colors.white70 : Colors.black87),
+              const SizedBox(width: 6),
+              Text(
+                AppStrings.of(context).searchingVia(active.name),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? Colors.white70 : Colors.black87,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(CupertinoIcons.chevron_down,
+                  size: 13, color: isDark ? Colors.white70 : Colors.black87),
+            ],
+          ),
+        ),
+      );
+    }
+    final radius = isMonolith ? 0.0 : 16.0;
     return InkWell(
       onTap: () => _showAddonPicker(context, addonService),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(radius),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isDark ? Colors.white10 : Colors.black12,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.primaryGreen.withValues(alpha: 0.3)),
+          color: isMonolith
+              ? (isDark ? const Color(0xFF0A0A0A) : Colors.white)
+              : (isDark ? Colors.white10 : Colors.black12),
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: isMonolith
+                ? (isDark ? const Color(0xFF2A2A2A) : const Color(0xFFD0D0D0))
+                : AppTheme.primaryGreen.withValues(alpha: 0.3),
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -411,7 +507,38 @@ class SearchScreenState extends State<SearchScreen> {
               ),
             ),
             Expanded(
-              child: ListView.builder(
+              child: context.read<SettingsService>().uiStyle == AppUiStyle.liquid
+                  ? ListView(
+                      children: [
+                        GlassGroupedSection(
+                          surfaceStyle: GlassSurfaceStyle.solid,
+                          margin: EdgeInsets.zero,
+                          children: [
+                            for (final term in recents)
+                              GlassListTile(
+                                leading: const Icon(CupertinoIcons.clock),
+                                title: Text(term),
+                                trailing: IconButton(
+                                  icon: Icon(
+                                    CupertinoIcons.arrow_up_left,
+                                    size: 16,
+                                    color: isDark
+                                        ? Colors.white38
+                                        : Colors.black38,
+                                  ),
+                                  onPressed: () =>
+                                      _searchController.text = term,
+                                ),
+                                onTap: () {
+                                  _searchController.text = term;
+                                  _search(term);
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
                 itemCount: recents.length,
                 itemBuilder: (context, index) {
                   final term = recents[index];
@@ -453,7 +580,7 @@ class SearchScreenState extends State<SearchScreen> {
     if (uiStyle == AppUiStyle.aurora) {
       return _buildAuroraSearchResults(isDark, allMappedTracks);
     }
-    if (uiStyle == AppUiStyle.mornye) {
+    if (uiStyle == AppUiStyle.mornye || uiStyle == AppUiStyle.liquid) {
       return _buildMornyeSearchResults(isDark, allMappedTracks);
     }
 
@@ -619,6 +746,8 @@ class SearchScreenState extends State<SearchScreen> {
 
   Widget _buildSearchFilterBar(bool isDark, {required bool isAurora}) {
     final scheme = Theme.of(context).colorScheme;
+    final isLiquid =
+        context.read<SettingsService>().uiStyle == AppUiStyle.liquid;
     final filters = [
       ('all', 'All'),
       if (_results!.tracks.isNotEmpty) ('tracks', isAurora ? 'Tracks' : 'Songs'),
@@ -626,6 +755,25 @@ class SearchScreenState extends State<SearchScreen> {
       if (_results!.albums.isNotEmpty) ('albums', 'Albums'),
       if (_results!.playlists.isNotEmpty) ('playlists', 'Playlists'),
     ];
+    if (isLiquid) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Row(
+          children: [
+            for (final (id, label) in filters) ...[
+              GlassToggle.button(
+                value: _searchFilter == id,
+                onChanged: (_) => setState(() => _searchFilter = id),
+                label: label,
+                surfaceStyle: GlassSurfaceStyle.solid,
+              ),
+              const SizedBox(width: 8),
+            ],
+          ],
+        ),
+      );
+    }
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.only(bottom: 14),
@@ -957,7 +1105,8 @@ class AddonAlbumCard extends StatelessWidget {
     final coverRadius = switch (uiStyle) {
       AppUiStyle.aurora => 16.0,
       AppUiStyle.mornye => 10.0,
-      AppUiStyle.beatboss => 12.0,
+      AppUiStyle.monolith => 0.0,
+      AppUiStyle.liquid || AppUiStyle.beatboss => 12.0,
     };
 
     final artwork = Container(

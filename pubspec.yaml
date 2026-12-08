@@ -1,7 +1,7 @@
 name: beatboss
 description: BeatBoss Music Player - A beautiful music streaming and download app.
 publish_to: 'none'
-version: 2.0.3
+version: 2.0.4
 
 environment:
   sdk: '>=3.1.0 <4.0.0'
@@ -60,6 +60,7 @@ dependencies:
   window_manager: ^0.4.3
   html: ^0.15.4
   win32: ^5.0.0
+  liquid_glass_widgets: ^1.14.1
 
 
   audiotags: ^1.4.5
@@ -141,3 +142,9 @@ flutter:
     - family: Google Sans Flex
       fonts:
         - asset: assets/fonts/GoogleSansFlex.ttf
+    - family: SpaceMono
+      fonts:
+        - asset: assets/fonts/SpaceMono/SpaceMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/SpaceMono/SpaceMono-Bold.ttf
+          weight: 700
