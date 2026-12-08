@@ -25,6 +25,10 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   double _dragDx = 0.0;
+  double _pointerDx = 0.0;
+  double _pointerDy = 0.0;
+  bool _lockedHorizontal = false;
+  bool _aborted = false;
   double _animFrom = 0.0;
   double _animTo = 0.0;
   bool _isAnimating = false;
@@ -75,8 +79,28 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
     _isAnimating = false;
   }
 
-  void _onDragUpdate(DragUpdateDetails details) {
+  void _onDragStart(DragStartDetails details) {
     if (_isAnimating) return;
+    _aborted = false;
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (_isAnimating || _aborted) return;
+    // Require a genuinely horizontal angle (|dx| >= 1.6 * |dy|, <= ~32 deg)
+    // before committing to horizontal artwork sliding.
+    if (!_lockedHorizontal) {
+      if (_pointerDy.abs() * 1.6 > _pointerDx.abs() &&
+          (_pointerDx.abs() + _pointerDy.abs()) > 12.0) {
+        _aborted = true;
+        if (_dragDx != 0.0) {
+          _animateTo(from: _dragDx, to: 0.0, durationMs: 140);
+        }
+        return;
+      }
+      if (_pointerDx.abs() >= 18.0 && _pointerDx.abs() >= _pointerDy.abs() * 1.6) {
+        _lockedHorizontal = true;
+      }
+    }
     setState(() {
       _dragDx += details.delta.dx;
     });
@@ -84,11 +108,18 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
 
   Future<void> _onDragEnd(DragEndDetails details) async {
     if (_isAnimating) return;
+    if (_aborted || (_pointerDy.abs() * 1.5 > _pointerDx.abs() && !_lockedHorizontal)) {
+      _lockedHorizontal = false;
+      _aborted = false;
+      await _animateTo(from: _dragDx, to: 0.0, durationMs: 160);
+      return;
+    }
     final width = context.size?.width ?? 320.0;
     final velocity = details.primaryVelocity ?? 0.0;
-    final threshold = width * 0.22;
+    final threshold = width * 0.28;
+    _lockedHorizontal = false;
 
-    if (_dragDx < -threshold || velocity < -340) {
+    if (_dragDx < -threshold || (velocity < -420 && _dragDx < -16)) {
       // Swipe left -> next track
       await _animateTo(from: _dragDx, to: -width * 1.1, durationMs: 170);
       if (!mounted) return;
@@ -101,7 +132,7 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
           _animateTo(from: width * 0.85, to: 0.0, durationMs: 210);
         }
       });
-    } else if (_dragDx > threshold || velocity > 340) {
+    } else if (_dragDx > threshold || (velocity > 420 && _dragDx > 16)) {
       // Swipe right -> previous track
       await _animateTo(from: _dragDx, to: width * 1.1, durationMs: 170);
       if (!mounted) return;
@@ -125,19 +156,36 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
     final opacity = (1.0 - progress * 0.45).clamp(0.0, 1.0);
     final scale = (1.0 - progress * 0.06).clamp(0.92, 1.0);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragUpdate: _onDragUpdate,
-      onHorizontalDragEnd: _onDragEnd,
-      onHorizontalDragCancel: () => _animateTo(from: _dragDx, to: 0.0),
-      child: ClipRect(
-        child: Transform.translate(
-          offset: Offset(_dragDx, 0),
-          child: Transform.scale(
-            scale: scale,
-            child: Opacity(
-              opacity: opacity,
-              child: widget.child,
+    return Listener(
+      onPointerDown: (_) {
+        _pointerDx = 0.0;
+        _pointerDy = 0.0;
+        _lockedHorizontal = false;
+        _aborted = false;
+      },
+      onPointerMove: (e) {
+        _pointerDx += e.delta.dx;
+        _pointerDy += e.delta.dy;
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: _onDragStart,
+        onHorizontalDragUpdate: _onDragUpdate,
+        onHorizontalDragEnd: _onDragEnd,
+        onHorizontalDragCancel: () {
+          _lockedHorizontal = false;
+          _aborted = false;
+          _animateTo(from: _dragDx, to: 0.0);
+        },
+        child: ClipRect(
+          child: Transform.translate(
+            offset: Offset(_dragDx, 0),
+            child: Transform.scale(
+              scale: scale,
+              child: Opacity(
+                opacity: opacity,
+                child: widget.child,
+              ),
             ),
           ),
         ),
