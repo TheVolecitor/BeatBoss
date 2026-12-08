@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
+import '../../core/services/download_manager_service.dart';
 import '../../core/utils/app_toast.dart';
 import '../../core/utils/platform_helper.dart';
 import '../queue/queue_widgets.dart';
@@ -62,6 +63,12 @@ Future<void> openArtistForTrack(BuildContext context, Track track) async {
 /// Whether [track] carries a non-empty album title.
 bool trackHasAlbum(Track track) =>
     (track.albumTitle?.trim().isNotEmpty ?? false);
+
+/// Whether [track] is not already downloaded or downloading.
+bool canDownloadTrack(BuildContext context, Track track) {
+  final dm = context.read<DownloadManagerService>();
+  return !dm.isDownloaded(track.id) && !dm.isDownloading(track.id);
+}
 
 /// Opens the album page for [track] when [track.albumTitle] is supplied.
 Future<void> openAlbumForTrack(BuildContext context, Track track) async {

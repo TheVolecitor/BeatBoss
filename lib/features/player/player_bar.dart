@@ -1371,16 +1371,18 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              PopupMenuItem(
-                                value: 'download',
-                                child: Row(
-                                  children: [
-                                    const Icon(Icons.download_rounded, size: 18),
-                                    const SizedBox(width: 10),
-                                    Text(s.downloadLabel),
-                                  ],
+                              if (canDownloadTrack(ctx, track))
+                                PopupMenuItem(
+                                  value: 'download',
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.download_rounded,
+                                          size: 18),
+                                      const SizedBox(width: 10),
+                                      Text(s.downloadLabel),
+                                    ],
+                                  ),
                                 ),
-                              ),
                               PopupMenuItem(
                                 value: 'radio',
                                 child: Row(

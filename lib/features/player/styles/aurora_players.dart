@@ -1320,17 +1320,19 @@ class _AuroraDesktopFullscreenPlayerState
                                           ],
                                         ),
                                       ),
-                                      PopupMenuItem(
-                                        value: 'download',
-                                        child: Row(
-                                          children: [
-                                            const Icon(Broken.document_download,
-                                                size: 18),
-                                            const SizedBox(width: 10),
-                                            Text(s.downloadLabel),
-                                          ],
+                                      if (canDownloadTrack(ctx, track))
+                                        PopupMenuItem(
+                                          value: 'download',
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                  Broken.document_download,
+                                                  size: 18),
+                                              const SizedBox(width: 10),
+                                              Text(s.downloadLabel),
+                                            ],
+                                          ),
                                         ),
-                                      ),
                                       PopupMenuItem(
                                         value: 'radio',
                                         child: Row(

@@ -1711,11 +1711,12 @@ class _LiquidPlayerMenuButton extends StatelessWidget {
           icon: const Icon(CupertinoIcons.plus_square),
           onTap: () => showAddTracksToLibrarySheet(context, [track]),
         ),
-        GlassMenuItem(
-          title: s.downloadLabel,
-          icon: const Icon(CupertinoIcons.arrow_down_circle),
-          onTap: () => downloadTrackWithFeedback(context, track),
-        ),
+        if (canDownloadTrack(context, track))
+          GlassMenuItem(
+            title: s.downloadLabel,
+            icon: const Icon(CupertinoIcons.arrow_down_circle),
+            onTap: () => downloadTrackWithFeedback(context, track),
+          ),
         if (!kIsWeb)
           GlassMenuItem(
             title: radioActive ? s.stopRadio : s.startRadio,
