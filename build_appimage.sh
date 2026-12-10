@@ -38,30 +38,41 @@ cp "$ICON_SRC" "AppDir/${APP_NAME}.png"
 cp "$ICON_SRC" "AppDir/usr/share/icons/hicolor/256x256/apps/${APP_NAME}.png"
 cp "$ICON_SRC" "AppDir/usr/share/icons/hicolor/512x512/apps/${APP_NAME}.png"
 
-# 3. Bundle libmpv shared libraries and non-system dependencies
-find /usr/lib -name "libmpv.so*" -exec cp -L {} AppDir/usr/bin/lib/ \; 2>/dev/null || true
-MPV_SO=$(find AppDir/usr/bin/lib -name "libmpv.so*" -type f | head -n 1)
-[ -n "$MPV_SO" ] || { echo "Error: libmpv.so* not found after installing libmpv-dev."; exit 1; }
+# Helper to copy non-system shared library dependencies of a given .so
+copy_non_system_deps() {
+  local so_path="$1"
+  [ -e "$so_path" ] || return 0
+  ldd "$so_path" | awk '/=> \// {print $3}' | while read -r dep; do
+    base=$(basename "$dep")
+    case "$base" in
+      # Never bundle libc, libstdc++, GL/EGL/Mesa, DRM, Wayland, X11, or GLib:
+      # bundling build-host graphics/system libs causes EGL_BAD_DISPLAY / driver
+      # mismatches on users' distros.
+      libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|ld-linux*|libresolv.so*|\
+      libstdc++.so*|libgcc_s.so*|\
+      libGL.so*|libGLX.so*|libGLdispatch.so*|libOpenGL.so*|libEGL.so*|libEGL_mesa.so*|libGLESv2.so*|\
+      libgbm.so*|libdrm*.so*|libvulkan.so*|\
+      libwayland-*.so*|libX11*.so*|libXext.so*|libXfixes.so*|libXrender.so*|libXrandr.so*|libXi.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libxcb*.so*|libxkbcommon*.so*|libxshmfence.so*|\
+      libglib-2.0.so*|libgobject-2.0.so*|libgio-2.0.so*|libgmodule-2.0.so*|libgthread-2.0.so*|\
+      libmount.so*|libblkid.so*|libselinux.so*|libpcre2-*.so*|libpcre.so*|libffi.so*|libuuid.so*|libcap.so*|libsystemd.so*|libdbus-1.so*|\
+      libfontconfig.so*|libfreetype.so*|libexpat.so*|libz.so*|libharfbuzz.so*|libpango*.so*|libcairo*.so*|libgdk*.so*|libgtk*.so*)
+        ;;
+      *)
+        cp -L "$dep" AppDir/usr/bin/lib/ 2>/dev/null || true
+        ;;
+    esac
+  done
+}
 
-ldd "$MPV_SO" | awk '/=> \// {print $3}' | while read -r dep; do
-  base=$(basename "$dep")
-  case "$base" in
-    # Never bundle libc, libstdc++, GL/EGL/Mesa, DRM, Wayland, X11, or GLib:
-    # bundling build-host graphics/system libs causes EGL_BAD_DISPLAY / driver
-    # mismatches on users' distros.
-    libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|ld-linux*|libresolv.so*|\
-    libstdc++.so*|libgcc_s.so*|\
-    libGL.so*|libGLX.so*|libGLdispatch.so*|libOpenGL.so*|libEGL.so*|libEGL_mesa.so*|libGLESv2.so*|\
-    libgbm.so*|libdrm*.so*|libvulkan.so*|\
-    libwayland-*.so*|libX11*.so*|libXext.so*|libXfixes.so*|libXrender.so*|libXrandr.so*|libXi.so*|libXcursor.so*|libXdamage.so*|libXcomposite.so*|libxcb*.so*|libxkbcommon*.so*|libxshmfence.so*|\
-    libglib-2.0.so*|libgobject-2.0.so*|libgio-2.0.so*|libgmodule-2.0.so*|libgthread-2.0.so*|\
-    libmount.so*|libblkid.so*|libselinux.so*|libpcre2-*.so*|libpcre.so*|libffi.so*|libuuid.so*|libcap.so*|libsystemd.so*|libdbus-1.so*|\
-    libfontconfig.so*|libfreetype.so*|libexpat.so*|libz.so*|libharfbuzz.so*|libpango*.so*|libcairo*.so*|libgdk*.so*|libgtk*.so*)
-      ;;
-    *)
-      cp -L "$dep" AppDir/usr/bin/lib/ 2>/dev/null || true
-      ;;
-  esac
+# 3. Bundle libmpv and libayatana-appindicator3 shared libraries + non-system deps
+find /usr/lib -name "libmpv.so*" -exec cp -L {} AppDir/usr/bin/lib/ \; 2>/dev/null || true
+MPV_SO=$(find AppDir/usr/bin/lib -name "libmpv.so*" -type f | head -n 1 || true)
+[ -n "$MPV_SO" ] || { echo "Error: libmpv.so* not found after installing libmpv-dev."; exit 1; }
+copy_non_system_deps "$MPV_SO"
+
+find /usr/lib -name "libayatana-appindicator3.so*" -exec cp -L {} AppDir/usr/bin/lib/ \; 2>/dev/null || true
+for ind_so in AppDir/usr/bin/lib/libayatana-appindicator3.so*; do
+  copy_non_system_deps "$ind_so"
 done
 
 # 4. Create .desktop file
@@ -100,6 +111,6 @@ fi
 rm -rf squashfs-root
 ./appimagetool-x86_64.AppImage --appimage-extract >/dev/null
 ARCH=x86_64 ./squashfs-root/AppRun AppDir "${APP_NAME}-x86_64.AppImage"
+rm -rf squashfs-root
 
-echo "Done! Built ${APP_NAME}-x86_64.AppImage with bundled libmpv"
-
+echo "Done! Built ${APP_NAME}-x86_64.AppImage with bundled libmpv and libayatana-appindicator3"
