@@ -11,6 +11,7 @@ import '../models/models.dart';
 import '../models/addon_models.dart';
 import '../theme/app_theme.dart';
 import 'stream_cache/cache_models.dart';
+import 'local_folder_service.dart';
 
 /// Settings service - matches original Python Settings class
 /// Handles theme, download location, play history, user credentials
@@ -78,8 +79,9 @@ class SettingsService extends ChangeNotifier {
   static const String _keyFontScale = 'app_font_scale';
   static const String _keyCustomFonts = 'custom_fonts';
 
-  // Audio Engine (mpv_audio_kit): Bit-Perfect & Equalizer
+  // Audio Engine (mpv_audio_kit): Bit-Perfect, Loudness Normalization & Equalizer
   static const String _keyBitPerfectMode = 'bit_perfect_mode';
+  static const String _keyLoudnessNormalization = 'loudness_normalization';
   static const String _keyAudioDriver = 'audio_driver';
   static const String _keyEqualizerEnabled = 'equalizer_enabled';
   static const String _keyEqualizerPreset = 'equalizer_preset';
@@ -322,6 +324,15 @@ class SettingsService extends ChangeNotifier {
   Future<void> setHighFpsMode(bool value) async {
     await _box.put(_keyHighFpsMode, value);
     await applyDisplayRefreshRate();
+    notifyListeners();
+  }
+
+  bool get loudnessNormalization =>
+      (_box.get(_keyLoudnessNormalization, defaultValue: false) as bool?) ??
+      false;
+
+  Future<void> setLoudnessNormalization(bool value) async {
+    await _box.put(_keyLoudnessNormalization, value);
     notifyListeners();
   }
 
@@ -590,6 +601,8 @@ class SettingsService extends ChangeNotifier {
   }
 
   String? getLocalPath(String trackId) {
+    final folderPath = LocalFolderService.instance.getLocalPath(trackId);
+    if (folderPath != null) return folderPath;
     final cache = _downloadedTracksCache;
     if (cache != null) return cache[trackId];
     return getDownloadedTracks()[trackId];
@@ -1216,6 +1229,30 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setLocaleCode(String code) async {
     await _box.put(_keyLocaleCode, code);
+    notifyListeners();
+  }
+
+  static const String _keyLibrarySectionOrder = 'librarySectionOrder';
+  static const List<String> defaultLibrarySectionOrder = [
+    'favourites',
+    'playlists',
+    'albums',
+    'downloads',
+    'local_folders',
+    'cloud',
+    'cache',
+  ];
+
+  List<String> get librarySectionOrder {
+    final raw = _box.get(_keyLibrarySectionOrder);
+    if (raw is List) {
+      return raw.map((e) => e.toString()).toList();
+    }
+    return List<String>.from(defaultLibrarySectionOrder);
+  }
+
+  Future<void> setLibrarySectionOrder(List<String> order) async {
+    await _box.put(_keyLibrarySectionOrder, order);
     notifyListeners();
   }
 }

@@ -11,6 +11,7 @@ import 'audio_handler.dart';
 import 'history_service.dart';
 import 'last_fm_service.dart';
 import 'listenbrainz_service.dart';
+import 'local_folder_service.dart';
 import 'settings_service.dart';
 
 import 'discord_rpc_service.dart';
@@ -286,6 +287,10 @@ class AudioPlayerService with ChangeNotifier {
           _lastFmService.updateNowPlaying(track);
           _listenBrainzService?.updateNowPlaying(track);
           _updateDiscordPresence(debounced: true);
+          if (_sleepAfterCurrentTrack && previousId != null) {
+            _sleepAfterCurrentTrack = false;
+            unawaited(pause());
+          }
         } else if (previousTrack?.albumCover != track.albumCover &&
             track.albumCover != null &&
             track.albumCover!.trim().isNotEmpty) {
@@ -549,6 +554,30 @@ class AudioPlayerService with ChangeNotifier {
     notifyListeners();
 
     try {
+      // Check embedded tags / sidecar .lrc for local files first.
+      final localPath = _settingsService?.getLocalPath(track.id) ??
+          (track.addonId == 'local_file' ? track.streamURL : null);
+      if (localPath != null && localPath.isNotEmpty) {
+        final embedded =
+            await LocalFolderService.instance.readEmbeddedLyrics(localPath);
+        if (embedded != null && embedded.trim().isNotEmpty) {
+          final parsed = _parseLrc(embedded);
+          if (parsed.isNotEmpty) {
+            _lyrics = parsed;
+          } else {
+            _lyrics = embedded
+                .split('\n')
+                .map((l) => l.trim())
+                .where((l) => l.isNotEmpty)
+                .map((l) => LyricLine(timestamp: Duration.zero, text: l))
+                .toList(growable: false);
+          }
+          _isFetchingLyrics = false;
+          notifyListeners();
+          return;
+        }
+      }
+
       final overrideId = _preferredLyricsAddonId;
       final lrcText = await _addonService.getLyrics(
         track.artist,
@@ -717,10 +746,86 @@ class AudioPlayerService with ChangeNotifier {
   }
 
   Timer? _discordDebounceTimer;
+  Timer? _sleepTimer;
+  Duration? _sleepTimerRemaining;
+  bool _sleepAfterCurrentTrack = false;
+  double? _preSleepFadeVolume;
+
+  Duration? get sleepTimerRemaining => _sleepTimerRemaining;
+  bool get sleepAfterCurrentTrack => _sleepAfterCurrentTrack;
+  bool get isSleepTimerActive =>
+      _sleepTimerRemaining != null || _sleepAfterCurrentTrack;
+
+  void startSleepTimer(Duration duration) {
+    _sleepTimer?.cancel();
+    _sleepAfterCurrentTrack = false;
+    if (_preSleepFadeVolume != null) {
+      unawaited(_handler.setVolume(_preSleepFadeVolume!));
+      _preSleepFadeVolume = null;
+    }
+    if (duration <= Duration.zero) {
+      _sleepTimerRemaining = null;
+      notifyListeners();
+      return;
+    }
+    _sleepTimerRemaining = duration;
+    notifyListeners();
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
+      final rem = _sleepTimerRemaining;
+      if (rem == null) {
+        timer.cancel();
+        return;
+      }
+      final next = rem - const Duration(seconds: 1);
+      if (next <= Duration.zero) {
+        timer.cancel();
+        _sleepTimer = null;
+        _sleepTimerRemaining = null;
+        final restoreVol = _preSleepFadeVolume ?? _volume;
+        _preSleepFadeVolume = null;
+        await pause();
+        await _handler.setVolume(restoreVol);
+        notifyListeners();
+        return;
+      }
+      _sleepTimerRemaining = next;
+      if (next.inSeconds <= 10) {
+        _preSleepFadeVolume ??= _volume;
+        final faded = _preSleepFadeVolume! * (next.inSeconds / 10.0);
+        unawaited(_handler.setVolume(faded.clamp(0.0, 1.0)));
+      }
+      notifyListeners();
+    });
+  }
+
+  void setSleepAfterCurrentTrack(bool enabled) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepTimerRemaining = null;
+    if (_preSleepFadeVolume != null) {
+      unawaited(_handler.setVolume(_preSleepFadeVolume!));
+      _preSleepFadeVolume = null;
+    }
+    _sleepAfterCurrentTrack = enabled;
+    notifyListeners();
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepTimerRemaining = null;
+    _sleepAfterCurrentTrack = false;
+    if (_preSleepFadeVolume != null) {
+      unawaited(_handler.setVolume(_preSleepFadeVolume!));
+      _preSleepFadeVolume = null;
+    }
+    notifyListeners();
+  }
 
   void _updateDiscordPresence({bool debounced = false}) {
     if (debounced) {
       _discordDebounceTimer?.cancel();
+    _sleepTimer?.cancel();
       _discordDebounceTimer = Timer(const Duration(milliseconds: 500), () {
         _performDiscordUpdate();
       });
@@ -769,6 +874,7 @@ class AudioPlayerService with ChangeNotifier {
   void dispose() {
     _settingsService?.removeListener(_onSettingsChanged);
     _discordDebounceTimer?.cancel();
+    _sleepTimer?.cancel();
     _stopTicker();
     positionNotifier.dispose();
     _discordRpcService.dispose();

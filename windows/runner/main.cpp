@@ -246,30 +246,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
-  if ((HasPreviousIntelDriverCrash() || HasIntelArcIntegratedGpu()) &&
-      wcsstr(::GetCommandLineW(), L"--enable-software-rendering") == nullptr &&
-      wcsstr(::GetCommandLineW(), L"--bb-sw-guard") == nullptr) {
-    wchar_t exe_path[MAX_PATH] = {};
-    const DWORD len = ::GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
-    if (len > 0 && len < MAX_PATH) {
-      std::wstring relaunch_cmd = L"\"" + std::wstring(exe_path) + L"\"";
-      if (command_line != nullptr && *command_line != L'\0') {
-        relaunch_cmd += L" ";
-        relaunch_cmd += command_line;
-      }
-      relaunch_cmd += L" --enable-software-rendering --bb-sw-guard";
-
-      STARTUPINFOW si = {};
-      si.cb = sizeof(si);
-      PROCESS_INFORMATION pi = {};
-      if (::CreateProcessW(exe_path, &relaunch_cmd[0], nullptr, nullptr, FALSE,
-                           0, nullptr, nullptr, &si, &pi)) {
-        ::CloseHandle(pi.hThread);
-        ::CloseHandle(pi.hProcess);
-        ::CoUninitialize();
-        return EXIT_SUCCESS;
-      }
-    }
+  if (HasPreviousIntelDriverCrash() || HasIntelArcIntegratedGpu()) {
+    // Flutter Windows ignores --enable-software-rendering; ANGLE honors
+    // ANGLE_DEFAULT_PLATFORM=warp to use Microsoft's D3D11 WARP software
+    // rasterizer instead of crashing inside Intel's igd10umt64xe.DLL.
+    ::SetEnvironmentVariableW(L"ANGLE_DEFAULT_PLATFORM", L"warp");
   }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));

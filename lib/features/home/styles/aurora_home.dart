@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
@@ -60,7 +59,14 @@ class AuroraHomeView extends StatelessWidget {
               physics: AlwaysScrollableScrollPhysics(parent: physics),
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    MediaQuery.paddingOf(context).top > 14
+                        ? MediaQuery.paddingOf(context).top + 6
+                        : 14,
+                    20,
+                    32,
+                  ),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
                       // Aurora Greeting + Stats Pill Row
@@ -131,8 +137,6 @@ class AuroraHomeView extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      if (!kIsWeb && loggedOut)
-                        ConnectBanner(onConnect: () => onNavigate?.call(2)),
 
                       // Recent Listens Carousel
                       if (recent.isNotEmpty) ...[

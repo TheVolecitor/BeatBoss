@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../shared/universal_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -27,6 +28,7 @@ import '../../shared/track_menu.dart';
 import '../animated_artwork.dart';
 import '../audio_stats_dialog.dart';
 import '../now_playing_actions.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import '../player_seekbar.dart';
 import '../visualizer_screen.dart';
 
@@ -57,13 +59,17 @@ Widget _mornyeArt(String url, double size, double radius, bool isDark) {
   return ClipRRect(
     borderRadius: BorderRadius.circular(radius),
     child: url.isNotEmpty
-        ? CachedNetworkImage(
-            imageUrl: url,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            memCacheWidth: (size * 2).round().clamp(96, 600),
-            errorWidget: (_, __, ___) => _mornyeFallback(size, isDark),
+        ? Builder(
+            builder: (ctx) => AppArtworkImage(
+              imageUrl: url,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              memCacheWidth: size >= 150
+                  ? null
+                  : (size * MediaQuery.devicePixelRatioOf(ctx)).round(),
+              errorWidget: (_, __, ___) => _mornyeFallback(size, isDark),
+            ),
           )
         : _mornyeFallback(size, isDark),
   );
@@ -736,6 +742,8 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                             toggleRadio(context, player, track);
                           } else if (value == 'cast') {
                             openCastOutputSwitcher(context);
+                          } else if (value == 'sleep_timer') {
+                            showSleepTimerSheet(context);
                           }
                         },
                         itemBuilder: (ctx) {
@@ -760,6 +768,16 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                                       size: 18),
                                   const SizedBox(width: 10),
                                   Text(s.downloadLabel),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'sleep_timer',
+                              child: Row(
+                                children: [
+                                  const Icon(CupertinoIcons.moon_zzz, size: 18),
+                                  const SizedBox(width: 10),
+                                  Text(s.sleepTimer),
                                 ],
                               ),
                             ),
@@ -1156,8 +1174,10 @@ class _MornyeDesktopFullscreenPlayerState
                 ),
               ),
               SafeArea(
+                top: false,
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.fromLTRB(
+                      24, 24 + MediaQuery.viewPaddingOf(context).top, 24, 24),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final proportion =
@@ -1313,6 +1333,8 @@ class _MornyeDesktopFullscreenPlayerState
                                       toggleRadio(context, player, track);
                                     } else if (value == 'cast') {
                                       openCastOutputSwitcher(context);
+                                    } else if (value == 'sleep_timer') {
+                                      showSleepTimerSheet(context);
                                     }
                                   },
                                   itemBuilder: (ctx) {
@@ -1334,12 +1356,24 @@ class _MornyeDesktopFullscreenPlayerState
                                       PopupMenuItem(
                                         value: 'album',
                                         enabled: trackHasAlbum(track),
-                                        child: const Row(
+                                        child: Row(
                                           children: [
-                                            Icon(CupertinoIcons.music_albums,
+                                            const Icon(
+                                                CupertinoIcons.music_albums,
                                                 size: 18),
-                                            SizedBox(width: 10),
-                                            Text('Go to Album'),
+                                            const SizedBox(width: 10),
+                                            Text(s.goToAlbum),
+                                          ],
+                                        ),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'sleep_timer',
+                                        child: Row(
+                                          children: [
+                                            const Icon(CupertinoIcons.moon_zzz,
+                                                size: 18),
+                                            const SizedBox(width: 10),
+                                            Text(s.sleepTimer),
                                           ],
                                         ),
                                       ),

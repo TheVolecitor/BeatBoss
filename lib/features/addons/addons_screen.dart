@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/l10n/app_strings.dart';
@@ -45,16 +46,31 @@ class _AddonsScreenState extends State<AddonsScreen> {
   Widget build(BuildContext context) {
     final addonService = context.watch<AddonService>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isLiquid =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle) ==
+            AppUiStyle.liquid;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(AppStrings.of(context).addons),
+        elevation: isLiquid ? 0 : null,
+        scrolledUnderElevation: isLiquid ? 0 : null,
+        backgroundColor: isLiquid ? Colors.transparent : null,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            tooltip: AppStrings.of(context).installAddon,
-            onPressed: () => AddonInstallDialog.show(context),
-          ),
+          if (isLiquid)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GlassIconButton(
+                icon: const Icon(Icons.add),
+                onPressed: () => AddonInstallDialog.show(context),
+              ),
+            )
+          else
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: AppStrings.of(context).installAddon,
+              onPressed: () => AddonInstallDialog.show(context),
+            ),
         ],
       ),
       body: Center(
@@ -77,33 +93,52 @@ class _AddonsScreenState extends State<AddonsScreen> {
   }
 
   Widget _buildSyncSetupWidget(BuildContext context, bool isDark) {
+    final isLiquid =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle) ==
+            AppUiStyle.liquid;
+    final tile = ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      shape: isLiquid
+          ? null
+          : RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : Colors.black.withValues(alpha: 0.05),
+              ),
+            ),
+      tileColor: isLiquid
+          ? Colors.transparent
+          : (isDark ? AppTheme.darkCard : AppTheme.lightCard),
+      leading: Icon(Icons.cloud_sync, color: AppTheme.primaryGreen, size: 32),
+      title: const Text('BeatBoss Sync',
+          style: TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: Text(AppStrings.of(context).syncFavouritesSub),
+      trailing: ElevatedButton(
+        onPressed: () {
+          launchUrl(Uri.parse('https://beatboss-sync-addon.thevolecitor.qzz.io'));
+        },
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppTheme.primaryGreen,
+          foregroundColor: Colors.black,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20)),
+          elevation: 0,
+        ),
+        child: Text(AppStrings.of(context).setupLabel,
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.05),
-          ),
-        ),
-        tileColor: isDark ? AppTheme.darkCard : AppTheme.lightCard,
-        leading: Icon(Icons.cloud_sync, color: AppTheme.primaryGreen, size: 32),
-        title: const Text('BeatBoss Sync', style: TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text(AppStrings.of(context).syncFavouritesSub),
-        trailing: ElevatedButton(
-          onPressed: () {
-            launchUrl(Uri.parse('https://beatboss-sync-addon.thevolecitor.qzz.io'));
-          },
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primaryGreen,
-            foregroundColor: Colors.black,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            elevation: 0,
-          ),
-          child: Text(AppStrings.of(context).setupLabel, style: const TextStyle(fontWeight: FontWeight.bold)),
-        ),
-      ),
+      child: isLiquid
+          ? GlassContainer.card(
+              surfaceStyle: GlassSurfaceStyle.solid,
+              padding: EdgeInsets.zero,
+              child: tile,
+            )
+          : tile,
     );
   }
 

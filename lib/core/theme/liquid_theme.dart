@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -23,6 +25,37 @@ class LiquidGlassTheme {
       (isDark ? Colors.white : Colors.black)
           .withValues(alpha: isDark ? 0.14 : 0.10);
 
+  /// Bottom scroll clearance so content can scroll cleanly above the
+  /// hoverable Liquid Glass dock + miniplayer on narrow/mobile screens.
+  static double scrollBottomClearance(BuildContext context, {double base = 24}) {
+    final padBottom = MediaQuery.paddingOf(context).bottom;
+    final isNarrow = MediaQuery.sizeOf(context).width < 768;
+    return base + (isNarrow ? math.max(padBottom, 144.0) : padBottom);
+  }
+
+  /// Lightweight frosted glass surface for scrolling cards, tiles, and shelves.
+  static Widget glassSurface({
+    required Widget child,
+    EdgeInsetsGeometry padding = EdgeInsets.zero,
+    double radius = radiusMedium,
+    double? width,
+    double? height,
+    Clip clipBehavior = Clip.antiAlias,
+  }) {
+    return RepaintBoundary(
+      child: GlassContainer(
+        width: width,
+        height: height,
+        padding: padding,
+        quality: GlassQuality.minimal,
+        useOwnLayer: true,
+        shape: LiquidRoundedSuperellipse(borderRadius: radius),
+        clipBehavior: clipBehavior,
+        child: child,
+      ),
+    );
+  }
+
   /// Renders a refractive `liquid_glass_widgets` card surface.
   static Widget glassCard({
     required Widget child,
@@ -30,11 +63,14 @@ class LiquidGlassTheme {
     double? width,
     double? height,
   }) {
-    return GlassContainer.card(
-      width: width,
-      height: height,
-      padding: padding,
-      child: child,
+    return RepaintBoundary(
+      child: GlassContainer.card(
+        width: width,
+        height: height,
+        padding: padding,
+        quality: GlassQuality.minimal,
+        child: child,
+      ),
     );
   }
 
@@ -45,11 +81,14 @@ class LiquidGlassTheme {
     double? width,
     double? height,
   }) {
-    return GlassContainer(
-      width: width,
-      height: height,
-      padding: padding,
-      child: child,
+    return RepaintBoundary(
+      child: GlassContainer(
+        width: width,
+        height: height,
+        padding: padding,
+        quality: GlassQuality.minimal,
+        child: child,
+      ),
     );
   }
 

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:waveforms_audio/waveforms_audio.dart';
 import 'package:window_manager/window_manager.dart';
@@ -27,7 +28,9 @@ class VisualizerScreen extends StatefulWidget {
 class _VisualizerScreenState extends State<VisualizerScreen> {
   AudioMotionPreset _motionPreset = AudioMotionPreset.music;
   bool _showControls = true;
+  bool _chromeVisible = true;
   bool _isOsFullscreen = false;
+  Timer? _inactivityTimer;
 
   bool get _isDesktop =>
       !kIsWeb &&
@@ -43,6 +46,23 @@ class _VisualizerScreenState extends State<VisualizerScreen> {
         if (mounted) setState(() => _isOsFullscreen = fs);
       }));
     }
+    _resetInactivityTimer();
+  }
+
+  void _resetInactivityTimer() {
+    _inactivityTimer?.cancel();
+    _inactivityTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted && _chromeVisible) {
+        setState(() => _chromeVisible = false);
+      }
+    });
+  }
+
+  void _onUserActivity() {
+    if (!_chromeVisible && mounted) {
+      setState(() => _chromeVisible = true);
+    }
+    _resetInactivityTimer();
   }
 
   Future<void> _toggleOsFullscreen() async {
@@ -54,6 +74,7 @@ class _VisualizerScreenState extends State<VisualizerScreen> {
 
   @override
   void dispose() {
+    _inactivityTimer?.cancel();
     if (_isDesktop && _isOsFullscreen) {
       unawaited(windowManager.setFullScreen(false));
     }
@@ -84,11 +105,30 @@ class _VisualizerScreenState extends State<VisualizerScreen> {
           scheme.tertiary,
         ];
 
-        return Scaffold(
-          backgroundColor: const Color(0xFF090A0F),
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
+        return Focus(
+          autofocus: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent || event is KeyRepeatEvent) {
+              _onUserActivity();
+            }
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.keyF) {
+              _toggleOsFullscreen();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: MouseRegion(
+            onHover: (_) => _onUserActivity(),
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _onUserActivity(),
+              onPointerMove: (_) => _onUserActivity(),
+              child: Scaffold(
+                backgroundColor: const Color(0xFF090A0F),
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
               if (track?.albumCover != null && track!.albumCover!.isNotEmpty)
                 Positioned.fill(
                   child: Opacity(
@@ -119,12 +159,21 @@ class _VisualizerScreenState extends State<VisualizerScreen> {
                 ),
               ),
               SafeArea(
-                child: Column(
-                  children: [
-                    // Top Bar
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 16, 4),
-                      child: Row(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                      top: MediaQuery.viewPaddingOf(context).top),
+                  child: Column(
+                    children: [
+                      // Top Bar (auto-hides after 5s of inactivity)
+                      AnimatedOpacity(
+                        opacity: _chromeVisible ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 220),
+                        child: IgnorePointer(
+                          ignoring: !_chromeVisible,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 8, 16, 4),
+                            child: Row(
                         children: [
                           IconButton(
                             icon: const Icon(
@@ -238,6 +287,8 @@ class _VisualizerScreenState extends State<VisualizerScreen> {
                         ],
                       ),
                     ),
+                        ),
+                      ),
 
                     // Fullscreen Visualiser Canvas
                     Expanded(
@@ -259,57 +310,75 @@ class _VisualizerScreenState extends State<VisualizerScreen> {
                     ),
 
                     // Style options + playback controls
-                    if (_showControls) ...[
-                      SizedBox(
-                        height: isCompactLandscape ? 36 : 44,
-                        child: ListView.separated(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _activeStyles.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 8),
-                          itemBuilder: (context, index) {
-                            final style = _activeStyles[index];
-                            final selected = currentStyle == style.id;
-                            return ChoiceChip(
-                              label: Text(style.label),
-                              selected: selected,
-                              backgroundColor:
-                                  Colors.white.withValues(alpha: 0.08),
-                              selectedColor:
-                                  scheme.primary.withValues(alpha: 0.28),
-                              side: BorderSide(
-                                color: selected
-                                    ? scheme.primary
-                                    : Colors.white.withValues(alpha: 0.12),
+                    if (_showControls)
+                      AnimatedOpacity(
+                        opacity: _chromeVisible ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 220),
+                        child: IgnorePointer(
+                          ignoring: !_chromeVisible,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                height: isCompactLandscape ? 36 : 44,
+                                child: ListView.separated(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20),
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: _activeStyles.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(width: 8),
+                                  itemBuilder: (context, index) {
+                                    final style = _activeStyles[index];
+                                    final selected = currentStyle == style.id;
+                                    return ChoiceChip(
+                                      label: Text(style.label),
+                                      selected: selected,
+                                      backgroundColor:
+                                          Colors.white.withValues(alpha: 0.08),
+                                      selectedColor: scheme.primary
+                                          .withValues(alpha: 0.28),
+                                      side: BorderSide(
+                                        color: selected
+                                            ? scheme.primary
+                                            : Colors.white
+                                                .withValues(alpha: 0.12),
+                                      ),
+                                      labelStyle: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: selected
+                                            ? Colors.white
+                                            : Colors.white70,
+                                      ),
+                                      onSelected: (_) =>
+                                          settings.setVisualizerStyle(style.id),
+                                    );
+                                  },
+                                ),
                               ),
-                              labelStyle: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: selected
-                                    ? Colors.white
-                                    : Colors.white70,
+                              SizedBox(height: isCompactLandscape ? 4 : 10),
+                              _VisualizerBottomControls(
+                                accentColor: scheme.primary,
+                                seekbarStyle: settings.seekbarStyle,
+                                seekbarHeight: settings.seekbarHeight,
+                                wavyAmplitude: settings.wavyAmplitude,
+                                compact: isCompactLandscape,
                               ),
-                              onSelected: (_) =>
-                                  settings.setVisualizerStyle(style.id),
-                            );
-                          },
+                            ],
+                          ),
                         ),
                       ),
-                      SizedBox(height: isCompactLandscape ? 4 : 10),
-                      _VisualizerBottomControls(
-                        accentColor: scheme.primary,
-                        seekbarStyle: settings.seekbarStyle,
-                        seekbarHeight: settings.seekbarHeight,
-                        wavyAmplitude: settings.wavyAmplitude,
-                        compact: isCompactLandscape,
-                      ),
-                    ],
                   ],
+                ),
                 ),
               ),
             ],
+          ),
+              ),
+            ),
           ),
         );
       },

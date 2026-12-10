@@ -19,6 +19,9 @@ class PlatformHelper {
   static Widget buildLocalFileImage(
     String path, {
     BoxFit fit = BoxFit.cover,
+    double? width,
+    double? height,
+    int? cacheWidth,
     Widget Function(BuildContext, Object, StackTrace?)? errorBuilder,
   }) =>
       const SizedBox.shrink();

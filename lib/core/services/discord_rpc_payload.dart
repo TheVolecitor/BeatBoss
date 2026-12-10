@@ -39,15 +39,20 @@ Map<String, dynamic>? buildDiscordActivity({
     assets['large_text'] = 'BeatBoss';
   }
 
-  if (options.showPauseState) {
-    assets['small_image'] = isPlaying ? 'play' : 'pause';
-    assets['small_text'] = isPlaying ? 'Playing' : 'Paused';
+  if (options.showPauseState && !isPlaying) {
+    assets['small_image'] = 'pause';
+    assets['small_text'] = 'Paused';
   }
+
+  final rawArtist = track.artist.trim();
+  final stateText = (!isPlaying && options.showPauseState)
+      ? (rawArtist.isEmpty ? '⏸ Paused' : '⏸ Paused • $rawArtist')
+      : rawArtist;
 
   final activity = <String, dynamic>{
     'type': 2, // Listening to
     'details': _truncate(track.title, 120),
-    'state': _truncate(track.artist, 120),
+    'state': _truncate(stateText, 120),
   };
 
   if (options.showAddonName &&

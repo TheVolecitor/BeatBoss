@@ -1,13 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/models/models.dart';
 import '../../../core/theme/monolith_theme.dart';
 import '../home_controller.dart';
-import '../widgets/home_header.dart';
 import '../widgets/home_sections.dart';
 import '../widgets/shelf_cards.dart';
 
@@ -51,7 +48,14 @@ class MonolithHomeView extends StatelessWidget {
               physics: AlwaysScrollableScrollPhysics(parent: physics),
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    MediaQuery.paddingOf(context).top > 14
+                        ? MediaQuery.paddingOf(context).top + 6
+                        : 16,
+                    20,
+                    32,
+                  ),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
                       // Monolith Header
@@ -99,10 +103,6 @@ class MonolithHomeView extends StatelessWidget {
                           ),
                         ],
                       ),
-                      if (!kIsWeb && loggedOut) ...[
-                        const SizedBox(height: 16),
-                        ConnectBanner(onConnect: () => onNavigate?.call(2)),
-                      ],
                       const SizedBox(height: 22),
                       QuickPicksSection(controller: c, recent: recent),
                       if (c.sourceEnabled) ...[

@@ -12,6 +12,8 @@ import '../../core/recommendations/recommendation_provider.dart';
 import '../../core/recommendations/recommendation_service.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/android_home_widget_service.dart';
+import '../../core/services/audio_player_service.dart';
+import '../../core/services/discord_auth_service.dart';
 import '../../core/services/download_manager_service.dart';
 import '../../core/services/last_fm_service.dart';
 import '../../core/services/listenbrainz_service.dart';
@@ -23,6 +25,8 @@ import '../../core/theme/aurora_icons.dart';
 import '../../core/theme/liquid_theme.dart';
 import '../../core/theme/monolith_theme.dart';
 import '../../core/theme/mornye_theme.dart';
+import '../player/widgets/sleep_timer_sheet.dart';
+import 'discord_login_screen.dart';
 import '../../core/utils/platform_helper.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import '../addons/addons_screen.dart';
@@ -82,7 +86,14 @@ class SettingsScreen extends StatelessWidget {
           builder: (context, controller, physics, _) => ListView(
             controller: controller,
             physics: physics,
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              24,
+              20,
+              settings.uiStyle == AppUiStyle.liquid
+                  ? LiquidGlassTheme.scrollBottomClearance(context, base: 32)
+                  : 40,
+            ),
             children: [
               Padding(
                 padding: const EdgeInsets.only(bottom: 20),
@@ -93,8 +104,7 @@ class SettingsScreen extends StatelessWidget {
                         ? 'Google Sans Flex'
                         : null,
                     color: isDark ? Colors.white : Colors.black,
-                    fontSize:
-                        settings.uiStyle == AppUiStyle.mornye ? 34 : 30,
+                    fontSize: settings.uiStyle == AppUiStyle.mornye ? 34 : 30,
                     fontWeight: FontWeight.bold,
                     letterSpacing:
                         settings.uiStyle == AppUiStyle.mornye ? -0.6 : 0,
@@ -206,21 +216,20 @@ class SettingsScreen extends StatelessWidget {
                                 'Customize theme, colors, seekbar & fonts',
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  color: isDark
-                                      ? Colors.white60
-                                      : Colors.black54,
+                                  color:
+                                      isDark ? Colors.white60 : Colors.black54,
                                 ),
                               ),
                             ],
                           ),
                         ),
                         GlassButton.custom(
-                          onTap: () => _open(
-                              context, const _AppearanceSettingsPage()),
+                          onTap: () =>
+                              _open(context, const _AppearanceSettingsPage()),
                           width: 108,
                           height: 38,
-                          shape: const LiquidRoundedSuperellipse(
-                              borderRadius: 19),
+                          shape:
+                              const LiquidRoundedSuperellipse(borderRadius: 19),
                           style: GlassButtonStyle.prominent,
                           child: const Center(
                             child: Text(
@@ -327,7 +336,8 @@ class SettingsScreen extends StatelessWidget {
                             : Icons.extension_outlined,
                     badgeColor: const Color(0xFFFF9500),
                     title: strings.addonsAndSources,
-                    subtitle: strings.installedCount(addons.installedAddons.length),
+                    subtitle:
+                        strings.installedCount(addons.installedAddons.length),
                     isDark: isDark,
                     onTap: () => _open(context, const AddonsScreen()),
                   ),
@@ -403,7 +413,8 @@ class SettingsScreen extends StatelessWidget {
                           trailing: FilledButton.tonal(
                             onPressed: isChecking
                                 ? null
-                                : () => _handleCheckForUpdates(context, updater),
+                                : () =>
+                                    _handleCheckForUpdates(context, updater),
                             child: isChecking
                                 ? const SizedBox(
                                     width: 16,
@@ -619,7 +630,8 @@ class _SettingsNavRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final scheme = Theme.of(context).colorScheme;
 
     if (uiStyle == AppUiStyle.aurora) {
@@ -803,7 +815,8 @@ class _SettingsPageScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
     if (uiStyle == AppUiStyle.liquid) {
       return GlassScaffold(
@@ -816,7 +829,8 @@ class _SettingsPageScaffold extends StatelessWidget {
                   onPressed: () => Navigator.of(context).maybePop(),
                 )
               : null,
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          title:
+              Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
         ),
         body: Material(
           type: MaterialType.transparency,
@@ -827,8 +841,7 @@ class _SettingsPageScaffold extends StatelessWidget {
                 builder: (context, controller, physics, _) {
                   final safePad = MediaQuery.paddingOf(context);
                   final viewTop = MediaQuery.viewPaddingOf(context).top;
-                  final baseTop =
-                      safePad.top > viewTop ? safePad.top : viewTop;
+                  final baseTop = safePad.top > viewTop ? safePad.top : viewTop;
                   final topOffset = safePad.top > viewTop + 36
                       ? safePad.top + 12.0
                       : baseTop + 68.0;
@@ -921,6 +934,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
       ),
     );
   }
+
   int _previewValue = 420;
   bool _importingFont = false;
 
@@ -1069,7 +1083,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                     Builder(
                       builder: (context) {
                         final isCustom = !AppTheme.accentPresets.any(
-                          (p) => p.color.toARGB32() == settings.accentColorValue,
+                          (p) =>
+                              p.color.toARGB32() == settings.accentColorValue,
                         );
                         final currentColor = Color(settings.accentColorValue);
                         return GestureDetector(
@@ -1321,9 +1336,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                               )
                             : const Icon(Icons.add_rounded, size: 17),
                         label: Text(
-                          _importingFont
-                              ? 'Importing...'
-                              : s.importFont,
+                          _importingFont ? 'Importing...' : s.importFont,
                         ),
                       ),
                     ],
@@ -1461,66 +1474,65 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             if (!kIsWeb)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.graphic_eq_rounded, size: 22),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Audio Visualiser',
-                              style: TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w500,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.graphic_eq_rounded, size: 22),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Audio Visualiser',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
-                            ),
-                            Text(
-                              AudioVisualizerView.labelFor(
-                                  settings.visualizerStyle),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: isDark
-                                    ? Colors.white60
-                                    : Colors.black54,
+                              Text(
+                                AudioVisualizerView.labelFor(
+                                    settings.visualizerStyle),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color:
+                                      isDark ? Colors.white60 : Colors.black54,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final style in AudioVisualizerView.styles)
-                        ChoiceChip(
-                          label: Text(style.label),
-                          selected: settings.visualizerStyle == style.id,
-                          selectedColor: AppTheme.primaryGreen
-                              .withValues(alpha: isDark ? 0.22 : 0.18),
-                          labelStyle: TextStyle(
-                            fontWeight: settings.visualizerStyle == style.id
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: settings.visualizerStyle == style.id
-                                ? AppTheme.primaryGreen
-                                : (isDark ? Colors.white70 : Colors.black87),
+                            ],
                           ),
-                          onSelected: (_) =>
-                              settings.setVisualizerStyle(style.id),
                         ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final style in AudioVisualizerView.styles)
+                          ChoiceChip(
+                            label: Text(style.label),
+                            selected: settings.visualizerStyle == style.id,
+                            selectedColor: AppTheme.primaryGreen
+                                .withValues(alpha: isDark ? 0.22 : 0.18),
+                            labelStyle: TextStyle(
+                              fontWeight: settings.visualizerStyle == style.id
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: settings.visualizerStyle == style.id
+                                  ? AppTheme.primaryGreen
+                                  : (isDark ? Colors.white70 : Colors.black87),
+                            ),
+                            onSelected: (_) =>
+                                settings.setVisualizerStyle(style.id),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
             ListTile(
               leading: const Icon(Icons.rounded_corner_rounded),
               title: Text(s.coverArtCorners),
@@ -1847,38 +1859,60 @@ class _GeneralSettingsPage extends StatelessWidget {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.speaker_outlined),
-                title: Text(s.audioOutputDriver),
+                enabled: !settings.bitPerfectMode,
+                leading: const Icon(Icons.graphic_eq_rounded),
+                title: const Text('Loudness Normalization'),
                 subtitle: Text(
-                  settings.audioDriver == 'auto'
-                      ? s.autoRecommended
-                      : settings.audioDriver,
+                  settings.bitPerfectMode
+                      ? s.bypassedBitPerfect
+                      : 'Balance volume across tracks & sources (EBU R128)',
                 ),
-                trailing: DropdownButton<String>(
-                  value: settings.audioDriver,
-                  underline: const SizedBox.shrink(),
-                  dropdownColor:
-                      isDark ? const Color(0xFF282828) : Colors.white,
-                  items: [
-                    DropdownMenuItem(value: 'auto', child: Text(s.autoLabel)),
-                    const DropdownMenuItem(
-                        value: 'wasapi', child: Text('WASAPI (Windows)')),
-                    const DropdownMenuItem(
-                        value: 'coreaudio',
-                        child: Text('CoreAudio (macOS/iOS)')),
-                    const DropdownMenuItem(
-                        value: 'pipewire', child: Text('PipeWire (Linux)')),
-                    const DropdownMenuItem(
-                        value: 'pulse', child: Text('PulseAudio (Linux)')),
-                    const DropdownMenuItem(
-                        value: 'alsa', child: Text('ALSA (Linux)')),
-                    const DropdownMenuItem(
-                        value: 'aaudio', child: Text('AAudio (Android)')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) settings.setAudioDriver(val);
-                  },
+                trailing: _ThemedSwitch(
+                  value: settings.loudnessNormalization &&
+                      !settings.bitPerfectMode,
+                  onChanged: settings.bitPerfectMode
+                      ? null
+                      : (val) => settings.setLoudnessNormalization(val),
+                  activeThumbColor: AppTheme.primaryGreen,
                 ),
+              ),
+              _buildResponsiveDropdownTile<String>(
+                context: context,
+                isDark: isDark,
+                icon: Icons.speaker_outlined,
+                title: s.audioOutputDriver,
+                subtitle: settings.audioDriver == 'auto'
+                    ? s.autoRecommended
+                    : settings.audioDriver,
+                value: settings.audioDriver,
+                dropdownColor: isDark ? const Color(0xFF282828) : Colors.white,
+                selectedLabels: [
+                  s.autoLabel,
+                  'WASAPI',
+                  'CoreAudio',
+                  'PipeWire',
+                  'PulseAudio',
+                  'ALSA',
+                  'AAudio',
+                ],
+                items: [
+                  DropdownMenuItem(value: 'auto', child: Text(s.autoLabel)),
+                  const DropdownMenuItem(
+                      value: 'wasapi', child: Text('WASAPI (Windows)')),
+                  const DropdownMenuItem(
+                      value: 'coreaudio', child: Text('CoreAudio (macOS/iOS)')),
+                  const DropdownMenuItem(
+                      value: 'pipewire', child: Text('PipeWire (Linux)')),
+                  const DropdownMenuItem(
+                      value: 'pulse', child: Text('PulseAudio (Linux)')),
+                  const DropdownMenuItem(
+                      value: 'alsa', child: Text('ALSA (Linux)')),
+                  const DropdownMenuItem(
+                      value: 'aaudio', child: Text('AAudio (Android)')),
+                ],
+                onChanged: (val) {
+                  if (val != null) settings.setAudioDriver(val);
+                },
               ),
               _SettingsNavRow(
                 icon: Icons.equalizer_outlined,
@@ -1894,6 +1928,30 @@ class _GeneralSettingsPage extends StatelessWidget {
                   MaterialPageRoute(
                       builder: (_) => const _EqualizerSettingsPage()),
                 ),
+              ),
+              Consumer<AudioPlayerService>(
+                builder: (context, player, _) {
+                  final rem = player.sleepTimerRemaining;
+                  final sub = rem != null
+                      ? '${rem.inMinutes}:${(rem.inSeconds % 60).toString().padLeft(2, '0')} remaining'
+                      : (player.sleepAfterCurrentTrack
+                          ? 'Stops after current track'
+                          : s.offLabel);
+                  return ListTile(
+                    leading: Icon(
+                      player.isSleepTimerActive
+                          ? Icons.bedtime_rounded
+                          : Icons.bedtime_outlined,
+                      color: player.isSleepTimerActive
+                          ? AppTheme.primaryGreen
+                          : null,
+                    ),
+                    title: const Text('Sleep Timer'),
+                    subtitle: Text(sub),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showSleepTimerSheet(context),
+                  );
+                },
               ),
             ],
           ),
@@ -1941,40 +1999,98 @@ class _GeneralSettingsPage extends StatelessWidget {
   }
 }
 
+Widget _buildResponsiveDropdownTile<T>({
+  required BuildContext context,
+  required bool isDark,
+  required IconData icon,
+  required String title,
+  required String subtitle,
+  required T value,
+  required List<DropdownMenuItem<T>> items,
+  required ValueChanged<T?>? onChanged,
+  bool enabled = true,
+  Color? dropdownColor,
+  List<String>? selectedLabels,
+  double trailingMaxWidth = 170,
+}) {
+  final isCompact = MediaQuery.sizeOf(context).width < 600;
+  List<Widget> selectedBuilder(AlignmentGeometry align) => [
+        for (var i = 0; i < items.length; i++)
+          Align(
+            alignment: align,
+            child: DefaultTextStyle.merge(
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              child: (selectedLabels != null && i < selectedLabels.length)
+                  ? Text(selectedLabels[i])
+                  : items[i].child,
+            ),
+          ),
+      ];
+
+  return ListTile(
+    enabled: enabled,
+    leading: Icon(icon),
+    title: Text(title),
+    subtitle: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(subtitle),
+        if (isCompact) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.12),
+              ),
+            ),
+            child: DropdownButton<T>(
+              value: value,
+              isExpanded: true,
+              isDense: true,
+              dropdownColor: dropdownColor,
+              underline: const SizedBox.shrink(),
+              selectedItemBuilder: (_) =>
+                  selectedBuilder(AlignmentDirectional.centerStart),
+              items: items,
+              onChanged: onChanged,
+            ),
+          ),
+        ],
+      ],
+    ),
+    trailing: isCompact
+        ? null
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: trailingMaxWidth),
+            child: DropdownButton<T>(
+              value: value,
+              isExpanded: true,
+              isDense: true,
+              dropdownColor: dropdownColor,
+              alignment: AlignmentDirectional.centerEnd,
+              underline: const SizedBox.shrink(),
+              selectedItemBuilder: (_) =>
+                  selectedBuilder(AlignmentDirectional.centerEnd),
+              items: items,
+              onChanged: onChanged,
+            ),
+          ),
+  );
+}
+
 // ========== INTEGRATIONS & RECOMMENDATIONS SUBPAGE ==========
 
 class _IntegrationsSettingsPage extends StatelessWidget {
   const _IntegrationsSettingsPage();
-
-  Widget _compactDropdown<T>({
-    required T value,
-    required List<DropdownMenuItem<T>> items,
-    required ValueChanged<T?>? onChanged,
-    double maxWidth = 150,
-  }) {
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: DropdownButton<T>(
-        value: value,
-        isExpanded: true,
-        alignment: AlignmentDirectional.centerEnd,
-        underline: const SizedBox.shrink(),
-        selectedItemBuilder: (_) => [
-          for (final item in items)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: DefaultTextStyle.merge(
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                child: item.child,
-              ),
-            ),
-        ],
-        items: items,
-        onChanged: onChanged,
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1998,6 +2114,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
           children: [
             _LastFmTile(isDark: isDark),
             _ListenBrainzTile(isDark: isDark),
+            _DiscordAccountTile(isDark: isDark),
           ],
         ),
         const SizedBox(height: 20),
@@ -2006,28 +2123,27 @@ class _IntegrationsSettingsPage extends StatelessWidget {
           isDark: isDark,
           children: [
             if (!kIsWeb) ...[
-              ListTile(
-                leading: const Icon(Icons.hub_outlined),
-                title: const Text('Homescreen Recommendation source'),
-                subtitle: const Text(
-                    'Where home shelves, autoplay and radio come from. Off turns them all off.'),
-                trailing: _compactDropdown<String>(
-                  value: selected,
-                  items: [
-                    for (final p in providers)
-                      DropdownMenuItem(
-                        value: p.id,
-                        child: Text(p.displayName),
-                      ),
-                    const DropdownMenuItem(
-                      value: SettingsService.recSourceOff,
-                      child: Text('Off'),
+              _buildResponsiveDropdownTile<String>(
+                context: context,
+                isDark: isDark,
+                icon: Icons.hub_outlined,
+                title: s.homeRecSource,
+                subtitle: s.homeRecSourceSub,
+                value: selected,
+                items: [
+                  for (final p in providers)
+                    DropdownMenuItem<String>(
+                      value: p.id,
+                      child: Text(p.displayName),
                     ),
-                  ],
-                  onChanged: (id) {
-                    if (id != null) settings.setRecProviderId(id);
-                  },
-                ),
+                  const DropdownMenuItem<String>(
+                    value: SettingsService.recSourceOff,
+                    child: Text('Off'),
+                  ),
+                ],
+                onChanged: (id) {
+                  if (id != null) settings.setRecProviderId(id);
+                },
               ),
               ListTile(
                 enabled: settings.recSourceEnabled,
@@ -2055,69 +2171,69 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                   activeThumbColor: AppTheme.primaryGreen,
                 ),
               ),
-              ListTile(
+              _buildResponsiveDropdownTile<String>(
+                context: context,
+                isDark: isDark,
                 enabled: settings.recSourceEnabled && settings.autoplaySimilar,
-                leading: const Icon(Icons.queue_music_outlined),
-                title: Text(s.autoplayRadioSource),
-                subtitle: Text(s.autoplayRadioSourceSub),
-                trailing: _compactDropdown<String>(
-                  value: settings.autoplayProviderId ==
-                              SettingsService.autoplayAuto ||
-                          providers.any((p) =>
-                              p.id == settings.autoplayProviderId &&
-                              (!p.needsLogin || p.isLoggedIn) &&
-                              p.capabilities
-                                  .contains(RecCapability.similarTracks))
-                      ? settings.autoplayProviderId
-                      : SettingsService.autoplayAuto,
-                  items: [
-                    DropdownMenuItem(
-                      value: SettingsService.autoplayAuto,
-                      child: Text(s.autoLabel),
-                    ),
-                    for (final p in providers)
-                      if ((!p.needsLogin || p.isLoggedIn) &&
-                          p.capabilities.contains(RecCapability.similarTracks))
-                        DropdownMenuItem(
-                          value: p.id,
-                          child: Text(p.displayName),
-                        ),
-                  ],
-                  onChanged:
-                      settings.recSourceEnabled && settings.autoplaySimilar
-                          ? (id) {
-                              if (id != null) {
-                                settings.setAutoplayProviderId(id);
-                              }
+                icon: Icons.queue_music_outlined,
+                title: s.autoplayRadioSource,
+                subtitle: s.autoplayRadioSourceSub,
+                value: settings.autoplayProviderId ==
+                            SettingsService.autoplayAuto ||
+                        providers.any((p) =>
+                            p.id == settings.autoplayProviderId &&
+                            (!p.needsLogin || p.isLoggedIn) &&
+                            p.capabilities
+                                .contains(RecCapability.similarTracks))
+                    ? settings.autoplayProviderId
+                    : SettingsService.autoplayAuto,
+                items: [
+                  DropdownMenuItem(
+                    value: SettingsService.autoplayAuto,
+                    child: Text(s.autoLabel),
+                  ),
+                  for (final p in providers)
+                    if ((!p.needsLogin || p.isLoggedIn) &&
+                        p.capabilities.contains(RecCapability.similarTracks))
+                      DropdownMenuItem(
+                        value: p.id,
+                        child: Text(p.displayName),
+                      ),
+                ],
+                onChanged:
+                    settings.recSourceEnabled && settings.autoplaySimilar
+                        ? (id) {
+                            if (id != null) {
+                              settings.setAutoplayProviderId(id);
                             }
-                          : null,
-                ),
+                          }
+                        : null,
               ),
-              ListTile(
-                leading: const Icon(Icons.manage_search_outlined),
-                title: Text(s.primaryResolveMethod),
-                subtitle: Text(s.primaryResolveMethodSub),
-                trailing: _compactDropdown<String>(
-                  value: settings.primaryResolveMethod ==
-                          SettingsService.resolveMethodTitleArtist
-                      ? SettingsService.resolveMethodTitleArtist
-                      : SettingsService.resolveMethodIsrc,
-                  items: [
-                    const DropdownMenuItem(
-                      value: SettingsService.resolveMethodIsrc,
-                      child: Text('ISRC'),
-                    ),
-                    DropdownMenuItem(
-                      value: SettingsService.resolveMethodTitleArtist,
-                      child: Text(s.titlePlusArtist),
-                    ),
-                  ],
-                  onChanged: (method) {
-                    if (method != null) {
-                      settings.setPrimaryResolveMethod(method);
-                    }
-                  },
-                ),
+              _buildResponsiveDropdownTile<String>(
+                context: context,
+                isDark: isDark,
+                icon: Icons.manage_search_outlined,
+                title: s.primaryResolveMethod,
+                subtitle: s.primaryResolveMethodSub,
+                value: settings.primaryResolveMethod ==
+                        SettingsService.resolveMethodTitleArtist
+                    ? SettingsService.resolveMethodTitleArtist
+                    : SettingsService.resolveMethodIsrc,
+                items: [
+                  const DropdownMenuItem(
+                    value: SettingsService.resolveMethodIsrc,
+                    child: Text('ISRC'),
+                  ),
+                  DropdownMenuItem(
+                    value: SettingsService.resolveMethodTitleArtist,
+                    child: Text(s.titlePlusArtist),
+                  ),
+                ],
+                onChanged: (method) {
+                  if (method != null) {
+                    settings.setPrimaryResolveMethod(method);
+                  }
+                },
               ),
             ],
             ListTile(
@@ -2168,7 +2284,8 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                                     settings.setAddonCatalogShelfOrder(next);
                                   }
                                 : null,
-                            icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                            icon: const Icon(Icons.arrow_upward_rounded,
+                                size: 18),
                           ),
                           IconButton(
                             visualDensity: VisualDensity.compact,
@@ -2181,7 +2298,8 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                                     settings.setAddonCatalogShelfOrder(next);
                                   }
                                 : null,
-                            icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                            icon: const Icon(Icons.arrow_downward_rounded,
+                                size: 18),
                           ),
                           _ThemedSwitch(
                             value: enabled,
@@ -2196,10 +2314,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 ),
           ],
         ),
-        if (!kIsWeb &&
-            (PlatformHelper.isWindows ||
-                PlatformHelper.isLinux ||
-                PlatformHelper.isMacOS)) ...[
+        if (!kIsWeb) ...[
           const SizedBox(height: 20),
           _SettingsSection(
             title: s.discordRpc,
@@ -2228,28 +2343,28 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                   activeThumbColor: AppTheme.primaryGreen,
                 ),
               ),
-              ListTile(
+              _buildResponsiveDropdownTile<String>(
+                context: context,
+                isDark: isDark,
                 enabled: settings.discordRpcEnabled,
-                leading: const Icon(Icons.timer_outlined),
-                title: Text(s.timerDisplay),
-                subtitle: Text(s.timerDisplaySub),
-                trailing: _compactDropdown<String>(
-                  value: const ['bar', 'elapsed', 'off']
-                          .contains(settings.discordTimerMode)
-                      ? settings.discordTimerMode
-                      : 'bar',
-                  items: [
-                    DropdownMenuItem(value: 'bar', child: Text(s.progressBar)),
-                    DropdownMenuItem(
-                        value: 'elapsed', child: Text(s.basicTimer)),
-                    DropdownMenuItem(value: 'off', child: Text(s.offLabel)),
-                  ],
-                  onChanged: settings.discordRpcEnabled
-                      ? (mode) {
-                          if (mode != null) settings.setDiscordTimerMode(mode);
-                        }
-                      : null,
-                ),
+                icon: Icons.timer_outlined,
+                title: s.timerDisplay,
+                subtitle: s.timerDisplaySub,
+                value: const ['bar', 'elapsed', 'off']
+                        .contains(settings.discordTimerMode)
+                    ? settings.discordTimerMode
+                    : 'bar',
+                items: [
+                  DropdownMenuItem(value: 'bar', child: Text(s.progressBar)),
+                  DropdownMenuItem(
+                      value: 'elapsed', child: Text(s.basicTimer)),
+                  DropdownMenuItem(value: 'off', child: Text(s.offLabel)),
+                ],
+                onChanged: settings.discordRpcEnabled
+                    ? (mode) {
+                        if (mode != null) settings.setDiscordTimerMode(mode);
+                      }
+                    : null,
               ),
               ListTile(
                 enabled: settings.discordRpcEnabled,
@@ -2619,7 +2734,8 @@ class _SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final scheme = Theme.of(context).colorScheme;
     if (uiStyle == AppUiStyle.liquid) {
       return GlassGroupedSection(
@@ -2938,6 +3054,238 @@ class _ListenBrainzTileState extends State<_ListenBrainzTile> {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+class _DiscordAccountTile extends StatefulWidget {
+  final bool isDark;
+  const _DiscordAccountTile({required this.isDark});
+
+  @override
+  State<_DiscordAccountTile> createState() => _DiscordAccountTileState();
+}
+
+class _DiscordAccountTileState extends State<_DiscordAccountTile> {
+  final _tokenCtrl = TextEditingController();
+  bool _isLoading = false;
+  bool _showManualToken = false;
+
+  bool get _supportsWebViewLogin =>
+      !kIsWeb &&
+      (PlatformHelper.isAndroid ||
+          PlatformHelper.isIOS ||
+          PlatformHelper.isMacOS ||
+          PlatformHelper.isWindows);
+
+  @override
+  void dispose() {
+    _tokenCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _showTosWarning() async {
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discord Terms of Service Notice'),
+        content: const Text(
+          'Using this may violate Discord ToS. Although people have been '
+          'using this for 4-5 years regularly and there are no confirmed '
+          'cases of people being actually affected, you still bear any '
+          'consequences that follow BeatBoss is not responsible.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryGreen,
+              foregroundColor: Colors.black,
+            ),
+            child: const Text(
+              'I Agree',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+    return agreed == true;
+  }
+
+  Future<void> _loginWithWebView(DiscordAuthService discord) async {
+    final agreed = await _showTosWarning();
+    if (!agreed || !mounted) return;
+
+    final token = await Navigator.of(context, rootNavigator: true).push<String>(
+      MaterialPageRoute(builder: (_) => const DiscordLoginScreen()),
+    );
+    if (token == null || token.isEmpty || !mounted) return;
+
+    await _finishConnect(discord, token);
+  }
+
+  Future<void> _connectManualToken(DiscordAuthService discord) async {
+    if (_tokenCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter your Discord token'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+    final agreed = await _showTosWarning();
+    if (!agreed || !mounted) return;
+
+    await _finishConnect(discord, _tokenCtrl.text);
+  }
+
+  Future<void> _finishConnect(DiscordAuthService discord, String token) async {
+    setState(() => _isLoading = true);
+    final ok = await discord.connect(token);
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    if (ok) {
+      _tokenCtrl.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Connected to Discord as ${discord.displayName ?? discord.username}',
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(discord.lastAuthError ?? 'Could not connect Discord'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final discord = context.watch<DiscordAuthService>();
+
+    if (discord.isAuthenticated) {
+      final avatar = discord.avatarUrl;
+      return ListTile(
+        leading: avatar != null
+            ? CircleAvatar(
+                radius: 14,
+                backgroundImage: NetworkImage(avatar),
+                backgroundColor: const Color(0xFF5865F2),
+              )
+            : const Icon(Icons.discord, color: Color(0xFF5865F2)),
+        title: const Text('Discord (RPC)'),
+        subtitle: Text(
+          'Connected as ${discord.displayName ?? discord.username ?? 'User'}',
+        ),
+        trailing: TextButton(
+          onPressed: () async => await discord.logout(),
+          child: const Text('Disconnect', style: TextStyle(color: Colors.red)),
+        ),
+      );
+    }
+
+    return ExpansionTile(
+      leading: const Icon(Icons.discord, color: Color(0xFF5865F2)),
+      title: const Text('Connect Discord (RPC)'),
+      subtitle:
+          const Text('Optional on Windows/Linux if Discord client is running'),
+      childrenPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      children: [
+        const Text(
+          'Sign in with Discord to enable Rich Presence on mobile or without the Discord app open. Login is not needed if you use the Discord desktop client on Windows or Linux.',
+        ),
+        const SizedBox(height: 12),
+        if (_supportsWebViewLogin) ...[
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _isLoading ? null : () => _loginWithWebView(discord),
+              icon: _isLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.discord),
+              label: const Text(
+                'Login with Discord',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF5865F2),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: () =>
+                setState(() => _showManualToken = !_showManualToken),
+            child: Text(
+              _showManualToken
+                  ? 'Hide manual token'
+                  : 'Or paste token manually',
+            ),
+          ),
+        ],
+        if (!_supportsWebViewLogin || _showManualToken) ...[
+          const SizedBox(height: 6),
+          TextField(
+            controller: _tokenCtrl,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: 'Discord Token',
+              filled: true,
+              fillColor: (widget.isDark ? Colors.white : Colors.black)
+                  .withValues(alpha: 0.04),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+            ),
+            onSubmitted: (_) =>
+                _isLoading ? null : _connectManualToken(discord),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _isLoading ? null : () => _connectManualToken(discord),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryGreen,
+                foregroundColor: Colors.black,
+              ),
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.black,
+                      ),
+                    )
+                  : const Text(
+                      'Connect',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+            ),
+          ),
+        ],
       ],
     );
   }

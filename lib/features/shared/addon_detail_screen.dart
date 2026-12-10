@@ -8,6 +8,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/aurora_icons.dart';
+import '../../core/theme/monolith_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
@@ -55,6 +56,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
   bool _isLoading = true;
   String? _title;
   String? _subtitle;
+  String? _bio;
   String? _artwork;
   List<Track> _tracks = [];
   List<AddonAlbum> _albums = [];
@@ -96,6 +98,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
           setState(() {
             _title = artist.name;
             _subtitle = 'Artist';
+            _bio = artist.bio?.trim();
             _artwork = artist.artworkURL;
 
             _tracks = artist.topTracks?.map((at) => _mapToTrack(at)).toList() ?? [];
@@ -728,20 +731,25 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
   }
 
   Widget _buildMobileView(BuildContext context, bool isDark, AudioPlayerService player) {
-    final isLiquid =
-        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle) ==
-            AppUiStyle.liquid;
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isLiquid = uiStyle == AppUiStyle.liquid;
+    final isMonolith = uiStyle == AppUiStyle.monolith;
+    final scheme = Theme.of(context).colorScheme;
     return CustomScrollView(
       slivers: [
         SliverAppBar(
-          expandedHeight: 350,
+          expandedHeight: isMonolith ? null : 350,
           pinned: true,
-          elevation: isLiquid ? 0 : null,
-          scrolledUnderElevation: isLiquid ? 0 : null,
-          surfaceTintColor: isLiquid ? Colors.transparent : null,
+          elevation: (isLiquid || isMonolith) ? 0 : null,
+          scrolledUnderElevation: (isLiquid || isMonolith) ? 0 : null,
+          surfaceTintColor:
+              (isLiquid || isMonolith) ? Colors.transparent : null,
           backgroundColor: isLiquid
               ? Colors.transparent
-              : (isDark ? AppTheme.darkBackground : AppTheme.lightBackground),
+              : isMonolith
+                  ? MonolithTheme.scaffoldBackground(isDark)
+                  : (isDark ? AppTheme.darkBackground : AppTheme.lightBackground),
           leading: isLiquid
               ? Padding(
                   padding: const EdgeInsets.all(6),
@@ -751,7 +759,9 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                   ),
                 )
               : null,
-          flexibleSpace: FlexibleSpaceBar(
+          flexibleSpace: isMonolith
+              ? null
+              : FlexibleSpaceBar(
             background: Stack(
               fit: StackFit.expand,
               children: [
@@ -911,7 +921,135 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
             ],
           ],
         ),
-        if (_tracks.isNotEmpty)
+        if (isMonolith)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 108,
+                    height: 108,
+                    decoration: BoxDecoration(
+                      color: MonolithTheme.cardBackground(isDark),
+                      border: Border.all(
+                        color: MonolithTheme.border(isDark),
+                        width: 1,
+                      ),
+                    ),
+                    child: _artwork != null
+                        ? CachedNetworkImage(
+                            imageUrl: _artwork!,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 300,
+                          )
+                        : Icon(
+                            _isArtist ? Icons.person : Icons.album,
+                            size: 44,
+                            color: MonolithTheme.mutedText(isDark),
+                          ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (_title ?? 'Loading...').toUpperCase(),
+                          style: MonolithTheme.displayStyle(
+                            isDark: isDark,
+                            fontSize: 24,
+                            letterSpacing: 1.2,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 6),
+                        if ((_bio != null && _bio!.isNotEmpty) ||
+                            (_subtitle != null && _subtitle!.isNotEmpty))
+                          Text(
+                            (_bio != null && _bio!.isNotEmpty)
+                                ? _bio!
+                                : _subtitle!,
+                            style: MonolithTheme.monoStyle(
+                              isDark: isDark,
+                              fontSize: 12,
+                              color: MonolithTheme.mutedText(isDark),
+                            ),
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (isMonolith && _tracks.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => player.playAll(_tracks),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: scheme.primary,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.zero,
+                        ),
+                        elevation: 0,
+                      ),
+                      icon: const Icon(Icons.play_arrow, size: 20),
+                      label: Text(
+                        AppStrings.of(context).playAll.toUpperCase(),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_isArtist) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => player.startRadio(_tracks.first),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: MonolithTheme.cardBackground(isDark),
+                          foregroundColor: isDark ? Colors.white : Colors.black,
+                          side: BorderSide(
+                            color: MonolithTheme.border(isDark),
+                            width: 1,
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.zero,
+                          ),
+                        ),
+                        icon: const Icon(Icons.radio, size: 18),
+                        label: Text(
+                          AppStrings.of(context).artistRadio.toUpperCase(),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        if (!isMonolith && _tracks.isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.all(16.0),
@@ -954,7 +1092,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                     ),
             ),
           ),
-        if (_isArtist && _tracks.isNotEmpty)
+        if (!isMonolith && _isArtist && _tracks.isNotEmpty)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -999,7 +1137,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 24),
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1101,8 +1239,13 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
       _tracks.where((t) => _selectedTrackIds.contains(t.id)).toList();
 
   Widget _buildTracksHeader(bool isDark) {
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final isMonolith = uiStyle == AppUiStyle.monolith;
     final textColor = isDark ? Colors.white : Colors.black87;
-    final subColor = isDark ? Colors.white60 : Colors.black54;
+    final subColor = isMonolith
+        ? MonolithTheme.mutedText(isDark)
+        : (isDark ? Colors.white60 : Colors.black54);
     final selected = _selectedTracks;
     final s = AppStrings.of(context);
 
@@ -1124,24 +1267,48 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
               const SizedBox(width: 8),
               Text(
                 '(${_tracks.length})',
-                style: TextStyle(color: subColor, fontSize: 13),
+                style: isMonolith
+                    ? MonolithTheme.monoStyle(
+                        isDark: isDark,
+                        fontSize: 13,
+                        color: subColor,
+                      )
+                    : TextStyle(color: subColor, fontSize: 13),
               ),
               const Spacer(),
-              TextButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _selectionMode = !_selectionMode;
-                    if (!_selectionMode) _selectedTrackIds.clear();
-                  });
-                },
-                icon: Icon(
-                  _selectionMode
-                      ? Icons.close_rounded
-                      : Icons.checklist_rounded,
-                  size: 18,
+              if (isMonolith)
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _selectionMode = !_selectionMode;
+                      if (!_selectionMode) _selectedTrackIds.clear();
+                    });
+                  },
+                  child: Text(
+                    _selectionMode ? s.doneLabel : s.selectLabel,
+                    style: MonolithTheme.monoStyle(
+                      isDark: isDark,
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                )
+              else
+                TextButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _selectionMode = !_selectionMode;
+                      if (!_selectionMode) _selectedTrackIds.clear();
+                    });
+                  },
+                  icon: Icon(
+                    _selectionMode
+                        ? Icons.close_rounded
+                        : Icons.checklist_rounded,
+                    size: 18,
+                  ),
+                  label: Text(_selectionMode ? s.doneLabel : s.selectLabel),
                 ),
-                label: Text(_selectionMode ? s.doneLabel : s.selectLabel),
-              ),
             ],
           ),
           if (_selectionMode)

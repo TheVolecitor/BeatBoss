@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../shared/universal_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
@@ -22,6 +23,7 @@ import '../../core/services/ytmusic_innertube.dart';
 import '../lyrics/lyrics_screen.dart';
 import '../queue/queue_screen.dart';
 import '../queue/queue_widgets.dart';
+import 'widgets/sleep_timer_sheet.dart';
 import '../shared/artist_navigation.dart';
 import '../shared/marquee_text.dart';
 import '../shared/track_menu.dart';
@@ -1208,10 +1210,10 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                             fit: StackFit.expand,
                             children: [
                               if (track.displayImage.isNotEmpty)
-                                CachedNetworkImage(
+                                AppArtworkImage(
                                   imageUrl: track.displayImage,
                                   fit: BoxFit.cover,
-                                  memCacheWidth: 160,
+                                  memCacheWidth: 96,
                                 ),
                               if (animController != null)
                                 AnimatedArtworkSurface(
@@ -1331,6 +1333,8 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                 toggleRadio(context, player, track);
                               } else if (value == 'cast') {
                                 openCastOutputSwitcher(context);
+                              } else if (value == 'sleep_timer') {
+                                showSleepTimerSheet(context);
                               } else if (value.startsWith('seekbar:')) {
                                 settings.setSeekbarStyle(
                                     value.substring('seekbar:'.length));
@@ -1363,11 +1367,11 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                               PopupMenuItem(
                                 value: 'album',
                                 enabled: trackHasAlbum(track),
-                                child: const Row(
+                                child: Row(
                                   children: [
-                                    Icon(Icons.album_outlined, size: 18),
-                                    SizedBox(width: 10),
-                                    Text('Go to Album'),
+                                    const Icon(Icons.album_outlined, size: 18),
+                                    const SizedBox(width: 10),
+                                    Text(s.goToAlbum),
                                   ],
                                 ),
                               ),
@@ -1408,6 +1412,17 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                     const Icon(Icons.cast_rounded, size: 18),
                                     const SizedBox(width: 10),
                                     Text(s.castOutput),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'sleep_timer',
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.bedtime_outlined,
+                                        size: 18),
+                                    const SizedBox(width: 10),
+                                    Text(s.sleepTimer),
                                   ],
                                 ),
                               ),
@@ -1964,10 +1979,13 @@ class _TrackArt extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(borderRadius),
             child: imageUrl.isNotEmpty
-                ? CachedNetworkImage(
+                ? AppArtworkImage(
                     imageUrl: imageUrl,
                     fit: BoxFit.cover,
-                    memCacheWidth: (size * 2).round().clamp(120, 720),
+                    memCacheWidth: (size *
+                            MediaQuery.devicePixelRatioOf(context))
+                        .round()
+                        .clamp(32, 720),
                     placeholder: (_, __) => Container(color: AppTheme.darkCard),
                     errorWidget: (_, __, ___) =>
                         const Icon(Icons.music_note, color: Colors.white30),

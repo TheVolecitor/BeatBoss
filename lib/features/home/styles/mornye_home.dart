@@ -55,13 +55,21 @@ class MornyeHomeView extends StatelessWidget {
                   .firstOrNull;
 
           return SilkyScroll(
-            builder: (context, scrollController, physics, _) => CustomScrollView(
+            builder: (context, scrollController, physics, _) =>
+                CustomScrollView(
               controller: scrollController,
               cacheExtent: 350,
               physics: AlwaysScrollableScrollPhysics(parent: physics),
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    MediaQuery.paddingOf(context).top > 14
+                        ? MediaQuery.paddingOf(context).top + 6
+                        : 16,
+                    20,
+                    32,
+                  ),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
                       // Mornye Header: Bold Google Sans Flex title + Frosted Glass Capsule
@@ -111,8 +119,7 @@ class MornyeHomeView extends StatelessWidget {
                                     ),
                                     IconButton(
                                       visualDensity: VisualDensity.compact,
-                                      icon: const Icon(
-                                          CupertinoIcons.gear_alt,
+                                      icon: const Icon(CupertinoIcons.gear_alt,
                                           size: 19),
                                       onPressed: () => onNavigate?.call(2),
                                     ),
@@ -124,8 +131,6 @@ class MornyeHomeView extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      if (!kIsWeb && loggedOut)
-                        ConnectBanner(onConnect: () => onNavigate?.call(2)),
 
                       // Mornye Hero Mix Banner
                       if (heroTrack != null) ...[
@@ -429,8 +434,7 @@ class _MornyeTrackListSection extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 13,
                                 height: 1.2,
-                                color:
-                                    isDark ? Colors.white54 : Colors.black54,
+                                color: isDark ? Colors.white54 : Colors.black54,
                               ),
                             ),
                           ],
@@ -497,83 +501,84 @@ class _MornyeMixesShelf extends StatelessWidget {
               itemCount: shelves.length,
               separatorBuilder: (_, __) => const SizedBox(width: 14),
               itemBuilder: (context, i) {
-              final shelf = shelves[i];
-              return ListenableBuilder(
-                listenable: shelf,
-                builder: (context, _) {
-                  final firstCover = shelf.covers(1).firstOrNull;
-                  return GestureDetector(
-                    onTap: () => openMix(context, shelf),
-                    child: SizedBox(
-                      width: 152,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: 152,
-                            height: 152,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: MornyeTheme.hairlineBorder(isDark),
-                                width: 0.5,
-                              ),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                CoverArt(
-                                  imageUrl: firstCover,
-                                  seed: shelf.title,
-                                  cacheWidth: 320,
+                final shelf = shelves[i];
+                return ListenableBuilder(
+                  listenable: shelf,
+                  builder: (context, _) {
+                    final firstCover = shelf.covers(1).firstOrNull;
+                    return GestureDetector(
+                      onTap: () => openMix(context, shelf),
+                      child: SizedBox(
+                        width: 152,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 152,
+                              height: 152,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: MornyeTheme.hairlineBorder(isDark),
+                                  width: 0.5,
                                 ),
-                            Positioned(
-                              left: 8,
-                              right: 8,
-                              bottom: 8,
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: MornyeTheme.glassBlur(
-                                  sigma: 12,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 5),
-                                    color: Colors.black.withValues(alpha: 0.45),
-                                    child: Text(
-                                      shelf.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  CoverArt(
+                                    imageUrl: firstCover,
+                                    seed: shelf.title,
+                                    cacheWidth: 320,
+                                  ),
+                                  Positioned(
+                                    left: 8,
+                                    right: 8,
+                                    bottom: 8,
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: MornyeTheme.glassBlur(
+                                        sigma: 12,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 5),
+                                          color: Colors.black
+                                              .withValues(alpha: 0.45),
+                                          child: Text(
+                                            shelf.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '${shelf.items.length} tracks',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark ? Colors.white54 : Colors.black54,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${shelf.items.length} tracks',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? Colors.white54 : Colors.black54,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-                },
-              );
-            },
+                    );
+                  },
+                );
+              },
+            ),
           ),
-        ),
         ),
       ],
     );

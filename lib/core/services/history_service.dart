@@ -42,6 +42,18 @@ class HistoryService with ChangeNotifier {
     if (!kIsWeb) await _save();
   }
 
+  Future<void> removeSearch(String query) async {
+    _recentSearches.removeWhere((s) => s.toLowerCase() == query.toLowerCase());
+    notifyListeners();
+    if (!kIsWeb) await _save();
+  }
+
+  Future<void> clearSearchHistory() async {
+    _recentSearches.clear();
+    notifyListeners();
+    if (!kIsWeb) await _save();
+  }
+
   Future<void> clearHistory() async {
     _recentlyPlayed.clear();
     _recentSearches.clear();

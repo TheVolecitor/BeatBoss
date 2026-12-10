@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../shared/universal_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ import '../audio_stats_dialog.dart';
 import '../desktop_fullscreen_player.dart';
 import '../widgets/artwork_swipe_deck.dart';
 import '../now_playing_actions.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import '../visualizer_screen.dart';
 
 String _fmt(Duration d) {
@@ -49,13 +51,17 @@ Widget _liquidArt(String url, double size, double radius, bool isDark) {
   return ClipRRect(
     borderRadius: BorderRadius.circular(radius),
     child: url.isNotEmpty
-        ? CachedNetworkImage(
-            imageUrl: url,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            memCacheWidth: (size * 2).round().clamp(96, 600),
-            errorWidget: (_, __, ___) => _liquidFallback(size, isDark),
+        ? Builder(
+            builder: (ctx) => AppArtworkImage(
+              imageUrl: url,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              memCacheWidth: size >= 150
+                  ? null
+                  : (size * MediaQuery.devicePixelRatioOf(ctx)).round(),
+              errorWidget: (_, __, ___) => _liquidFallback(size, isDark),
+            ),
           )
         : _liquidFallback(size, isDark),
   );
@@ -1111,7 +1117,11 @@ class _LiquidDesktopFullscreenPlayerState
             glowColor: artScheme.primary,
             isDark: isDark,
             child: SafeArea(
-              child: Row(
+              top: false,
+              child: Padding(
+                padding:
+                    EdgeInsets.only(top: MediaQuery.viewPaddingOf(context).top),
+                child: Row(
                 children: [
                   Expanded(
                     flex: 6,
@@ -1504,6 +1514,7 @@ class _LiquidDesktopFullscreenPlayerState
                   ],
                 ],
               ),
+              ),
             ),
           ),
         );
@@ -1566,6 +1577,9 @@ class _LiquidQualityBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showBadges =
+        context.select<SettingsService, bool>((s) => s.showQualityBadges);
+    if (!showBadges) return const SizedBox.shrink();
     final quality = context.select<AudioPlayerService,
         ({String? label, String? detail, StreamQualityTier? tier})>(
       (p) => (
@@ -1643,6 +1657,9 @@ class _LiquidAddonBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showBadges =
+        context.select<SettingsService, bool>((s) => s.showQualityBadges);
+    if (!showBadges) return const SizedBox.shrink();
     final providerId = context.select<AudioPlayerService, String?>(
       (p) => p.currentProviderAddonId,
     );
@@ -1701,7 +1718,7 @@ class _LiquidPlayerMenuButton extends StatelessWidget {
           onTap: () => openArtistForTrack(context, track),
         ),
         GlassMenuItem(
-          title: 'Go to Album',
+          title: s.goToAlbum,
           icon: const Icon(CupertinoIcons.music_albums),
           enabled: trackHasAlbum(track),
           onTap: () => openAlbumForTrack(context, track),
@@ -1724,14 +1741,19 @@ class _LiquidPlayerMenuButton extends StatelessWidget {
             onTap: () => toggleRadio(context, player, track),
           ),
         GlassMenuItem(
-          title: 'Audio Stats',
+          title: s.audioStats,
           icon: const Icon(CupertinoIcons.info),
           onTap: () => showAudioStatsDialog(context),
         ),
         GlassMenuItem(
-          title: 'Audio Output',
+          title: s.audioOutput,
           icon: const Icon(CupertinoIcons.speaker_2),
           onTap: () => openCastOutputSwitcher(context),
+        ),
+        GlassMenuItem(
+          title: s.sleepTimer,
+          icon: const Icon(CupertinoIcons.moon_zzz),
+          onTap: () => showSleepTimerSheet(context),
         ),
       ],
     );

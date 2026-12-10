@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../shared/universal_image.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -25,6 +26,7 @@ import '../artwork_theme.dart';
 import '../audio_stats_dialog.dart';
 import '../desktop_fullscreen_player.dart';
 import '../now_playing_actions.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import '../visualizer_screen.dart';
 import '../widgets/artwork_swipe_deck.dart';
 
@@ -96,16 +98,20 @@ Widget _monolithArt(String url, double size, bool isDark) {
       border: Border.all(color: borderCol, width: 1),
     ),
     child: url.isNotEmpty
-        ? CachedNetworkImage(
-            imageUrl: url,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            memCacheWidth: (size * 2).round().clamp(96, 600),
-            errorWidget: (_, __, ___) => Icon(
-              Icons.music_note,
-              size: size * 0.42,
-              color: MonolithTheme.mutedText(isDark),
+        ? Builder(
+            builder: (ctx) => AppArtworkImage(
+              imageUrl: url,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              memCacheWidth: size >= 150
+                  ? null
+                  : (size * MediaQuery.devicePixelRatioOf(ctx)).round(),
+              errorWidget: (_, __, ___) => Icon(
+                Icons.music_note,
+                size: size * 0.42,
+                color: MonolithTheme.mutedText(isDark),
+              ),
             ),
           )
         : Icon(
@@ -602,6 +608,9 @@ class _MonolithCodecBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showBadges =
+        context.select<SettingsService, bool>((s) => s.showQualityBadges);
+    if (!showBadges) return const SizedBox.shrink();
     final quality = context.select<AudioPlayerService,
         ({String? label, String? detail, StreamQualityTier? tier})>(
       (p) => (
@@ -685,6 +694,9 @@ class _MonolithAddonBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showBadges =
+        context.select<SettingsService, bool>((s) => s.showQualityBadges);
+    if (!showBadges) return const SizedBox.shrink();
     final providerId = context.select<AudioPlayerService, String?>(
       (p) => p.currentProviderAddonId,
     );
@@ -1419,7 +1431,10 @@ class _MonolithDesktopFullscreenPlayerState
           glowColor: glowColor,
           isDark: isDark,
           child: SafeArea(
-          child: Row(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.only(top: MediaQuery.viewPaddingOf(context).top),
+              child: Row(
             children: [
               // Left Player Column (with its own top bar so 3-dot sits at top-right of player area)
               Expanded(
@@ -1905,6 +1920,7 @@ class _MonolithDesktopFullscreenPlayerState
                 ),
         ),
         ),
+        ),
       );
       },
     );
@@ -2093,6 +2109,9 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
           case 'cast':
             openCastOutputSwitcher(context);
             break;
+          case 'sleep_timer':
+            showSleepTimerSheet(context);
+            break;
         }
       },
       itemBuilder: (ctx) {
@@ -2112,11 +2131,11 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
           PopupMenuItem(
             value: 'album',
             enabled: trackHasAlbum(track),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.album_outlined, size: 18),
-                SizedBox(width: 10),
-                Text('Go to Album'),
+                const Icon(Icons.album_outlined, size: 18),
+                const SizedBox(width: 10),
+                Text(s.goToAlbum),
               ],
             ),
           ),
@@ -2127,6 +2146,16 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
                 const Icon(Icons.library_add_outlined, size: 18),
                 const SizedBox(width: 10),
                 Text(s.addToLibrary),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 'sleep_timer',
+            child: Row(
+              children: [
+                const Icon(Icons.bedtime_outlined, size: 18),
+                const SizedBox(width: 10),
+                Text(s.sleepTimer),
               ],
             ),
           ),
@@ -2158,23 +2187,23 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
                 ],
               ),
             ),
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'stats',
             child: Row(
               children: [
-                Icon(Icons.info_outline, size: 18),
+                const Icon(Icons.info_outline, size: 18),
                 const SizedBox(width: 10),
-                Text('Audio Stats'),
+                Text(s.audioStats),
               ],
             ),
           ),
-          const PopupMenuItem(
+          PopupMenuItem(
             value: 'cast',
             child: Row(
               children: [
-                Icon(Icons.speaker_outlined, size: 18),
+                const Icon(Icons.speaker_outlined, size: 18),
                 const SizedBox(width: 10),
-                Text('Audio Output'),
+                Text(s.audioOutput),
               ],
             ),
           ),

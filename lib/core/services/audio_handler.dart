@@ -10,6 +10,7 @@ import 'mpv_kit_bridge.dart' hide Track;
 import '../models/addon_models.dart';
 import '../models/models.dart';
 import '../recommendations/track_matching.dart';
+import '../utils/hive/hive_provider.dart';
 import 'addon_service.dart';
 import 'android_home_widget_service.dart';
 import 'dash_native_parser.dart';
@@ -168,6 +169,85 @@ class AppAudioHandler {
   DashStreamProxy? _dashProxy;
 
   // Autoplay / radio
+  Duration? _pendingRestorePosition;
+  Duration _restoredDuration = Duration.zero;
+  DateTime _lastSessionSaveAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Box? _sessionBox;
+  static const String _sessionBoxName = 'beatboss_playback_session';
+
+  Future<Box?> _ensureSessionBox() async {
+    if (_sessionBox != null && _sessionBox!.isOpen) return _sessionBox;
+    try {
+      _sessionBox = await Hive.openBox(_sessionBoxName);
+      return _sessionBox;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveSession({bool force = false}) async {
+    final now = DateTime.now();
+    if (!force && now.difference(_lastSessionSaveAt).inSeconds < 5) return;
+    _lastSessionSaveAt = now;
+    try {
+      final box = await _ensureSessionBox();
+      if (box == null) return;
+      if (_q.isEmpty || _q.currentIndex < 0) {
+        await box.delete('session');
+        return;
+      }
+      final tracksToSave = _q.tracks.take(200).map((t) => t.toJson()).toList();
+      final clampedIndex = _q.currentIndex.clamp(0, tracksToSave.length - 1);
+      final pos = _pendingRestorePosition ??
+          (_playerInstance?.state.position ?? Duration.zero);
+      final dur = _restoredDuration > Duration.zero
+          ? _restoredDuration
+          : (_playerInstance?.state.duration ?? Duration.zero);
+      await box.put('session', {
+        'tracks': tracksToSave,
+        'index': clampedIndex,
+        'positionMs': pos.inMilliseconds,
+        'durationMs': dur.inMilliseconds,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> restoreSession() async {
+    if (_q.isNotEmpty || _currentSourcePath != null) return;
+    try {
+      final box = await _ensureSessionBox();
+      final raw = box?.get('session');
+      if (raw is! Map) return;
+      final rawTracks = raw['tracks'];
+      if (rawTracks is! List || rawTracks.isEmpty) return;
+
+      final tracks = <Track>[];
+      for (final item in rawTracks) {
+        if (item is Map) {
+          tracks.add(Track.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+      if (tracks.isEmpty) return;
+
+      final idx = ((raw['index'] as num?)?.toInt() ?? 0)
+          .clamp(0, tracks.length - 1);
+      final posMs = ((raw['positionMs'] as num?)?.toInt() ?? 0).clamp(0, 86400000);
+      final durMs = ((raw['durationMs'] as num?)?.toInt() ?? 0).clamp(0, 86400000);
+
+      _pendingRestorePosition = Duration(milliseconds: posMs);
+      _restoredDuration = Duration(milliseconds: durMs);
+      _q.replace(tracks, index: idx);
+      _broadcastQueue();
+      final current = _q.current;
+      if (current != null) {
+        _currentTrackController.add(
+          CurrentTrackEvent(track: current, duration: _restoredDuration),
+        );
+      }
+      _broadcastState();
+      _positionController.add(_pendingRestorePosition!);
+    } catch (_) {}
+  }
   AutoplaySupplier? autoplaySupplier;
   bool _radioActive = false;
   List<Track> _userSeeds = [];
@@ -361,29 +441,25 @@ class AppAudioHandler {
       return;
     }
 
-    if (_settingsService.equalizerEnabled) {
-      final bands = _settingsService.equalizerBands;
-      const freqs = SettingsService.equalizerFrequencies;
-      final effects = <AudioEffect>[
-        for (int i = 0; i < freqs.length; i++)
-          if (bands[i].abs() > 0.05)
+    final effects = <AudioEffect>[
+      if (_settingsService.loudnessNormalization)
+        const LoudnormEffect(enabled: true, i: -14.0, lra: 11.0, tp: -1.5),
+      if (_settingsService.equalizerEnabled) ...[
+        for (int i = 0; i < SettingsService.equalizerFrequencies.length; i++)
+          if (_settingsService.equalizerBands[i].abs() > 0.05)
             EqualizerEffect(
               enabled: true,
-              frequency: freqs[i],
-              gain: bands[i],
+              frequency: SettingsService.equalizerFrequencies[i],
+              gain: _settingsService.equalizerBands[i],
               width: 1.4,
               widthType: EqualizerWidthType.q,
             ),
-      ];
-      try {
-        await p.setAudioEffects(effects);
-      } catch (e) {
-        print('[AudioHandler] setAudioEffects failed: $e');
-      }
-    } else {
-      try {
-        await p.setAudioEffects(const []);
-      } catch (_) {}
+      ],
+    ];
+    try {
+      await p.setAudioEffects(effects);
+    } catch (e) {
+      print('[AudioHandler] setAudioEffects failed: $e');
     }
   }
 
@@ -425,8 +501,13 @@ class AppAudioHandler {
       _broadcastState();
     }));
 
-    _subscriptions.add(p.stream.buffer.listen((_) {
-      _broadcastState();
+    var lastBroadcastBufferMs = -1000;
+    _subscriptions.add(p.stream.buffer.listen((buf) {
+      final ms = buf.inMilliseconds;
+      if ((ms - lastBroadcastBufferMs).abs() >= 1000) {
+        lastBroadcastBufferMs = ms;
+        _broadcastState();
+      }
     }));
 
     _subscriptions.add(p.stream.duration.listen((dur) {
@@ -445,6 +526,9 @@ class AppAudioHandler {
         _positionController.add(pos);
         _checkPrefetch(pos);
         _maybeStartCrossfade(pos);
+        if (p.state.playWhenReady) {
+          unawaited(saveSession());
+        }
         if (_q.currentIndex >= 0 && _q.currentIndex < _q.length) {
           _homeWidget.updateProgress(
             position: pos,
@@ -498,8 +582,15 @@ class AppAudioHandler {
     final s = _playerInstance?.state;
     final isPlaying = s?.playWhenReady ?? false;
     final isBuffering = s?.buffering ?? false;
-    final position = _isSwitchingTrack ? Duration.zero : (s?.position ?? Duration.zero);
-    final duration = s?.duration ?? Duration.zero;
+    final position = _isSwitchingTrack
+        ? Duration.zero
+        : (_currentSourcePath == null && _pendingRestorePosition != null
+            ? _pendingRestorePosition!
+            : (s?.position ?? Duration.zero));
+    final rawDur = s?.duration ?? Duration.zero;
+    final duration = rawDur > Duration.zero
+        ? rawDur
+        : (_currentSourcePath == null ? _restoredDuration : Duration.zero);
     final buffered = _isSwitchingTrack ? Duration.zero : (s?.buffer ?? Duration.zero);
 
     _playbackController.add(
@@ -526,6 +617,7 @@ class AppAudioHandler {
         autoplayStart: _q.autoplayStart,
       ),
     );
+    unawaited(saveSession(force: true));
   }
 
   Future<void> _updateMediaSession(Track track, {Duration? duration}) async {
@@ -787,6 +879,7 @@ class AppAudioHandler {
       await _player.pause();
     } catch (_) {}
     _broadcastState();
+    unawaited(saveSession(force: true));
   }
 
   Future<void> stop() async {
@@ -1158,6 +1251,12 @@ class AppAudioHandler {
       if (_userSeeds.length > 5) _userSeeds.removeAt(0);
     }
 
+    final isRestoringThisTrack =
+        _currentSourcePath == null && _pendingRestorePosition != null;
+    if (!isRestoringThisTrack) {
+      _pendingRestorePosition = null;
+      _restoredDuration = Duration.zero;
+    }
     _isSwitchingTrack = true;
     _currentStreamResult = null;
     _resolvedProviderAddonId = null;
@@ -1188,7 +1287,14 @@ class AppAudioHandler {
       String? audioUrl;
       bool isLocalFile = false;
 
-      if (_downloadManager.isDownloaded(track.id)) {
+      if (track.addonId == 'local_file' &&
+          track.streamURL != null &&
+          PlatformHelper.fileExists(track.streamURL!)) {
+        audioUrl = track.streamURL!;
+        isLocalFile = true;
+      }
+
+      if (!isLocalFile && _downloadManager.isDownloaded(track.id)) {
         final localPath = _downloadManager.getLocalPath(track.id);
         if (localPath != null && PlatformHelper.fileExists(localPath)) {
           audioUrl = localPath;
@@ -1360,6 +1466,14 @@ class AppAudioHandler {
               ),
               play: true,
             );
+            final restorePos = _pendingRestorePosition;
+            _pendingRestorePosition = null;
+            _restoredDuration = Duration.zero;
+            if (restorePos != null && restorePos > Duration.zero) {
+              try {
+                await _player.seek(restorePos);
+              } catch (_) {}
+            }
             _isSwitchingTrack = false;
             _failureStreak = 0;
             _broadcastState();
@@ -1384,6 +1498,14 @@ class AppAudioHandler {
         ),
         play: true,
       );
+      final restorePos = _pendingRestorePosition;
+      _pendingRestorePosition = null;
+      _restoredDuration = Duration.zero;
+      if (restorePos != null && restorePos > Duration.zero) {
+        try {
+          await _player.seek(restorePos);
+        } catch (_) {}
+      }
 
       if (requestId != _lastRequestId) return;
       _isSwitchingTrack = false;

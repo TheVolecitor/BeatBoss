@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../shared/universal_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
@@ -22,6 +23,7 @@ import 'animated_artwork.dart';
 import 'artwork_theme.dart';
 import 'audio_stats_dialog.dart';
 import 'now_playing_actions.dart';
+import 'widgets/sleep_timer_sheet.dart';
 import '../queue/queue_widgets.dart';
 import '../shared/artist_navigation.dart';
 import '../shared/marquee_text.dart';
@@ -189,10 +191,10 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                       sigmaY: settings.playerBgBlur,
                     ),
                     child: settings.playerShowBgArt && displayArt.isNotEmpty
-                        ? CachedNetworkImage(
+                        ? AppArtworkImage(
                             imageUrl: displayArt,
                             fit: BoxFit.cover,
-                            memCacheWidth: 160,
+                            memCacheWidth: 96,
                           )
                         : const SizedBox.expand(),
                   ),
@@ -208,7 +210,10 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
           
           // Content
           SafeArea(
-            child: LayoutBuilder(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.only(top: MediaQuery.viewPaddingOf(context).top),
+              child: LayoutBuilder(
               builder: (context, constraints) {
                 final settings = context.watch<SettingsService>();
                 final proportion = _dragProportion ?? settings.fullscreenLeftPaneProportion;
@@ -284,6 +289,8 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                       track);
                                 } else if (value == 'cast') {
                                   openCastOutputSwitcher(context);
+                                } else if (value == 'sleep_timer') {
+                                  showSleepTimerSheet(context);
                                 } else if (value.startsWith('seekbar:')) {
                                   settings.setSeekbarStyle(
                                       value.substring('seekbar:'.length));
@@ -320,11 +327,12 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                   PopupMenuItem(
                                     value: 'album',
                                     enabled: trackHasAlbum(track),
-                                    child: const Row(
+                                    child: Row(
                                       children: [
-                                        Icon(Icons.album_outlined, size: 18),
-                                        SizedBox(width: 10),
-                                        Text('Go to Album'),
+                                        const Icon(Icons.album_outlined,
+                                            size: 18),
+                                        const SizedBox(width: 10),
+                                        Text(s.goToAlbum),
                                       ],
                                     ),
                                   ),
@@ -365,6 +373,17 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                         const Icon(Icons.cast_rounded, size: 18),
                                         const SizedBox(width: 10),
                                         Text(s.castOutput),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'sleep_timer',
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.bedtime_outlined,
+                                            size: 18),
+                                        const SizedBox(width: 10),
+                                        Text(s.sleepTimer),
                                       ],
                                     ),
                                   ),
@@ -843,6 +862,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
             );
           },
         ),
+      ),
       ),
           ],
         ),

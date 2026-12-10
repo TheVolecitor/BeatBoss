@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../shared/universal_image.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,6 +28,7 @@ import '../animated_artwork.dart';
 import '../artwork_theme.dart';
 import '../audio_stats_dialog.dart';
 import '../now_playing_actions.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import '../player_seekbar.dart';
 import '../visualizer_screen.dart';
 
@@ -51,13 +53,17 @@ Widget _auroraArt(String url, double size, double radius, bool isDark) {
   return ClipRRect(
     borderRadius: BorderRadius.circular(radius),
     child: url.isNotEmpty
-        ? CachedNetworkImage(
-            imageUrl: url,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            memCacheWidth: (size * 2).round().clamp(96, 600),
-            errorWidget: (_, __, ___) => _auroraFallbackArt(size, isDark),
+        ? Builder(
+            builder: (ctx) => AppArtworkImage(
+              imageUrl: url,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              memCacheWidth: size >= 150
+                  ? null
+                  : (size * MediaQuery.devicePixelRatioOf(ctx)).round(),
+              errorWidget: (_, __, ___) => _auroraFallbackArt(size, isDark),
+            ),
           )
         : _auroraFallbackArt(size, isDark),
   );
@@ -720,6 +726,8 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
                     toggleRadio(context, player, track);
                   } else if (value == 'cast') {
                     openCastOutputSwitcher(context);
+                  } else if (value == 'sleep_timer') {
+                    showSleepTimerSheet(context);
                   }
                 },
                 itemBuilder: (ctx) {
@@ -753,6 +761,16 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
                           const Icon(Broken.document_download, size: 18),
                           const SizedBox(width: 10),
                           Text(s.downloadLabel),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'sleep_timer',
+                      child: Row(
+                        children: [
+                          const Icon(Icons.bedtime_outlined, size: 18),
+                          const SizedBox(width: 10),
+                          Text(s.sleepTimer),
                         ],
                       ),
                     ),
@@ -1119,8 +1137,10 @@ class _AuroraDesktopFullscreenPlayerState
             return Scaffold(
               backgroundColor: bg,
               body: SafeArea(
+                top: false,
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: EdgeInsets.fromLTRB(
+                      24, 24 + MediaQuery.viewPaddingOf(context).top, 24, 24),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final proportion =
@@ -1292,6 +1312,8 @@ class _AuroraDesktopFullscreenPlayerState
                                       toggleRadio(context, player, track);
                                     } else if (value == 'cast') {
                                       openCastOutputSwitcher(context);
+                                    } else if (value == 'sleep_timer') {
+                                      showSleepTimerSheet(context);
                                     }
                                   },
                                   itemBuilder: (ctx) {
@@ -1311,12 +1333,23 @@ class _AuroraDesktopFullscreenPlayerState
                                       PopupMenuItem(
                                         value: 'album',
                                         enabled: trackHasAlbum(track),
-                                        child: const Row(
+                                        child: Row(
                                           children: [
-                                            Icon(Icons.album_outlined,
+                                            const Icon(Icons.album_outlined,
                                                 size: 18),
-                                            SizedBox(width: 10),
-                                            Text('Go to Album'),
+                                            const SizedBox(width: 10),
+                                            Text(s.goToAlbum),
+                                          ],
+                                        ),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'sleep_timer',
+                                        child: Row(
+                                          children: [
+                                            const Icon(Icons.bedtime_outlined,
+                                                size: 18),
+                                            const SizedBox(width: 10),
+                                            Text(s.sleepTimer),
                                           ],
                                         ),
                                       ),

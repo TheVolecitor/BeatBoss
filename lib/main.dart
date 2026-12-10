@@ -22,6 +22,8 @@ import 'core/services/audio_handler.dart';
 import 'core/services/desktop_tray_service.dart';
 import 'core/services/download_manager_service.dart';
 import 'core/services/stream_cache_service.dart';
+import 'core/services/discord_auth_service.dart';
+import 'core/services/discord_gateway_rpc_service.dart';
 import 'core/services/discord_rpc_service.dart';
 import 'core/services/last_fm_service.dart';
 import 'core/services/listenbrainz_service.dart';
@@ -38,9 +40,11 @@ import 'core/recommendations/ytmusic_recommendation_provider.dart';
 
 import 'features/app_shell.dart';
 import 'features/player/mini_player_view.dart';
+import 'features/shared/windows_title_bar.dart';
 
 import 'core/services/history_service.dart';
 import 'core/services/import_service.dart';
+import 'core/services/local_folder_service.dart';
 import 'core/services/addon_service.dart';
 import 'core/services/lrclib_addon_handler.dart';
 import 'core/services/netease_lyrics_addon_handler.dart';
@@ -61,9 +65,9 @@ void main() async {
     initLinuxMemoryTuning();
     WidgetsFlutterBinding.ensureInitialized();
 
-    // Severely restrict ImageCache to keep RAM low (Max 40MB / 100 images)
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 40 * 1024 * 1024;
-    PaintingBinding.instance.imageCache.maximumSize = 100;
+    // Keep decoded cover-art textures tightly bounded (tiles use exact DPR bounds).
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 28 << 20;
+    PaintingBinding.instance.imageCache.maximumSize = 64;
 
     // Initialize mpv_audio_kit (required before creating any Player)
     if (!kIsWeb) {
@@ -71,17 +75,22 @@ void main() async {
       MpvAudioKit.ensureInitialized();
     }
 
-    // Initialize Liquid Glass shader/widget pipeline
-    try {
-      await LiquidGlassWidgets.initialize();
-    } catch (_) {}
-
     // Initialize Hive for local storage
     await Hive.initFlutter();
 
     // 1. Settings (needed globally)
     final settingsService = SettingsService();
     await settingsService.init();
+
+    // Initialize Liquid Glass shader/widget pipeline only when needed on Windows
+    // to avoid unnecessary GPU shader compilation on Intel DCH drivers.
+    if (kIsWeb ||
+        !PlatformHelper.isWindows ||
+        settingsService.uiStyle == AppUiStyle.liquid) {
+      try {
+        await LiquidGlassWidgets.initialize();
+      } catch (_) {}
+    }
 
     // Initialize crash & diagnostic logging only when enabled by user
     await DiagnosticLogService.initIfEnabled(
@@ -109,6 +118,7 @@ void main() async {
 
     final localLibraryService = LocalLibraryService();
     await localLibraryService.init();
+    await LocalFolderService.instance.init();
 
     final addonService = AddonService(settingsService: settingsService);
 
@@ -116,10 +126,12 @@ void main() async {
     addonService.registerUserHandler('net.lrclib', lrcLibHandler);
 
     final netEaseHandler = NetEaseLyricsAddonHandler();
-    addonService.registerUserHandler(netEaseHandler.manifest.id, netEaseHandler);
+    addonService.registerUserHandler(
+        netEaseHandler.manifest.id, netEaseHandler);
 
     final qqMusicHandler = QqMusicLyricsAddonHandler();
-    addonService.registerUserHandler(qqMusicHandler.manifest.id, qqMusicHandler);
+    addonService.registerUserHandler(
+        qqMusicHandler.manifest.id, qqMusicHandler);
 
     final kugouHandler = KugouLyricsAddonHandler();
     addonService.registerUserHandler(kugouHandler.manifest.id, kugouHandler);
@@ -135,13 +147,15 @@ void main() async {
           YouTubeMusicAddonHandler.addonId, ytMusicHandler);
     }
 
-    final subsonicHandler = SubsonicAddonHandler(settingsService: settingsService);
+    final subsonicHandler =
+        SubsonicAddonHandler(settingsService: settingsService);
     if (subsonicHandler.isConfigured) {
       addonService.registerUserHandler(
           SubsonicAddonHandler.addonId, subsonicHandler);
     }
 
-    final jellyfinHandler = JellyfinAddonHandler(settingsService: settingsService);
+    final jellyfinHandler =
+        JellyfinAddonHandler(settingsService: settingsService);
     if (jellyfinHandler.isConfigured) {
       addonService.registerUserHandler(
           JellyfinAddonHandler.addonId, jellyfinHandler);
@@ -212,7 +226,17 @@ void main() async {
       }
     });
 
-    final discordRpcService = DiscordRpcService();
+    final discordAuthService = DiscordAuthService();
+    try {
+      await discordAuthService.init();
+    } catch (e) {
+      print('Error initializing Discord Auth: $e');
+    }
+
+    final discordRpcService = DiscordGatewayRpcService(
+      auth: discordAuthService,
+      localFallback: DiscordRpcService(),
+    );
     discordRpcService.initialize();
 
     final youtubeService = YouTubeService();
@@ -228,6 +252,7 @@ void main() async {
       discordRpcService: discordRpcService, // Inject
       settingsService: settingsService,
     );
+    unawaited(handlerInstance.restoreSession());
 
     final androidAutoService = AndroidAutoService(
       player: audioPlayerService,
@@ -249,9 +274,9 @@ void main() async {
     final navigationService = NavigationService();
     final updateService = UpdateService(settingsService);
 
-    // Keep decoded cover-art textures bounded to prevent 500MB+ RAM spikes.
-    PaintingBinding.instance.imageCache.maximumSize = 120;
-    PaintingBinding.instance.imageCache.maximumSizeBytes = 60 << 20;
+    // Keep decoded cover-art textures tightly bounded to ~28MB / 64 entries.
+    PaintingBinding.instance.imageCache.maximumSize = 64;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 28 << 20;
 
     // Set system UI style
     SystemChrome.setSystemUIOverlayStyle(
@@ -265,12 +290,9 @@ void main() async {
       Timer.periodic(const Duration(seconds: 45), (_) => trimLinuxMemory());
     }
 
-    final isMobilePlatform =
-        !kIsWeb && (PlatformHelper.isAndroid || PlatformHelper.isIOS);
-
     runApp(
       LiquidGlassWidgets.wrap(
-        adaptiveQuality: isMobilePlatform,
+        adaptiveQuality: true,
         respectSystemAccessibility: true,
         brightnessResolver: Theme.maybeBrightnessOf,
         theme: const GlassThemeData(
@@ -282,29 +304,31 @@ void main() async {
           ),
         ),
         child: MultiProvider(
-        providers: [
-          ChangeNotifierProvider.value(value: settingsService),
-          ChangeNotifierProvider.value(value: audioPlayerService),
-          ChangeNotifierProvider.value(value: addonService),
-          ChangeNotifierProvider.value(value: historyService),
-          ChangeNotifierProvider.value(value: localLibraryService),
-          ChangeNotifierProvider.value(value: downloadManager),
-          ChangeNotifierProvider.value(value: streamCacheService),
-          ChangeNotifierProvider.value(value: importService),
-          ChangeNotifierProvider.value(value: lastFmService),
-          ChangeNotifierProvider.value(value: listenBrainzService),
-          ChangeNotifierProvider.value(value: recommendationService),
-          ChangeNotifierProvider.value(value: navigationService),
-          ChangeNotifierProvider.value(value: updateService),
-          ChangeNotifierProvider.value(value: desktopTrayService),
-          Provider.value(value: discordRpcService),
-          Provider.value(value: youtubeService),
-          Provider.value(value: spotifyService),
-          Provider(create: (_) => ArtworkPaletteService()),
-          Provider(create: (_) => AnimatedArtworkService()),
-        ],
-        child: const BeatBossApp(),
-      ),
+          providers: [
+            ChangeNotifierProvider.value(value: settingsService),
+            ChangeNotifierProvider.value(value: audioPlayerService),
+            ChangeNotifierProvider.value(value: addonService),
+            ChangeNotifierProvider.value(value: historyService),
+            ChangeNotifierProvider.value(value: localLibraryService),
+            ChangeNotifierProvider.value(value: LocalFolderService.instance),
+            ChangeNotifierProvider.value(value: downloadManager),
+            ChangeNotifierProvider.value(value: streamCacheService),
+            ChangeNotifierProvider.value(value: importService),
+            ChangeNotifierProvider.value(value: lastFmService),
+            ChangeNotifierProvider.value(value: listenBrainzService),
+            ChangeNotifierProvider.value(value: discordAuthService),
+            ChangeNotifierProvider.value(value: recommendationService),
+            ChangeNotifierProvider.value(value: navigationService),
+            ChangeNotifierProvider.value(value: updateService),
+            ChangeNotifierProvider.value(value: desktopTrayService),
+            Provider.value(value: discordRpcService),
+            Provider.value(value: youtubeService),
+            Provider.value(value: spotifyService),
+            Provider(create: (_) => ArtworkPaletteService()),
+            Provider(create: (_) => AnimatedArtworkService()),
+          ],
+          child: const BeatBossApp(),
+        ),
       ),
     );
   } catch (e, st) {
@@ -346,15 +370,13 @@ class BeatBossApp extends StatelessWidget {
         final combinedScale =
             (media.textScaler.scale(1.0) * settings.fontScale).clamp(0.7, 2.0);
         final isDark = settings.isDarkMode;
-        final scaffoldBg =
-            AppTheme.shellBackground(isDark, settings.uiStyle);
+        final scaffoldBg = AppTheme.shellBackground(isDark, settings.uiStyle);
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
             statusBarIconBrightness:
                 isDark ? Brightness.light : Brightness.dark,
-            statusBarBrightness:
-                isDark ? Brightness.dark : Brightness.light,
+            statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
             systemNavigationBarColor: settings.uiStyle == AppUiStyle.liquid
                 ? Colors.transparent
                 : scaffoldBg,
@@ -370,7 +392,34 @@ class BeatBossApp extends StatelessWidget {
                       builder: (_) => const MiniPlayerView(),
                     ),
                   )
-                : (child ?? const SizedBox.shrink()),
+                : (!kIsWeb && PlatformHelper.isWindows
+                    ? Stack(
+                        children: [
+                          MediaQuery(
+                            data: media.copyWith(
+                              textScaler: TextScaler.linear(combinedScale),
+                              padding: media.padding.copyWith(
+                                top: media.padding.top < 32.0
+                                    ? 32.0
+                                    : media.padding.top,
+                              ),
+                              viewPadding: media.viewPadding.copyWith(
+                                top: media.viewPadding.top < 32.0
+                                    ? 32.0
+                                    : media.viewPadding.top,
+                              ),
+                            ),
+                            child: child ?? const SizedBox.shrink(),
+                          ),
+                          const Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: WindowsTitleBar(),
+                          ),
+                        ],
+                      )
+                    : (child ?? const SizedBox.shrink())),
           ),
         );
       },

@@ -8,8 +8,12 @@ import 'package:provider/provider.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/aurora_theme.dart';
+import '../../core/theme/liquid_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../../core/services/addon_service.dart';
+import '../../core/services/local_folder_service.dart';
 import '../../core/services/local_library_service.dart';
 import '../../core/services/navigation_service.dart';
 import '../../core/services/audio_player_service.dart';
@@ -25,7 +29,6 @@ import '../import/playlist_import_dialog.dart';
 import '../shared/addon_detail_screen.dart';
 import '../../core/services/stream_cache_service.dart';
 import 'cache_screen.dart';
-import 'package:flutter_staggered_animations/flutter_staggered_animations.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key});
@@ -40,9 +43,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   bool _isLoadingAddon = false;
 
   // Selected State
+  String? _selectedSection;
+  LocalFolderEntry? _selectedLocalFolder;
   MusicLibrary? _selectedLibrary;
   List<Track>? _libraryTracks;
   bool _isLocalSelected = false;
+  bool _reorderingHub = false;
 
   @override
   void initState() {
@@ -134,22 +140,60 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  void _goBack() {
-    if (!mounted) return;
+  void _openSection(String section) {
     setState(() {
+      _selectedSection = section;
+      _selectedLocalFolder = null;
       _selectedLibrary = null;
       _libraryTracks = null;
     });
-
     if (mounted) {
+      context.read<NavigationService>().setBackHandler(_goBack);
+    }
+  }
+
+  void _openLocalFolder(LocalFolderEntry folder) {
+    setState(() {
+      _selectedLocalFolder = folder;
+    });
+    if (mounted) {
+      context.read<NavigationService>().setBackHandler(_goBack);
+    }
+  }
+
+  void _goBack() {
+    if (!mounted) return;
+    if (_selectedLibrary != null) {
+      final wasAddon = !_isLocalSelected;
+      setState(() {
+        _selectedLibrary = null;
+        _libraryTracks = null;
+      });
+      if (_selectedSection == null) {
+        try {
+          context.read<NavigationService>().clearBackHandler();
+        } catch (_) {}
+      }
+      if (wasAddon) {
+        _loadAddonLibraries();
+      }
+      return;
+    }
+
+    if (_selectedLocalFolder != null) {
+      setState(() {
+        _selectedLocalFolder = null;
+      });
+      return;
+    }
+
+    if (_selectedSection != null) {
+      setState(() {
+        _selectedSection = null;
+      });
       try {
         context.read<NavigationService>().clearBackHandler();
       } catch (_) {}
-    }
-
-    // Refresh to update track counts
-    if (!_isLocalSelected) {
-      _loadAddonLibraries();
     }
   }
 
@@ -161,121 +205,617 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final hasAddonLibrary = addonService.supportsLibrary;
     final hasCache = context.watch<StreamCacheService>().isSupported;
 
-    return _selectedLibrary != null
-        ? _buildLibraryDetail(isDark, settings)
-        : DefaultTabController(
-            length: (hasAddonLibrary ? 5 : 4) + (hasCache ? 1 : 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 14),
-                  child: Row(
-                    children: [
-                      Text(
-                        AppStrings.of(context).library,
-                        style: TextStyle(
-                          fontFamily: settings.uiStyle == AppUiStyle.mornye
-                              ? 'Google Sans Flex'
-                              : null,
-                          color: isDark ? Colors.white : Colors.black,
-                          fontSize:
-                              settings.uiStyle == AppUiStyle.mornye ? 34 : 30,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing:
-                              settings.uiStyle == AppUiStyle.mornye ? -0.6 : 0,
-                        ),
-                      ),
-                    ],
+    if (_selectedLibrary != null) {
+      return _buildLibraryDetail(isDark, settings);
+    }
+    if (_selectedLocalFolder != null) {
+      return _buildLocalFolderDetail(isDark, settings, _selectedLocalFolder!);
+    }
+    if (_selectedSection != null) {
+      return _buildSectionView(
+        isDark,
+        settings,
+        _selectedSection!,
+        hasAddonLibrary: hasAddonLibrary,
+        hasCache: hasCache,
+      );
+    }
+
+    return _buildLibraryHub(
+      isDark,
+      settings,
+      hasAddonLibrary: hasAddonLibrary,
+      hasCache: hasCache,
+    );
+  }
+
+  Widget _buildLibraryHub(
+    bool isDark,
+    SettingsService settings, {
+    required bool hasAddonLibrary,
+    required bool hasCache,
+  }) {
+    final s = AppStrings.of(context);
+    final localLib = context.watch<LocalLibraryService>();
+    final localFolders = context.watch<LocalFolderService>();
+    final streamCache = context.watch<StreamCacheService>();
+
+    final favCount = localLib.getFavourites().length;
+    final playlistCount = localLib.getLibraries().length;
+    final albumCount = localLib.getSavedAlbums().length;
+    final downloadCount = settings.downloadedCount;
+    final folderCount = localFolders.folders.length;
+    final localTrackCount = localFolders.totalTrackCount;
+    final topPad = MediaQuery.paddingOf(context).top;
+
+    final items = <_LibrarySectionItem>[
+      _LibrarySectionItem(
+        id: 'favourites',
+        icon: Icons.favorite_rounded,
+        title: s.likedSongs,
+        subtitle: '$favCount ${favCount == 1 ? 'track' : 'tracks'}',
+        accent: Colors.pinkAccent,
+      ),
+      _LibrarySectionItem(
+        id: 'playlists',
+        icon: Icons.queue_music_rounded,
+        title: s.playlists,
+        subtitle: '$playlistCount ${playlistCount == 1 ? 'playlist' : 'playlists'}',
+      ),
+      _LibrarySectionItem(
+        id: 'albums',
+        icon: Icons.album_rounded,
+        title: s.albums,
+        subtitle: '$albumCount ${albumCount == 1 ? 'album' : 'albums'}',
+      ),
+      _LibrarySectionItem(
+        id: 'downloads',
+        icon: Icons.download_done_rounded,
+        title: s.downloads,
+        subtitle: '$downloadCount ${downloadCount == 1 ? 'track' : 'tracks'}',
+      ),
+      if (localFolders.isSupported)
+        _LibrarySectionItem(
+          id: 'local_folders',
+          icon: Icons.folder_rounded,
+          title: s.localFolders,
+          subtitle: folderCount == 0
+              ? s.attachLocalFoldersSub
+              : '$folderCount ${folderCount == 1 ? 'folder' : 'folders'} · $localTrackCount ${localTrackCount == 1 ? 'track' : 'tracks'}',
+        ),
+      if (hasAddonLibrary)
+        _LibrarySectionItem(
+          id: 'cloud',
+          icon: Icons.cloud_queue_rounded,
+          title: s.cloud,
+          subtitle: _isLoadingAddon
+              ? 'Loading...'
+              : '${_addonLibraries.length} ${_addonLibraries.length == 1 ? 'library' : 'libraries'}',
+        ),
+      if (hasCache)
+        _LibrarySectionItem(
+          id: 'cache',
+          icon: Icons.cached_rounded,
+          title: s.cache,
+          subtitle: '${streamCache.entryCount} cached',
+        ),
+    ];
+
+    final savedOrder = settings.librarySectionOrder;
+    items.sort((a, b) {
+      final ia = savedOrder.indexOf(a.id);
+      final ib = savedOrder.indexOf(b.id);
+      if (ia == -1 && ib == -1) return 0;
+      if (ia == -1) return 1;
+      if (ib == -1) return -1;
+      return ia.compareTo(ib);
+    });
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            topPad > 14 ? topPad + 6 : 24,
+            20,
+            14,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  settings.uiStyle == AppUiStyle.monolith
+                      ? s.library.toUpperCase()
+                      : s.library,
+                  style: TextStyle(
+                    fontFamily: settings.uiStyle == AppUiStyle.mornye
+                        ? 'Google Sans Flex'
+                        : settings.uiStyle == AppUiStyle.monolith
+                            ? 'LexendDeca'
+                            : null,
+                    color: isDark ? Colors.white : Colors.black,
+                    fontSize: settings.uiStyle == AppUiStyle.mornye ? 34 : 30,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: settings.uiStyle == AppUiStyle.mornye
+                        ? -0.6
+                        : (settings.uiStyle == AppUiStyle.monolith ? 1.4 : 0),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TabBar(
-                    isScrollable: true,
-                    tabAlignment: TabAlignment.start,
-                    indicatorSize: TabBarIndicatorSize.tab,
-                    indicatorPadding: const EdgeInsets.symmetric(vertical: 4),
-                    indicator: BoxDecoration(
-                      color: switch (settings.uiStyle) {
-                        AppUiStyle.aurora =>
-                          Theme.of(context).colorScheme.primaryContainer,
-                        AppUiStyle.mornye =>
-                          MornyeTheme.cardBackground(isDark),
-                        AppUiStyle.monolith =>
-                          Theme.of(context).colorScheme.surface,
-                        AppUiStyle.liquid =>
-                          Theme.of(context).colorScheme.surface.withValues(alpha: 0.72),
-                        AppUiStyle.beatboss => AppTheme.primaryGreen
-                            .withValues(alpha: isDark ? 0.18 : 0.14),
-                      },
-                      borderRadius: BorderRadius.circular(
-                        switch (settings.uiStyle) {
-                          AppUiStyle.monolith => 0.0,
-                          AppUiStyle.mornye => 10.0,
-                          AppUiStyle.liquid => 16.0,
-                          AppUiStyle.aurora || AppUiStyle.beatboss => 20.0,
-                        },
-                      ),
-                      border: settings.uiStyle == AppUiStyle.aurora
-                          ? null
-                          : Border.all(
-                              color: settings.uiStyle == AppUiStyle.mornye
-                                  ? MornyeTheme.hairlineBorder(isDark)
-                                  : AppTheme.primaryGreen
-                                      .withValues(alpha: 0.45),
-                              width:
-                                  settings.uiStyle == AppUiStyle.mornye ? 0.6 : 1,
-                            ),
-                    ),
-                    labelColor: switch (settings.uiStyle) {
-                      AppUiStyle.aurora =>
-                        Theme.of(context).colorScheme.onPrimaryContainer,
-                      AppUiStyle.mornye => isDark ? Colors.white : Colors.black,
-                      AppUiStyle.monolith =>
-                        Theme.of(context).colorScheme.primary,
-                      AppUiStyle.liquid =>
-                        Theme.of(context).colorScheme.primary,
-                      AppUiStyle.beatboss => AppTheme.primaryGreen,
-                    },
-                    unselectedLabelColor:
-                        isDark ? Colors.white60 : Colors.black54,
-                    labelStyle: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 13.5),
-                    unselectedLabelStyle: const TextStyle(
-                        fontWeight: FontWeight.w500, fontSize: 13.5),
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 16),
-                    dividerColor: Colors.transparent,
-                    splashBorderRadius: BorderRadius.circular(20),
-                    tabs: [
-                      Tab(height: 36, text: AppStrings.of(context).likedSongs),
-                      if (hasAddonLibrary)
-                        Tab(height: 36, text: AppStrings.of(context).cloud),
-                      Tab(height: 36, text: AppStrings.of(context).playlists),
-                      Tab(height: 36, text: AppStrings.of(context).albums),
-                      Tab(height: 36, text: AppStrings.of(context).downloads),
-                      if (hasCache)
-                        Tab(height: 36, text: AppStrings.of(context).cache),
-                    ],
-                  ),
+              ),
+              IconButton(
+                tooltip: _reorderingHub ? s.doneLabel : 'Reorder',
+                icon: Icon(
+                  _reorderingHub
+                      ? Icons.check_rounded
+                      : Icons.reorder_rounded,
+                  color: _reorderingHub
+                      ? Theme.of(context).colorScheme.primary
+                      : (isDark ? Colors.white60 : Colors.black54),
                 ),
-                const SizedBox(height: 6),
-                Expanded(
-                  child: TabBarView(
-                    children: [
-                      const FavouritesScreen(),
-                      if (hasAddonLibrary)
-                        _buildAddonLibraryList(isDark, settings),
-                      _buildLocalLibraryList(isDark, settings),
-                      _buildSavedAlbumsList(isDark, settings),
-                      const DownloadsScreen(),
-                      if (hasCache) const CacheScreen(),
-                    ],
-                  ),
-                ),
-              ],
+                onPressed: () =>
+                    setState(() => _reorderingHub = !_reorderingHub),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ReorderableListView.builder(
+            buildDefaultDragHandles: false,
+            padding: EdgeInsets.fromLTRB(
+              16,
+              4,
+              16,
+              LiquidGlassTheme.scrollBottomClearance(context, base: 24),
             ),
-          );
+            proxyDecorator: (child, index, animation) => Material(
+              color: Colors.transparent,
+              elevation: 4,
+              child: child,
+            ),
+            itemCount: items.length,
+            onReorder: (oldIndex, newIndex) {
+              if (newIndex > oldIndex) newIndex -= 1;
+              if (oldIndex == newIndex) return;
+              final reordered = List<_LibrarySectionItem>.from(items);
+              final moved = reordered.removeAt(oldIndex);
+              reordered.insert(newIndex, moved);
+              final visibleIds = reordered.map((e) => e.id).toList();
+              final hiddenIds = savedOrder
+                  .where((id) => !visibleIds.contains(id))
+                  .toList();
+              settings.setLibrarySectionOrder([...visibleIds, ...hiddenIds]);
+            },
+            itemBuilder: (context, index) {
+              final item = items[index];
+              final tile = Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: _buildLibraryMenuTile(
+                  item,
+                  index,
+                  isDark,
+                  settings.uiStyle,
+                ),
+              );
+              return KeyedSubtree(
+                key: ValueKey('lib_hub_${item.id}'),
+                child: _reorderingHub
+                    ? tile
+                    : ReorderableDelayedDragStartListener(
+                        index: index,
+                        child: tile,
+                      ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLibraryMenuTile(
+    _LibrarySectionItem item,
+    int index,
+    bool isDark,
+    AppUiStyle style,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent = item.accent ??
+        (style == AppUiStyle.beatboss ? AppTheme.primaryGreen : scheme.primary);
+    final fg = isDark ? Colors.white : Colors.black;
+    final muted = isDark ? Colors.white60 : Colors.black54;
+
+    final inner = Row(
+      children: [
+        Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: style == AppUiStyle.monolith ? 0.14 : 0.16),
+            borderRadius: BorderRadius.circular(
+              style == AppUiStyle.monolith ? 0 : 12,
+            ),
+            border: style == AppUiStyle.monolith
+                ? Border.all(color: accent.withValues(alpha: 0.4))
+                : null,
+          ),
+          child: Icon(item.icon, color: accent, size: 22),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                style == AppUiStyle.monolith
+                    ? item.title.toUpperCase()
+                    : item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: style == AppUiStyle.monolith
+                      ? 'LexendDeca'
+                      : (style == AppUiStyle.mornye ? 'Google Sans Flex' : null),
+                  color: fg,
+                  fontSize: style == AppUiStyle.monolith ? 14 : 15.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: style == AppUiStyle.monolith ? 0.6 : 0,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                item.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: muted, fontSize: 12.5),
+              ),
+            ],
+          ),
+        ),
+        if (_reorderingHub)
+          ReorderableDragStartListener(
+            index: index,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Icon(Icons.drag_handle_rounded, color: muted, size: 22),
+            ),
+          )
+        else
+          Icon(
+            style == AppUiStyle.liquid
+                ? CupertinoIcons.chevron_forward
+                : Icons.chevron_right_rounded,
+            color: muted,
+            size: 20,
+          ),
+      ],
+    );
+
+    if (style == AppUiStyle.liquid) {
+      return GestureDetector(
+        onTap: () => _openSection(item.id),
+        child: LiquidGlassTheme.glassSurface(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          radius: LiquidGlassTheme.radiusMedium,
+          child: inner,
+        ),
+      );
+    }
+
+    final radius = switch (style) {
+      AppUiStyle.monolith => 0.0,
+      AppUiStyle.mornye => 14.0,
+      AppUiStyle.aurora => 16.0,
+      AppUiStyle.beatboss || AppUiStyle.liquid => 14.0,
+    };
+
+    final bg = switch (style) {
+      AppUiStyle.monolith => MonolithTheme.surfaceRaised(isDark),
+      AppUiStyle.mornye => MornyeTheme.cardBackground(isDark),
+      AppUiStyle.aurora => AuroraTheme.cardBackground(isDark, scheme.primary),
+      AppUiStyle.beatboss || AppUiStyle.liquid =>
+        AppTheme.cardBackground(isDark, style),
+    };
+
+    final border = switch (style) {
+      AppUiStyle.monolith => Border.all(color: MonolithTheme.border(isDark)),
+      AppUiStyle.mornye =>
+        Border.all(color: MornyeTheme.hairlineBorder(isDark), width: 0.6),
+      AppUiStyle.aurora =>
+        Border.all(color: scheme.primary.withValues(alpha: 0.14)),
+      AppUiStyle.beatboss || AppUiStyle.liquid => Border.all(
+          color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+        ),
+    };
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(radius),
+      child: InkWell(
+        onTap: () => _openSection(item.id),
+        borderRadius: BorderRadius.circular(radius),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            border: border,
+          ),
+          child: inner,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(
+    String title,
+    bool isDark,
+    SettingsService settings, {
+    List<Widget> actions = const [],
+  }) {
+    final topPad = MediaQuery.paddingOf(context).top;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(8, topPad > 14 ? topPad + 2 : 12, 16, 8),
+      child: Row(
+        children: [
+          IconButton(
+            icon: Icon(
+              settings.uiStyle == AppUiStyle.liquid
+                  ? CupertinoIcons.back
+                  : Icons.arrow_back_rounded,
+              color: isDark ? Colors.white : Colors.black,
+            ),
+            onPressed: _goBack,
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              settings.uiStyle == AppUiStyle.monolith
+                  ? title.toUpperCase()
+                  : title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: settings.uiStyle == AppUiStyle.mornye
+                    ? 'Google Sans Flex'
+                    : settings.uiStyle == AppUiStyle.monolith
+                        ? 'LexendDeca'
+                        : null,
+                color: isDark ? Colors.white : Colors.black,
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          ...actions,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionView(
+    bool isDark,
+    SettingsService settings,
+    String section, {
+    required bool hasAddonLibrary,
+    required bool hasCache,
+  }) {
+    final s = AppStrings.of(context);
+    final title = switch (section) {
+      'favourites' => s.likedSongs,
+      'playlists' => s.playlists,
+      'albums' => s.albums,
+      'downloads' => s.downloads,
+      'local_folders' => s.localFolders,
+      'cloud' => s.cloud,
+      'cache' => s.cache,
+      _ => s.library,
+    };
+
+    final Widget body = switch (section) {
+      'favourites' => const FavouritesScreen(),
+      'playlists' => _buildLocalLibraryList(isDark, settings),
+      'albums' => _buildSavedAlbumsList(isDark, settings),
+      'downloads' => const DownloadsScreen(),
+      'local_folders' => _buildLocalFoldersHub(isDark, settings),
+      'cloud' => hasAddonLibrary
+          ? _buildAddonLibraryList(isDark, settings)
+          : const SizedBox.shrink(),
+      'cache' =>
+        hasCache ? const CacheScreen() : const SizedBox.shrink(),
+      _ => const SizedBox.shrink(),
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildSectionHeader(
+          title,
+          isDark,
+          settings,
+          actions: section == 'local_folders'
+              ? [
+                  IconButton(
+                    tooltip: s.attachFolder,
+                    icon: Icon(Icons.create_new_folder_outlined,
+                        color: isDark ? Colors.white : Colors.black),
+                    onPressed: () =>
+                        context.read<LocalFolderService>().attachFolder(),
+                  ),
+                ]
+              : const [],
+        ),
+        Expanded(child: body),
+      ],
+    );
+  }
+
+  Widget _buildLocalFoldersHub(bool isDark, SettingsService settings) {
+    final s = AppStrings.of(context);
+    final folderService = context.watch<LocalFolderService>();
+    final folders = folderService.folders;
+    final muted = isDark ? Colors.white60 : Colors.black54;
+    final fg = isDark ? Colors.white : Colors.black;
+
+    if (folders.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.folder_open_rounded, size: 56, color: muted),
+              const SizedBox(height: 12),
+              Text(
+                s.noLocalFolders,
+                style: TextStyle(
+                    color: fg, fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                s.noLocalFoldersSub,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: muted, fontSize: 13),
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: folderService.isScanning
+                    ? null
+                    : () => folderService.attachFolder(),
+                icon: const Icon(Icons.create_new_folder_outlined),
+                label: Text(s.attachFolder),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        if (folderService.isScanning) const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: ListView.separated(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              LiquidGlassTheme.scrollBottomClearance(context, base: 24),
+            ),
+            itemCount: folders.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, idx) {
+              final f = folders[idx];
+              return ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    settings.uiStyle == AppUiStyle.monolith ? 0 : 12,
+                  ),
+                ),
+                tileColor: AppTheme.cardBackground(isDark, settings.uiStyle),
+                leading: const Icon(Icons.folder_rounded),
+                title: Text(
+                  f.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  '${f.trackCount} ${f.trackCount == 1 ? 'track' : 'tracks'} · ${f.path}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: muted, fontSize: 12),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: s.rescan,
+                      icon: Icon(Icons.refresh_rounded, color: muted, size: 20),
+                      onPressed: folderService.isScanning
+                          ? null
+                          : () => folderService.rescanFolder(f.id),
+                    ),
+                    IconButton(
+                      tooltip: s.removeFolder,
+                      icon: Icon(Icons.delete_outline_rounded,
+                          color: Colors.redAccent.withValues(alpha: 0.85),
+                          size: 20),
+                      onPressed: () => folderService.removeFolder(f.id),
+                    ),
+                  ],
+                ),
+                onTap: () => _openLocalFolder(f),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLocalFolderDetail(
+    bool isDark,
+    SettingsService settings,
+    LocalFolderEntry folder,
+  ) {
+    final s = AppStrings.of(context);
+    final folderService = context.watch<LocalFolderService>();
+    final tracks = folderService.getTracksForFolder(folder.id);
+    final player = context.read<AudioPlayerService>();
+
+    return Column(
+      children: [
+        _buildSectionHeader(
+          folder.name,
+          isDark,
+          settings,
+          actions: [
+            if (tracks.isNotEmpty)
+              IconButton(
+                tooltip: s.playAll,
+                icon: Icon(Icons.play_arrow_rounded,
+                    color: isDark ? Colors.white : Colors.black),
+                onPressed: () => player.playAll(tracks),
+              ),
+            IconButton(
+              tooltip: s.rescan,
+              icon: Icon(Icons.refresh_rounded,
+                  color: isDark ? Colors.white70 : Colors.black54),
+              onPressed: folderService.isScanning
+                  ? null
+                  : () => folderService.rescanFolder(folder.id),
+            ),
+          ],
+        ),
+        if (folderService.isScanning) const LinearProgressIndicator(minHeight: 2),
+        Expanded(
+          child: tracks.isEmpty
+              ? Center(
+                  child: Text(
+                    s.noAudioFilesInFolder,
+                    style: TextStyle(
+                        color: isDark ? Colors.white60 : Colors.black54),
+                  ),
+                )
+              : ListView.builder(
+                  padding: EdgeInsets.only(
+                    bottom:
+                        LiquidGlassTheme.scrollBottomClearance(context, base: 24),
+                  ),
+                  itemCount: tracks.length,
+                  itemBuilder: (context, index) {
+                    final track = tracks[index];
+                    return TrackListTile(
+                      track: track,
+                      tracks: tracks,
+                      index: index,
+                      onPlay: () => player.playAll(tracks, startIndex: index),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
   }
 
   // ========== LOCAL LIBRARY LIST ==========
@@ -1044,7 +1584,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       const SizedBox(height: 3),
                       Text(
                         [
-                          isLocal ? s.localPlaylistLabel : s.cloudPlaylistLabel,
+                          isLocal
+                              ? s.localPlaylistLabel
+                              : (addonService.libraryAddonName != null
+                                  ? '${s.cloudPlaylistLabel} · ${addonService.libraryAddonName}'
+                                  : s.cloudPlaylistLabel),
                           if (lib.trackCount != null)
                             s.nSongs(lib.trackCount!),
                         ].join(' · '),
@@ -1558,4 +2102,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
     }
   }
+}
+
+class _LibrarySectionItem {
+  final String id;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color? accent;
+
+  const _LibrarySectionItem({
+    required this.id,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.accent,
+  });
 }

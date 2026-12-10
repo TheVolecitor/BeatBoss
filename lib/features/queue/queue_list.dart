@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import '../shared/universal_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -126,10 +127,12 @@ class QueueList extends StatelessWidget {
                   child: SizedBox(
                     width: large ? 60 : 50,
                     height: large ? 60 : 50,
-                    child: CachedNetworkImage(
+                    child: AppArtworkImage(
                       imageUrl: track.displayImage,
                       fit: BoxFit.cover,
-                      memCacheWidth: 200,
+                      memCacheWidth: ((large ? 60 : 50) *
+                              MediaQuery.devicePixelRatioOf(context))
+                          .round(),
                       placeholder: (_, __) =>
                           Container(color: scheme.surfaceContainerHighest),
                       errorWidget: (_, __, ___) => Container(
@@ -164,7 +167,7 @@ class QueueList extends StatelessWidget {
                 IconButton(
                   icon: const Icon(Icons.remove_circle_outline),
                   color: scheme.error,
-                  tooltip: s.unlikeRemove,
+                  tooltip: s.removeFromQueue,
                   onPressed: () => player.removeFromQueue(index),
                 ),
                 if (large)

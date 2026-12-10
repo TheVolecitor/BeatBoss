@@ -1,9 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'universal_image.dart';
 
 import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/liquid_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 
 /// A pair of colours picked from [seed], so the same title always gets the
@@ -25,14 +26,14 @@ List<Color> placeholderColors(String seed) {
 class CoverArt extends StatelessWidget {
   final String? imageUrl;
   final String seed;
-  final int cacheWidth;
+  final int? cacheWidth;
   final double iconSize;
 
   const CoverArt({
     super.key,
     required this.imageUrl,
     required this.seed,
-    this.cacheWidth = 300,
+    this.cacheWidth,
     this.iconSize = 40,
   });
 
@@ -56,12 +57,13 @@ class CoverArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = imageUrl;
     if (url == null || url.isEmpty) return _placeholder();
-    return CachedNetworkImage(
+    return AppArtworkImage(
       imageUrl: url,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
-      memCacheWidth: cacheWidth,
+      memCacheWidth: cacheWidth ??
+          (MediaCard.width * MediaQuery.devicePixelRatioOf(context)).round(),
       placeholder: (_, __) => _placeholder(),
       errorWidget: (_, __, ___) => _placeholder(),
     );
@@ -102,23 +104,14 @@ class MediaCard extends StatelessWidget {
         context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardRadiusValue = switch (uiStyle) {
-      AppUiStyle.beatboss || AppUiStyle.liquid => 12.0,
-      AppUiStyle.aurora => 16.0,
+      AppUiStyle.beatboss => 12.0,
+      AppUiStyle.aurora || AppUiStyle.liquid => 16.0,
       AppUiStyle.mornye => MornyeTheme.radiusCover,
       AppUiStyle.monolith => 0.0,
     };
     final radius = BorderRadius.circular(circle ? width : cardRadiusValue);
 
-    return RepaintBoundary(
-      child: SizedBox(
-        width: width,
-        child: GestureDetector(
-        onSecondaryTapUp: onSecondaryTapUp,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(12),
-        child: Column(
+    final cardContent = Column(
           crossAxisAlignment:
               circle ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           children: [
@@ -135,7 +128,13 @@ class MediaCard extends StatelessWidget {
                                 color: MornyeTheme.hairlineBorder(isDark),
                                 width: 0.6,
                               )
-                            : null,
+                            : uiStyle == AppUiStyle.liquid
+                                ? Border.all(
+                                    color: LiquidGlassTheme.hairlineBorder(
+                                        isDark),
+                                    width: 0.6,
+                                  )
+                                : null,
                         boxShadow: uiStyle == AppUiStyle.aurora
                             ? [
                                 BoxShadow(
@@ -188,9 +187,34 @@ class MediaCard extends StatelessWidget {
                 style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
               ),
           ],
+        );
+
+    return RepaintBoundary(
+      child: SizedBox(
+        width: width,
+        child: GestureDetector(
+          onSecondaryTapUp: onSecondaryTapUp,
+          child: uiStyle == AppUiStyle.liquid && !circle
+              ? LiquidGlassTheme.glassSurface(
+                  radius: 16.0,
+                  padding: const EdgeInsets.all(8),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: onTap,
+                      onLongPress: onLongPress,
+                      borderRadius: BorderRadius.circular(12),
+                      child: cardContent,
+                    ),
+                  ),
+                )
+              : InkWell(
+                  onTap: onTap,
+                  onLongPress: onLongPress,
+                  borderRadius: BorderRadius.circular(12),
+                  child: cardContent,
+                ),
         ),
-        ),
-      ),
       ),
     );
   }

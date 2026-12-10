@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'universal_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/liquid_theme.dart';
+import '../../core/theme/monolith_theme.dart';
 import '../../core/services/local_library_service.dart';
 
 import '../../core/services/audio_player_service.dart';
@@ -103,84 +105,47 @@ class TrackListTile extends StatelessWidget {
           )
         : BorderRadius.circular(effectiveRadius);
 
-    return RepaintBoundary(
-      child: GestureDetector(
-        onSecondaryTapUp: (details) =>
-            _showContextMenu(context, details.globalPosition, localLibrary),
-      child: Container(
-        margin: EdgeInsets.symmetric(
-            vertical: (isCompact || uiStyle == AppUiStyle.mornye) ? 0 : 4),
-        decoration: uiStyle == AppUiStyle.mornye
-            ? BoxDecoration(
-                color: isSelected
-                    ? Theme.of(context)
-                        .colorScheme
-                        .primary
-                        .withValues(alpha: 0.12)
-                    : isCurrentTrack
-                        ? (isDark
-                            ? Colors.white.withValues(alpha: 0.06)
-                            : Colors.black.withValues(alpha: 0.04))
-                        : Colors.transparent,
-                border: Border(
-                  bottom: BorderSide(
-                    color: (isDark ? Colors.white : Colors.black)
-                        .withValues(alpha: isDark ? 0.08 : 0.07),
-                    width: 0.5,
-                  ),
-                ),
-              )
-            : BoxDecoration(
-                color: isSelected
-                    ? AppTheme.primaryGreen.withValues(alpha: 0.14)
-                    : isCurrentTrack
-                        ? (isDark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : Colors.black.withValues(alpha: 0.05))
-                        : (uiStyle == AppUiStyle.aurora
-                            ? Theme.of(context).colorScheme.surfaceContainerHigh
-                            : AppTheme.cardBackground(isDark, uiStyle)),
-                borderRadius: tileRadius,
-                border: isSelected
-                    ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
-                    : isCurrentTrack
-                        ? Border.all(
-                            color: AppTheme.primaryGreen.withValues(alpha: 0.3),
-                            width: 1)
-                        : uiStyle == AppUiStyle.liquid
-                            ? Border.all(
-                                color: LiquidGlassTheme.hairlineBorder(isDark),
-                                width: 0.6)
-                            : null,
-              ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                dense: isCompact,
-                visualDensity:
-                    isCompact ? const VisualDensity(vertical: -2) : null,
-                contentPadding: EdgeInsets.symmetric(
-                    horizontal: 12, vertical: isCompact ? 0 : 4),
-                leading: isSelectionMode
-                ? Checkbox(
-                    value: isSelected,
-                    activeColor: AppTheme.primaryGreen,
-                    checkColor: Colors.black,
-                    onChanged: (_) => onToggleSelect?.call(),
-                  )
-                : (uiSettings.showArt
+    void handleTap() {
+      if (isSelectionMode) {
+        onToggleSelect?.call();
+        return;
+      }
+      if (isCurrentTrack) {
+        player.togglePlayPause();
+      } else {
+        (onPlay ?? () => player.playSingleTrack(track))();
+      }
+    }
+
+    final leadingWidget = isSelectionMode
+        ? Checkbox(
+            value: isSelected,
+            activeColor: AppTheme.primaryGreen,
+            checkColor: Colors.black,
+            onChanged: (_) => onToggleSelect?.call(),
+          )
+        : (uiSettings.showArt
             ? Stack(
                 children: [
-                  _buildLeading(track, size: isCompact ? 38 : 50),
+                  _buildLeading(
+                    track,
+                    size: isCompact
+                        ? 38
+                        : (uiStyle == AppUiStyle.monolith ? 44 : 50),
+                    radius: uiStyle == AppUiStyle.monolith
+                        ? 0
+                        : (uiStyle == AppUiStyle.liquid ? 10 : 6),
+                  ),
                   if (isPlaying)
                     Positioned.fill(
                       child: Container(
                         decoration: BoxDecoration(
                           color: Colors.black38,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(
+                            uiStyle == AppUiStyle.monolith
+                                ? 0
+                                : (uiStyle == AppUiStyle.liquid ? 10 : 6),
+                          ),
                         ),
                         child: Center(
                           child: _MusicVisualizer(
@@ -196,20 +161,47 @@ class TrackListTile extends StatelessWidget {
                 ? const SizedBox(
                     width: 28,
                     child: Center(
-                      child: _MusicVisualizer(
-                          color: Colors.white, size: 20),
+                      child:
+                          _MusicVisualizer(color: Colors.white, size: 20),
                     ),
                   )
-                : null)),
+                : null));
+
+    final tileContent = Material(
+      type: MaterialType.transparency,
+      child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (uiStyle == AppUiStyle.liquid)
+                RepaintBoundary(
+                  child: GlassListTile(
+                    contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12, vertical: isCompact ? 2 : 6),
+                  leading: leadingWidget,
+                  onTap: handleTap,
         title: Row(
           children: [
             Expanded(
               child: MarqueeText(
-                track.title,
-                style: TextStyle(
-                  fontWeight: isCurrentTrack ? FontWeight.bold : FontWeight.w600,
-                  color: isCurrentTrack ? AppTheme.primaryGreen : (isDark ? Colors.white : Colors.black87),
-                ),
+                uiStyle == AppUiStyle.monolith
+                    ? track.title.toUpperCase()
+                    : track.title,
+                style: uiStyle == AppUiStyle.monolith
+                    ? MonolithTheme.displayStyle(
+                        isDark: isDark,
+                        fontSize: 14,
+                        letterSpacing: 0.5,
+                        color: isCurrentTrack
+                            ? Theme.of(context).colorScheme.primary
+                            : (isDark ? Colors.white : Colors.black87),
+                      )
+                    : TextStyle(
+                        fontWeight:
+                            isCurrentTrack ? FontWeight.bold : FontWeight.w600,
+                        color: isCurrentTrack
+                            ? AppTheme.primaryGreen
+                            : (isDark ? Colors.white : Colors.black87),
+                      ),
               ),
             ),
             if (uiSettings.showBadges && track.isHiRes) ...[
@@ -235,10 +227,25 @@ class TrackListTile extends StatelessWidget {
           children: [
             Flexible(
               child: MarqueeText(
-                track.artist,
-                style: TextStyle(
-                  color: isCurrentTrack ? AppTheme.primaryGreen.withOpacity(0.7) : (isDark ? Colors.white54 : Colors.black54),
-                ),
+                uiStyle == AppUiStyle.monolith
+                    ? track.artist.toUpperCase()
+                    : track.artist,
+                style: uiStyle == AppUiStyle.monolith
+                    ? MonolithTheme.monoStyle(
+                        isDark: isDark,
+                        fontSize: 11,
+                        color: isCurrentTrack
+                            ? Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: 0.75)
+                            : MonolithTheme.mutedText(isDark),
+                      )
+                    : TextStyle(
+                        color: isCurrentTrack
+                            ? AppTheme.primaryGreen.withOpacity(0.7)
+                            : (isDark ? Colors.white54 : Colors.black54),
+                      ),
               ),
             ),
             if (showInfoText && track.infoText != null && track.infoText!.isNotEmpty) ...[
@@ -269,24 +276,79 @@ class TrackListTile extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // Play/Pause toggle or just play
-            IconButton(
-              icon: Icon(
-                isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
-                color: AppTheme.primaryGreen,
+            if (uiStyle == AppUiStyle.monolith)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Material(
+                  color: Theme.of(context).colorScheme.primary,
+                  child: InkWell(
+                    onTap: () {
+                      if (isCurrentTrack) {
+                        player.togglePlayPause();
+                      } else {
+                        (onPlay ?? () => player.playSingleTrack(track))();
+                      }
+                    },
+                    child: SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(
+                        isPlaying ? Icons.pause : Icons.play_arrow,
+                        color: Colors.black,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else if (uiStyle == AppUiStyle.liquid)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Material(
+                  color: AppTheme.primaryGreen.withValues(alpha: 0.14),
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      if (isCurrentTrack) {
+                        player.togglePlayPause();
+                      } else {
+                        (onPlay ?? () => player.playSingleTrack(track))();
+                      }
+                    },
+                    child: SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: Icon(
+                        isPlaying
+                            ? CupertinoIcons.pause_fill
+                            : CupertinoIcons.play_fill,
+                        color: AppTheme.primaryGreen,
+                        size: 14,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              IconButton(
+                icon: Icon(
+                  isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
+                  color: AppTheme.primaryGreen,
+                ),
+                iconSize: 24,
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                onPressed: () {
+                  if (isCurrentTrack) {
+                    player.togglePlayPause();
+                  } else {
+                    (onPlay ?? () => player.playSingleTrack(track))();
+                  }
+                },
+                tooltip: isPlaying ? s.pauseLabel : s.playLabel,
               ),
-              iconSize: 24,
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              onPressed: () {
-                if (isCurrentTrack) {
-                  player.togglePlayPause();
-                } else {
-                  (onPlay ?? () => player.playSingleTrack(track))();
-                }
-              },
-              tooltip: isPlaying ? s.pauseLabel : s.playLabel,
-            ),
             _buildDownloadButton(context, track),
             // More menu
             SizedBox(
@@ -387,18 +449,212 @@ class TrackListTile extends StatelessWidget {
             ),
           ],
         ),
-        onTap: () {
-          if (isSelectionMode) {
-            onToggleSelect?.call();
-            return;
-          }
-          if (isCurrentTrack) {
-            player.togglePlayPause();
-          } else {
-            (onPlay ?? () => player.playSingleTrack(track))();
-          }
-        },
-      ),
+                ),
+                )
+              else
+                ListTile(
+                  dense: isCompact,
+                  visualDensity:
+                      isCompact ? const VisualDensity(vertical: -2) : null,
+                  contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12, vertical: isCompact ? 0 : 4),
+                  leading: leadingWidget,
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: MarqueeText(
+                          uiStyle == AppUiStyle.monolith
+                              ? track.title.toUpperCase()
+                              : track.title,
+                          style: uiStyle == AppUiStyle.monolith
+                              ? MonolithTheme.displayStyle(
+                                  isDark: isDark,
+                                  fontSize: 14,
+                                  letterSpacing: 0.5,
+                                  color: isCurrentTrack
+                                      ? Theme.of(context).colorScheme.primary
+                                      : (isDark
+                                          ? Colors.white
+                                          : Colors.black87),
+                                )
+                              : TextStyle(
+                                  fontWeight: isCurrentTrack
+                                      ? FontWeight.bold
+                                      : FontWeight.w600,
+                                  color: isCurrentTrack
+                                      ? AppTheme.primaryGreen
+                                      : (isDark
+                                          ? Colors.white
+                                          : Colors.black87),
+                                ),
+                        ),
+                      ),
+                      if (uiSettings.showBadges && track.isHiRes) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryGreen,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text('Hi-Res',
+                              style: TextStyle(
+                                color: Colors.black,
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                              )),
+                        ),
+                      ],
+                    ],
+                  ),
+                  subtitle: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: MarqueeText(
+                          uiStyle == AppUiStyle.monolith
+                              ? track.artist.toUpperCase()
+                              : track.artist,
+                          style: uiStyle == AppUiStyle.monolith
+                              ? MonolithTheme.monoStyle(
+                                  isDark: isDark,
+                                  fontSize: 11,
+                                  color: isCurrentTrack
+                                      ? Theme.of(context)
+                                          .colorScheme
+                                          .primary
+                                          .withValues(alpha: 0.75)
+                                      : MonolithTheme.mutedText(isDark),
+                                )
+                              : TextStyle(
+                                  color: isCurrentTrack
+                                      ? AppTheme.primaryGreen
+                                          .withValues(alpha: 0.7)
+                                      : (isDark
+                                          ? Colors.white54
+                                          : Colors.black54),
+                                ),
+                        ),
+                      ),
+                      if (showInfoText &&
+                          track.infoText != null &&
+                          track.infoText!.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: isDark ? Colors.white10 : Colors.black12,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              track.infoText!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? Colors.white54 : Colors.black54,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (uiStyle == AppUiStyle.monolith)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Material(
+                            color: Theme.of(context).colorScheme.primary,
+                            child: InkWell(
+                              onTap: () {
+                                if (isCurrentTrack) {
+                                  player.togglePlayPause();
+                                } else {
+                                  (onPlay ??
+                                      () => player.playSingleTrack(track))();
+                                }
+                              },
+                              child: SizedBox(
+                                width: 36,
+                                height: 36,
+                                child: Icon(
+                                  isPlaying ? Icons.pause : Icons.play_arrow,
+                                  color: Colors.black,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        IconButton(
+                          icon: Icon(
+                            isPlaying
+                                ? Icons.pause_circle_filled
+                                : Icons.play_circle_fill,
+                            color: AppTheme.primaryGreen,
+                          ),
+                          iconSize: 24,
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          constraints:
+                              const BoxConstraints(minWidth: 32, minHeight: 32),
+                          onPressed: () {
+                            if (isCurrentTrack) {
+                              player.togglePlayPause();
+                            } else {
+                              (onPlay ?? () => player.playSingleTrack(track))();
+                            }
+                          },
+                          tooltip: isPlaying ? s.pauseLabel : s.playLabel,
+                        ),
+                      _buildDownloadButton(context, track),
+                      SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: PopupMenuButton<String>(
+                          padding: EdgeInsets.zero,
+                          iconSize: 20,
+                          icon: Icon(Icons.more_vert,
+                              color: isDark ? Colors.white54 : Colors.black45),
+                          onSelected: (value) =>
+                              _handleMenuAction(context, value),
+                          itemBuilder: (ctx) {
+                            final menuStrings = AppStrings.of(ctx);
+                            return [
+                              ...trackMenuItems(
+                                  includeDownload: false, strings: menuStrings),
+                              PopupMenuItem(
+                                  value: localLibrary.isFavourite(track.id)
+                                      ? 'unlike'
+                                      : 'like',
+                                  child: Text(localLibrary.isFavourite(track.id)
+                                      ? menuStrings.unlikeRemove
+                                      : menuStrings.likeTrack)),
+                              if (onRemove != null)
+                                PopupMenuItem(
+                                  value: 'remove',
+                                  child: Text(
+                                      removeLabel ??
+                                          menuStrings.removeFromLibrary,
+                                      style:
+                                          const TextStyle(color: Colors.red)),
+                                ),
+                            ];
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  onTap: handleTap,
+                ),
               if (isCompact && !isLast)
                 Divider(
                   height: 0.5,
@@ -410,8 +666,93 @@ class TrackListTile extends StatelessWidget {
                 ),
             ],
           ),
-      ),
-      ),
+      );
+
+    return RepaintBoundary(
+      child: GestureDetector(
+        onSecondaryTapUp: (details) =>
+            _showContextMenu(context, details.globalPosition, localLibrary),
+        child: uiStyle == AppUiStyle.liquid
+            ? Padding(
+                padding: EdgeInsets.symmetric(vertical: isCompact ? 0 : 4),
+                child: LiquidGlassTheme.glassSurface(
+                  radius: isCompact ? 0.0 : effectiveRadius,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? AppTheme.primaryGreen.withValues(alpha: 0.14)
+                          : isCurrentTrack
+                              ? (isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : Colors.black.withValues(alpha: 0.05))
+                              : Colors.transparent,
+                      borderRadius: tileRadius,
+                      border: isSelected
+                          ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
+                          : isCurrentTrack
+                              ? Border.all(
+                                  color: AppTheme.primaryGreen
+                                      .withValues(alpha: 0.35),
+                                  width: 1)
+                              : null,
+                    ),
+                    child: tileContent,
+                  ),
+                ),
+              )
+            : Container(
+                margin: EdgeInsets.symmetric(
+                    vertical:
+                        (isCompact || uiStyle == AppUiStyle.mornye) ? 0 : 4),
+                decoration: uiStyle == AppUiStyle.mornye
+                    ? BoxDecoration(
+                        color: isSelected
+                            ? Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: 0.12)
+                            : isCurrentTrack
+                                ? (isDark
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : Colors.black.withValues(alpha: 0.04))
+                                : Colors.transparent,
+                        border: Border(
+                          bottom: BorderSide(
+                            color: (isDark ? Colors.white : Colors.black)
+                                .withValues(alpha: isDark ? 0.08 : 0.07),
+                            width: 0.5,
+                          ),
+                        ),
+                      )
+                    : BoxDecoration(
+                        color: isSelected
+                            ? AppTheme.primaryGreen.withValues(alpha: 0.14)
+                            : isCurrentTrack
+                                ? (isDark
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : Colors.black.withValues(alpha: 0.05))
+                                : (uiStyle == AppUiStyle.aurora
+                                    ? Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerHigh
+                                    : AppTheme.cardBackground(isDark, uiStyle)),
+                        borderRadius: tileRadius,
+                        border: isSelected
+                            ? Border.all(
+                                color: AppTheme.primaryGreen, width: 1.2)
+                            : isCurrentTrack
+                                ? Border.all(
+                                    color: AppTheme.primaryGreen
+                                        .withValues(alpha: 0.3),
+                                    width: 1)
+                                : uiStyle == AppUiStyle.monolith
+                                    ? Border.all(
+                                        color: MonolithTheme.border(isDark),
+                                        width: 1)
+                                    : null,
+                      ),
+                child: tileContent,
+              ),
       ),
     );
   }
@@ -573,22 +914,25 @@ class TrackListTile extends StatelessWidget {
   }
 
   // ... (existing helper methods remain the same)
-  Widget _buildLeading(Track track, {double size = 50}) {
+  Widget _buildLeading(Track track, {double size = 50, double radius = 6}) {
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(radius),
         color: Colors.grey[800],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(radius),
         child: track.albumCover != null && track.albumCover!.isNotEmpty
-            ? CachedNetworkImage(
-                imageUrl: track.albumCover!,
-                fit: BoxFit.cover,
-                memCacheWidth: size <= 40 ? 120 : 200,
-                errorWidget: (_, __, ___) => const Icon(Icons.music_note),
+            ? Builder(
+                builder: (ctx) => AppArtworkImage(
+                  imageUrl: track.albumCover!,
+                  fit: BoxFit.cover,
+                  memCacheWidth:
+                      (size * MediaQuery.devicePixelRatioOf(ctx)).round(),
+                  errorWidget: (_, __, ___) => const Icon(Icons.music_note),
+                ),
               )
             : Icon(
                 Icons.music_note,

@@ -1092,6 +1092,8 @@ class AddonService extends ChangeNotifier {
     }
   }
 
+  String? get libraryAddonName => _getLibraryManifest()?.name;
+
   Future<List<MusicLibrary>> getLibraries() async {
     final manifest = _getLibraryManifest();
     if (manifest == null) return [];

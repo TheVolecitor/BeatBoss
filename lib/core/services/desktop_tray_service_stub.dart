@@ -16,6 +16,9 @@ class DesktopTrayService extends ChangeNotifier {
   Future<void> exitMiniPlayer() async {}
   Future<void> toggleMiniPlayer() async {}
   void startDragging() {}
+  Future<void> minimizeWindow() async {}
+  Future<void> toggleMaximizeWindow() async {}
+  Future<void> closeWindow() async {}
   void startResizingLeft() {}
   void startResizingRight() {}
   Future<void> hideToTray() async {}

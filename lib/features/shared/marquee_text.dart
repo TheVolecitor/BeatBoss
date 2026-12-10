@@ -30,6 +30,7 @@ class _MarqueeTextState extends State<MarqueeText>
     with SingleTickerProviderStateMixin {
   late final AnimationController _anim = AnimationController(vsync: this);
   int _runToken = 0;
+  bool _isLooping = false;
   double _lastMaxExtent = 0;
   double? _cachedTextWidth;
   double? _cachedTextHeight;
@@ -47,7 +48,13 @@ class _MarqueeTextState extends State<MarqueeText>
   @override
   void didUpdateWidget(covariant MarqueeText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text || oldWidget.style != widget.style) {
+    final textChanged = oldWidget.text != widget.text;
+    final metricsChanged =
+        oldWidget.style?.fontSize != widget.style?.fontSize ||
+            oldWidget.style?.fontFamily != widget.style?.fontFamily ||
+            oldWidget.style?.fontWeight != widget.style?.fontWeight ||
+            oldWidget.style?.letterSpacing != widget.style?.letterSpacing;
+    if (textChanged || metricsChanged) {
       _runToken++;
       _lastMaxExtent = 0;
       _cachedTextWidth = null;
@@ -58,36 +65,59 @@ class _MarqueeTextState extends State<MarqueeText>
   }
 
   void _scheduleLoop(double maxExtent) {
-    if ((maxExtent - _lastMaxExtent).abs() < 1.0 && _runToken > 0) return;
+    if (!mounted || widget.velocity <= 0 || maxExtent <= 1.0) return;
+    if (!TickerMode.of(context)) {
+      _runToken++;
+      _anim.stop();
+      _anim.value = 0.0;
+      return;
+    }
+    if ((maxExtent - _lastMaxExtent).abs() < 1.0 &&
+        (_isLooping || _runToken > 0)) {
+      return;
+    }
     _lastMaxExtent = maxExtent;
     final token = ++_runToken;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loop(token, maxExtent));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && token == _runToken && !_isLooping) {
+        _loop(token, maxExtent);
+      }
+    });
   }
 
   Future<void> _loop(int token, double maxExtent) async {
-    while (mounted && token == _runToken && maxExtent > 1.0) {
-      await Future.delayed(widget.pauseDuration);
-      if (!mounted || token != _runToken) return;
+    if (_isLooping) return;
+    _isLooping = true;
+    try {
+      while (mounted &&
+          token == _runToken &&
+          maxExtent > 1.0 &&
+          TickerMode.of(context)) {
+        await Future.delayed(widget.pauseDuration);
+        if (!mounted || token != _runToken || !TickerMode.of(context)) return;
 
-      final scrollMs =
-          ((maxExtent / widget.velocity) * 1000).round().clamp(1200, 12000);
-      _anim.duration = Duration(milliseconds: scrollMs);
-      try {
-        await _anim.forward(from: 0.0).orCancel;
-      } on TickerCanceled {
-        return;
+        final scrollMs =
+            ((maxExtent / widget.velocity) * 1000).round().clamp(1200, 12000);
+        _anim.duration = Duration(milliseconds: scrollMs);
+        try {
+          await _anim.forward(from: 0.0).orCancel;
+        } on TickerCanceled {
+          return;
+        }
+        if (!mounted || token != _runToken || !TickerMode.of(context)) return;
+
+        await Future.delayed(const Duration(milliseconds: 1200));
+        if (!mounted || token != _runToken || !TickerMode.of(context)) return;
+
+        _anim.duration = const Duration(milliseconds: 450);
+        try {
+          await _anim.animateBack(0.0, curve: Curves.easeOut).orCancel;
+        } on TickerCanceled {
+          return;
+        }
       }
-      if (!mounted || token != _runToken) return;
-
-      await Future.delayed(const Duration(milliseconds: 1200));
-      if (!mounted || token != _runToken) return;
-
-      _anim.duration = const Duration(milliseconds: 450);
-      try {
-        await _anim.animateBack(0.0, curve: Curves.easeOut).orCancel;
-      } on TickerCanceled {
-        return;
-      }
+    } finally {
+      _isLooping = false;
     }
   }
 

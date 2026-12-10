@@ -97,6 +97,18 @@ class EqualizerEffect extends AudioEffect {
   });
 }
 
+class LoudnormEffect extends AudioEffect {
+  final double i;
+  final double lra;
+  final double tp;
+  const LoudnormEffect({
+    super.enabled = true,
+    this.i = -24.0,
+    this.lra = 7.0,
+    this.tp = -2.0,
+  });
+}
+
 sealed class MediaSessionArtwork {
   const MediaSessionArtwork();
   static const MediaSessionArtwork embedded = _EmbeddedArtwork();

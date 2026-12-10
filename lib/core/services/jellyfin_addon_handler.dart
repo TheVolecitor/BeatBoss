@@ -15,7 +15,7 @@ import 'user_addon_handler.dart';
 class JellyfinAddonHandler extends UserAddonHandler {
   static const String addonId = 'com.beatboss.jellyfin';
   static const String _authHeader =
-      'MediaBrowser Client="BeatBoss", Device="BeatBoss", DeviceId="beatboss-client", Version="2.0.4"';
+      'MediaBrowser Client="BeatBoss", Device="BeatBoss", DeviceId="beatboss-client", Version="2.0.5"';
 
   final SettingsService _settings;
   final Dio _dio;

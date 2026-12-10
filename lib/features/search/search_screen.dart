@@ -99,8 +99,14 @@ class SearchScreenState extends State<SearchScreen> {
     final addonService = context.watch<AddonService>();
     final isDark = settings.isDarkMode;
 
+    final topInset = MediaQuery.paddingOf(context).top;
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        topInset > 14 ? topInset + 6 : 20,
+        20,
+        20,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -497,37 +503,74 @@ class SearchScreenState extends State<SearchScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Text(
-                AppStrings.of(context).recentSearches,
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      AppStrings.of(context).recentSearches,
+                      style: TextStyle(
+                        color: isDark ? Colors.white : Colors.black,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => history.clearSearchHistory(),
+                    child: Text(
+                      'Clear',
+                      style: TextStyle(
+                        color: isDark ? Colors.white54 : Colors.black54,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             Expanded(
               child: context.read<SettingsService>().uiStyle == AppUiStyle.liquid
                   ? ListView(
+                      padding: EdgeInsets.only(
+                        bottom: LiquidGlassTheme.scrollBottomClearance(context,
+                            base: 16),
+                      ),
                       children: [
-                        GlassGroupedSection(
-                          surfaceStyle: GlassSurfaceStyle.solid,
-                          margin: EdgeInsets.zero,
-                          children: [
-                            for (final term in recents)
-                              GlassListTile(
-                                leading: const Icon(CupertinoIcons.clock),
+                        RepaintBoundary(
+                          child: GlassGroupedSection(
+                            surfaceStyle: GlassSurfaceStyle.solid,
+                            margin: EdgeInsets.zero,
+                            children: [
+                              for (final term in recents)
+                                GlassListTile(
+                                  leading: const Icon(CupertinoIcons.clock),
                                 title: Text(term),
-                                trailing: IconButton(
-                                  icon: Icon(
-                                    CupertinoIcons.arrow_up_left,
-                                    size: 16,
-                                    color: isDark
-                                        ? Colors.white38
-                                        : Colors.black38,
-                                  ),
-                                  onPressed: () =>
-                                      _searchController.text = term,
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      icon: Icon(
+                                        CupertinoIcons.arrow_up_left,
+                                        size: 16,
+                                        color: isDark
+                                            ? Colors.white38
+                                            : Colors.black38,
+                                      ),
+                                      onPressed: () =>
+                                          _searchController.text = term,
+                                    ),
+                                    IconButton(
+                                      icon: Icon(
+                                        CupertinoIcons.xmark,
+                                        size: 15,
+                                        color: isDark
+                                            ? Colors.white38
+                                            : Colors.black38,
+                                      ),
+                                      onPressed: () =>
+                                          history.removeSearch(term),
+                                    ),
+                                  ],
                                 ),
                                 onTap: () {
                                   _searchController.text = term;
@@ -535,6 +578,7 @@ class SearchScreenState extends State<SearchScreen> {
                                 },
                               ),
                           ],
+                        ),
                         ),
                       ],
                     )
@@ -552,9 +596,17 @@ class SearchScreenState extends State<SearchScreen> {
                         _searchController.text = term;
                         _search(term);
                       },
-                      trailing: IconButton(
-                          icon: Icon(Icons.north_west, size: 16, color: isDark ? Colors.white30 : Colors.black26),
-                          onPressed: () { _searchController.text = term; }),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                              icon: Icon(Icons.north_west, size: 16, color: isDark ? Colors.white30 : Colors.black26),
+                              onPressed: () { _searchController.text = term; }),
+                          IconButton(
+                              icon: Icon(Icons.close_rounded, size: 17, color: isDark ? Colors.white30 : Colors.black26),
+                              onPressed: () => history.removeSearch(term)),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -739,6 +791,12 @@ class SearchScreenState extends State<SearchScreen> {
             ),
           ),
         ],
+        if (context.read<SettingsService>().uiStyle == AppUiStyle.liquid)
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: LiquidGlassTheme.scrollBottomClearance(context),
+            ),
+          ),
       ],
       ),
     );
@@ -948,7 +1006,14 @@ class SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 ],
-                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: context.read<SettingsService>().uiStyle ==
+                            AppUiStyle.liquid
+                        ? LiquidGlassTheme.scrollBottomClearance(context)
+                        : 24,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1070,7 +1135,14 @@ class SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 ],
-                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: context.read<SettingsService>().uiStyle ==
+                            AppUiStyle.liquid
+                        ? LiquidGlassTheme.scrollBottomClearance(context)
+                        : 24,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1139,7 +1211,8 @@ class AddonAlbumCard extends StatelessWidget {
                 child: CachedNetworkImage(
                   imageUrl: album.artworkURL!,
                   fit: BoxFit.cover,
-                  memCacheWidth: 400,
+                  memCacheWidth:
+                      (140 * MediaQuery.devicePixelRatioOf(context)).round(),
                   placeholder: (context, url) =>
                       const Center(child: CircularProgressIndicator()),
                   errorWidget: (context, url, error) =>
@@ -1165,19 +1238,61 @@ class AddonAlbumCard extends StatelessWidget {
           ),
         );
       },
-      child: Container(
-        width: 144,
-        margin: const EdgeInsets.only(right: 14),
-        padding: uiStyle == AppUiStyle.aurora
-            ? const EdgeInsets.all(10)
-            : EdgeInsets.zero,
-        decoration: uiStyle == AppUiStyle.aurora
-            ? BoxDecoration(
-                color: scheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(20),
-              )
-            : null,
-        child: Column(
+      child: uiStyle == AppUiStyle.liquid
+          ? Container(
+              width: 144,
+              margin: const EdgeInsets.only(right: 14),
+              child: LiquidGlassTheme.glassSurface(
+                radius: 16.0,
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AspectRatio(aspectRatio: 1, child: artwork),
+                    const SizedBox(height: 8),
+                    Text(
+                      album.title,
+                      style: TextStyle(
+                          color: isDark ? Colors.white : Colors.black,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            album.artist,
+                            style: TextStyle(
+                                color: isDark
+                                    ? Colors.white54
+                                    : Colors.black45,
+                                fontSize: 12),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Container(
+              width: 144,
+              margin: const EdgeInsets.only(right: 14),
+              padding: uiStyle == AppUiStyle.aurora
+                  ? const EdgeInsets.all(10)
+                  : EdgeInsets.zero,
+              decoration: uiStyle == AppUiStyle.aurora
+                  ? BoxDecoration(
+                      color: scheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(20),
+                    )
+                  : null,
+              child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             artwork,
@@ -1269,7 +1384,8 @@ class AddonArtistCard extends StatelessWidget {
                         child: CachedNetworkImage(
                           imageUrl: artist.artworkURL!,
                           fit: BoxFit.cover,
-                          memCacheWidth: 400,
+                          memCacheWidth:
+                      (140 * MediaQuery.devicePixelRatioOf(context)).round(),
                           placeholder: (context, url) =>
                               const Center(child: CircularProgressIndicator()),
                           errorWidget: (context, url, error) =>
@@ -1335,10 +1451,72 @@ class AddonPlaylistCard extends StatelessWidget {
           ),
         );
       },
-      child: Container(
-        width: 140,
-        margin: const EdgeInsets.only(right: 15),
-        child: Column(
+      child: context.select<SettingsService, AppUiStyle>((s) => s.uiStyle) ==
+              AppUiStyle.liquid
+          ? Container(
+              width: 144,
+              margin: const EdgeInsets.only(right: 14),
+              child: LiquidGlassTheme.glassSurface(
+                radius: 16.0,
+                padding: const EdgeInsets.all(8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 1,
+                      child: Container(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.white10 : Colors.black12,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: playlist.artworkURL != null
+                            ? Hero(
+                                tag: playlist.id,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: CachedNetworkImage(
+                                    imageUrl: playlist.artworkURL!,
+                                    fit: BoxFit.cover,
+                                    memCacheWidth:
+                      (140 * MediaQuery.devicePixelRatioOf(context)).round(),
+                                    placeholder: (context, url) => const Center(
+                                        child: CircularProgressIndicator()),
+                                    errorWidget: (context, url, error) =>
+                                        const Icon(Icons.error),
+                                  ),
+                                ),
+                              )
+                            : const Icon(Icons.queue_music,
+                                size: 60, color: Colors.white24),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      playlist.title,
+                      style: TextStyle(
+                          color: isDark ? Colors.white : Colors.black,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      playlist.creator ?? 'Playlist',
+                      style: TextStyle(
+                          color: isDark ? Colors.white54 : Colors.black45,
+                          fontSize: 12),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Container(
+              width: 140,
+              margin: const EdgeInsets.only(right: 15),
+              child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
@@ -1356,7 +1534,8 @@ class AddonPlaylistCard extends StatelessWidget {
                         child: CachedNetworkImage(
                           imageUrl: playlist.artworkURL!,
                           fit: BoxFit.cover,
-                          memCacheWidth: 400,
+                          memCacheWidth:
+                      (140 * MediaQuery.devicePixelRatioOf(context)).round(),
                           placeholder: (context, url) =>
                               const Center(child: CircularProgressIndicator()),
                           errorWidget: (context, url, error) =>

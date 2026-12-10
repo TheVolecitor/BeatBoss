@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/liquid_theme.dart';
 import '../../core/theme/monolith_theme.dart';
 import 'media_card.dart';
 
@@ -36,11 +37,55 @@ class QuickPickTile extends StatelessWidget {
     final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final radius = switch (uiStyle) {
-      AppUiStyle.aurora => 14.0,
-      AppUiStyle.mornye || AppUiStyle.liquid => 10.0,
+      AppUiStyle.aurora || AppUiStyle.liquid => 14.0,
+      AppUiStyle.mornye => 10.0,
       AppUiStyle.monolith => 0.0,
       AppUiStyle.beatboss => 8.0,
     };
+
+    final rowContent = SizedBox(
+      height: height,
+      child: Row(
+        children: [
+          SizedBox(
+            width: height,
+            height: height,
+            child: CoverArt(
+                imageUrl: imageUrl,
+                seed: title,
+                cacheWidth: 150,
+                iconSize: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: playing ? scheme.primary : scheme.onSurface,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+    );
+
+    if (uiStyle == AppUiStyle.liquid) {
+      return LiquidGlassTheme.glassSurface(
+        radius: radius,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            child: rowContent,
+          ),
+        ),
+      );
+    }
 
     return Material(
       color: scheme.surfaceContainerHighest,
@@ -65,36 +110,7 @@ class QuickPickTile extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: SizedBox(
-          height: height,
-          child: Row(
-            children: [
-              SizedBox(
-                width: height,
-                height: height,
-                child: CoverArt(
-                    imageUrl: imageUrl,
-                    seed: title,
-                    cacheWidth: 150,
-                    iconSize: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: playing ? scheme.primary : scheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
-        ),
+        child: rowContent,
       ),
     );
   }

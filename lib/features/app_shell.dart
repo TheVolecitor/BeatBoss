@@ -46,7 +46,7 @@ class _AppShellState extends State<AppShell> {
   final GlobalKey<SearchScreenState> _searchKey = GlobalKey<SearchScreenState>();
   late FocusNode _appFocusNode;
   StreamSubscription? _noticeSub;
-  bool _liquidDockMinimized = false;
+  final ValueNotifier<bool> _liquidDockMinimized = ValueNotifier<bool>(false);
   Timer? _liquidDockIdleTimer;
 
   // Responsive breakpoint
@@ -109,8 +109,8 @@ class _AppShellState extends State<AppShell> {
     _resetLiquidDockIdleTimer();
     setState(() {
       _selectedIndex = index;
-      _liquidDockMinimized = false;
     });
+    _liquidDockMinimized.value = false;
     
     // Auto-focus search field if navigating to search tab
     if (index == 3) {
@@ -143,8 +143,10 @@ class _AppShellState extends State<AppShell> {
       if (!mounted) return;
       final uiStyle = context.read<SettingsService>().uiStyle;
       final hasTrack = context.read<AudioPlayerService>().currentTrack != null;
-      if (uiStyle == AppUiStyle.liquid && hasTrack && !_liquidDockMinimized) {
-        setState(() => _liquidDockMinimized = true);
+      if (uiStyle == AppUiStyle.liquid &&
+          hasTrack &&
+          !_liquidDockMinimized.value) {
+        _liquidDockMinimized.value = true;
       }
     });
   }
@@ -159,11 +161,11 @@ class _AppShellState extends State<AppShell> {
       final delta = notification.scrollDelta!;
       if (delta > 5.0 &&
           notification.metrics.pixels > 24.0 &&
-          !_liquidDockMinimized) {
-        setState(() => _liquidDockMinimized = true);
+          !_liquidDockMinimized.value) {
+        _liquidDockMinimized.value = true;
       } else if ((delta < -7.0 || notification.metrics.pixels <= 8.0) &&
-          _liquidDockMinimized) {
-        setState(() => _liquidDockMinimized = false);
+          _liquidDockMinimized.value) {
+        _liquidDockMinimized.value = false;
       }
     }
     return false;
@@ -172,6 +174,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _liquidDockIdleTimer?.cancel();
+    _liquidDockMinimized.dispose();
     _noticeSub?.cancel();
     _appFocusNode.dispose();
     super.dispose();
@@ -238,17 +241,19 @@ class _AppShellState extends State<AppShell> {
               children: [
                 Column(
                   children: [
-                    // Main content area with SafeArea
+                    // Main content area with SafeArea (mobile wraps full body;
+                    // desktop applies SafeArea only to the right-hand viewport
+                    // so the left sidebar fills flush to the top edge).
                     Expanded(
-                      child: SafeArea(
-                        bottom: false, // Don't add padding below content
-                        child: isMobile
-                            ? NotificationListener<ScrollNotification>(
+                      child: isMobile
+                          ? SafeArea(
+                              bottom: false, // Don't add padding below content
+                              child: NotificationListener<ScrollNotification>(
                                 onNotification: _handleMobileScrollNotification,
                                 child: _buildMobileLayout(isDark),
-                              )
-                            : _buildDesktopLayout(isDark),
-                      ),
+                              ),
+                            )
+                          : _buildDesktopLayout(isDark),
                     ),
                     // Player bar at bottom - sits flush (Liquid mobile uses dynamic dock)
                     if (!(isMobile && settings.uiStyle == AppUiStyle.liquid))
@@ -257,10 +262,22 @@ class _AppShellState extends State<AppShell> {
                 ),
                 // Overlay for Background Imports
                 _buildBackgroundImportOverlay(),
+                // Liquid Glass mobile dock floats in Stack so its collapse/expand
+                // animation never mutates Scaffold bottom inset or interrupts scroll.
+                if (isMobile && settings.uiStyle == AppUiStyle.liquid)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _buildBottomNav(isDark) ?? const SizedBox.shrink(),
+                  ),
               ],
             ),
-            // Bottom nav for mobile only
-            bottomNavigationBar: isMobile ? _buildBottomNav(isDark) : null,
+            // Bottom nav for non-Liquid mobile only
+            bottomNavigationBar:
+                (isMobile && settings.uiStyle != AppUiStyle.liquid)
+                    ? _buildBottomNav(isDark)
+                    : null,
           ),
         ),
       ),
@@ -355,9 +372,10 @@ class _AppShellState extends State<AppShell> {
       color: AppTheme.shellBackground(isDark, uiStyle),
       child: Row(
         children: [
-          // Sidebar
+          // Sidebar (flush to top edge)
           _buildSidebar(isDark, uiStyle),
-          // Main viewport
+          // Main viewport (backgrounds/blooms fill to y=0; individual headers/controls
+          // use MediaQuery.padding.top / SafeArea to clear the caption buttons)
           Expanded(
             child: SlideIndexedStack(
               index: _selectedIndex,
@@ -864,128 +882,118 @@ class _AppShellState extends State<AppShell> {
     ];
 
     final hasTrack = currentTrack != null;
-    final isMinimized = _liquidDockMinimized;
     final expandedHeight = hasTrack ? 128.0 : 62.0;
     const minimizedHeight = 58.0;
 
-    return TweenAnimationBuilder<double>(
+    return ValueListenableBuilder<bool>(
+      valueListenable: _liquidDockMinimized,
+      builder: (context, isMinimized, _) => TweenAnimationBuilder<double>(
       tween: Tween<double>(end: isMinimized ? 1.0 : 0.0),
-      duration: const Duration(milliseconds: 340),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 360),
+      curve: Curves.easeInOutCubicEmphasized,
       builder: (context, t, _) {
         final dockHeight =
             ui.lerpDouble(expandedHeight, minimizedHeight, t) ?? expandedHeight;
         final miniLeft = hasTrack ? (ui.lerpDouble(0.0, 68.0, t) ?? 0.0) : 0.0;
         final miniBottom =
             hasTrack ? (ui.lerpDouble(70.0, 0.0, t) ?? 0.0) : 0.0;
-        final tabSlideY = 84.0 * t;
-        final homeSlideY = 72.0 * (1.0 - t);
+        final showCompactBtn = t >= 0.85;
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {},
           child: Padding(
             padding: EdgeInsets.fromLTRB(12, 6, 12, bottomInset + 10),
-            child: SizedBox(
-              height: dockHeight,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 62,
-                    child: Visibility(
-                      visible: t < 0.98,
-                      maintainState: true,
-                      child: IgnorePointer(
-                        ignoring: t > 0.45,
-                        child: Transform.translate(
-                          offset: Offset(0, tabSlideY),
-                          child: Transform.scale(
-                            scale: ui.lerpDouble(1.0, 0.88, t) ?? 1.0,
-                            alignment: Alignment.centerLeft,
-                            child: GlassTabBar.bottom(
-                              verticalPadding: 0,
-                              horizontalPadding: 0,
-                              selectedIndex: safeTab,
-                              onTabSelected: (tabIdx) =>
-                                  _onNavTap(navIndices[tabIdx]),
-                              tabs: [
-                                GlassTab(
-                                  icon: const Icon(CupertinoIcons.house_fill),
-                                  label: s.home,
-                                ),
-                                GlassTab(
-                                  icon: const Icon(
-                                      CupertinoIcons.music_albums_fill),
-                                  label: s.library,
-                                ),
-                                GlassTab(
-                                  icon: const Icon(CupertinoIcons.search),
-                                  label: s.search,
-                                ),
-                                GlassTab(
-                                  icon: const Icon(
-                                      CupertinoIcons.gear_alt_fill),
-                                  label: s.settings,
-                                ),
-                              ],
-                            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final maxWidth = constraints.maxWidth;
+                final pillWidth =
+                    ui.lerpDouble(maxWidth, 58.0, t) ?? maxWidth;
+                final pillHeight = ui.lerpDouble(62.0, 58.0, t) ?? 62.0;
+                final pillRadius = ui.lerpDouble(31.0, 29.0, t) ?? 31.0;
+
+                final tabBar = GlassTabBar.bottom(
+                  verticalPadding: 0,
+                  horizontalPadding: 0,
+                  selectedIndex: safeTab,
+                  onTabSelected: (tabIdx) => _onNavTap(navIndices[tabIdx]),
+                  tabs: [
+                    GlassTab(
+                      icon: const Icon(CupertinoIcons.house_fill),
+                      label: s.home,
+                    ),
+                    GlassTab(
+                      icon: const Icon(CupertinoIcons.music_albums_fill),
+                      label: s.library,
+                    ),
+                    GlassTab(
+                      icon: const Icon(CupertinoIcons.search),
+                      label: s.search,
+                    ),
+                    GlassTab(
+                      icon: const Icon(CupertinoIcons.gear_alt_fill),
+                      label: s.settings,
+                    ),
+                  ],
+                );
+
+                return SizedBox(
+                  height: dockHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        bottom: 0,
+                        width: pillWidth,
+                        height: pillHeight,
+                        child: showCompactBtn
+                            ? GlassButton(
+                                width: pillWidth,
+                                height: pillHeight,
+                                icon: Icon(tabIcons[safeTab]),
+                                onTap: () {
+                                  _resetLiquidDockIdleTimer();
+                                  _liquidDockMinimized.value = false;
+                                },
+                              )
+                            : (t <= 0.001
+                                ? tabBar
+                                : ClipRRect(
+                                    borderRadius:
+                                        BorderRadius.circular(pillRadius),
+                                    child: OverflowBox(
+                                      minWidth: maxWidth,
+                                      maxWidth: maxWidth,
+                                      minHeight: 62,
+                                      maxHeight: 62,
+                                      alignment: Alignment.centerLeft,
+                                      child: tabBar,
+                                    ),
+                                  )),
+                      ),
+                      if (hasTrack)
+                        Positioned(
+                          left: miniLeft,
+                          right: 0,
+                          bottom: miniBottom,
+                          height: 58,
+                          child: LiquidMobileMiniBar(
+                            track: currentTrack,
+                            player: player,
+                            isDark: isDark,
+                            compact: t > 0.65,
                           ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
-                  Positioned(
-                    left: 0,
-                    bottom: 0,
-                    width: 58,
-                    height: 58,
-                    child: Visibility(
-                      visible: t > 0.02,
-                      maintainState: true,
-                      child: IgnorePointer(
-                        ignoring: t < 0.45,
-                        child: Transform.translate(
-                          offset: Offset(0, homeSlideY),
-                          child: Transform.scale(
-                            scale: ui.lerpDouble(0.75, 1.0, t) ?? 1.0,
-                            alignment: Alignment.center,
-                            child: GlassButton(
-                              width: 58,
-                              height: 58,
-                              icon: Icon(tabIcons[safeTab]),
-                              onTap: () {
-                                _resetLiquidDockIdleTimer();
-                                setState(() => _liquidDockMinimized = false);
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (hasTrack)
-                    Positioned(
-                      left: miniLeft,
-                      right: 0,
-                      bottom: miniBottom,
-                      height: 58,
-                      child: LiquidMobileMiniBar(
-                        track: currentTrack,
-                        player: player,
-                        isDark: isDark,
-                        compact: t > 0.65,
-                      ),
-                    ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         );
       },
+    ),
     );
   }
 

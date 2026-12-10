@@ -221,6 +221,7 @@ class _LyricsListState extends State<LyricsList> {
   DateTime? _pauseAutoScrollUntil;
   String _scriptKey = '';
   List<String>? _scriptLines;
+  List<List<String>>? _scriptWords;
   bool _scriptLoading = false;
 
   void _ensureTransliteration({
@@ -229,12 +230,16 @@ class _LyricsListState extends State<LyricsList> {
     required String mode,
   }) {
     if (mode == 'original' || lyrics.isEmpty) {
-      if (_scriptKey.isNotEmpty || _scriptLines != null || _scriptLoading) {
+      if (_scriptKey.isNotEmpty ||
+          _scriptLines != null ||
+          _scriptWords != null ||
+          _scriptLoading) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           setState(() {
             _scriptKey = '';
             _scriptLines = null;
+            _scriptWords = null;
             _scriptLoading = false;
           });
         });
@@ -246,16 +251,28 @@ class _LyricsListState extends State<LyricsList> {
     if (_scriptKey == targetKey) return;
     _scriptKey = targetKey;
     final raw = lyrics.map((l) => l.text).toList(growable: false);
+    final hasAnyWordSync = lyrics.any((l) => l.hasWordSync);
+    final rawWords = hasAnyWordSync
+        ? lyrics
+            .map((l) => l.words.map((w) => w.text).toList(growable: false))
+            .toList(growable: false)
+        : const <List<String>>[];
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _scriptKey != targetKey) return;
       setState(() => _scriptLoading = true);
-      LyricsScriptService.instance
-          .convert(trackId: trackId, rawLines: raw, mode: mode)
-          .then((converted) {
+      final svc = LyricsScriptService.instance;
+      Future.wait<dynamic>([
+        svc.convert(trackId: trackId, rawLines: raw, mode: mode),
+        if (hasAnyWordSync)
+          svc.convertWordLists(
+              trackId: trackId, rawWordLists: rawWords, mode: mode),
+      ]).then((results) {
         if (!mounted || _scriptKey != targetKey) return;
         setState(() {
-          _scriptLines = converted;
+          _scriptLines = results[0] as List<String>;
+          _scriptWords =
+              hasAnyWordSync ? results[1] as List<List<String>> : null;
           _scriptLoading = false;
         });
       });
@@ -359,12 +376,17 @@ class _LyricsListState extends State<LyricsList> {
                     (_scriptLines != null && index < _scriptLines!.length)
                         ? _scriptLines![index]
                         : null;
+                final overrideWords =
+                    (_scriptWords != null && index < _scriptWords!.length)
+                        ? _scriptWords![index]
+                        : null;
 
                 return RepaintBoundary(
                   child: _LyricRow(
                     key: key,
                     lyric: lyric,
                     displayText: overrideText,
+                    displayWords: overrideWords,
                     isActive: isActive,
                     isPlaying: player.isPlaying,
                     isDark: widget.isDark,
@@ -515,6 +537,7 @@ class _LyricsListState extends State<LyricsList> {
 class _LyricRow extends StatefulWidget {
   final LyricLine lyric;
   final String? displayText;
+  final List<String>? displayWords;
   final bool isActive;
   final bool isPlaying;
   final bool isDark;
@@ -529,6 +552,7 @@ class _LyricRow extends StatefulWidget {
     super.key,
     required this.lyric,
     this.displayText,
+    this.displayWords,
     required this.isActive,
     required this.isPlaying,
     required this.isDark,
@@ -659,12 +683,16 @@ class _LyricRowState extends State<_LyricRow>
 
     final hasOverride =
         widget.displayText != null && widget.displayText != widget.lyric.text;
-    Widget lineContent = (!hasOverride &&
-            widget.wordSyncEnabled &&
-            widget.isActive &&
-            widget.lyric.hasWordSync)
+    final canWordSync = widget.wordSyncEnabled &&
+        widget.isActive &&
+        widget.lyric.hasWordSync &&
+        (!hasOverride ||
+            (widget.displayWords != null &&
+                widget.displayWords!.length == widget.lyric.words.length));
+    Widget lineContent = canWordSync
         ? _WordSyncedLine(
             line: widget.lyric,
+            displayWords: widget.displayWords,
             position: _smoothPosition,
             textAlign: widget.centered ? TextAlign.center : TextAlign.left,
             style: textStyle,
@@ -1050,6 +1078,7 @@ class _OverlayDropdownPillState<T> extends State<_OverlayDropdownPill<T>> {
 
 class _WordSyncedLine extends StatelessWidget {
   final LyricLine line;
+  final List<String>? displayWords;
   final Duration position;
   final TextAlign textAlign;
   final TextStyle style;
@@ -1058,6 +1087,7 @@ class _WordSyncedLine extends StatelessWidget {
 
   const _WordSyncedLine({
     required this.line,
+    this.displayWords,
     required this.position,
     required this.textAlign,
     required this.style,
@@ -1070,18 +1100,24 @@ class _WordSyncedLine extends StatelessWidget {
     final posMs = position.inMilliseconds;
     final children = <Widget>[];
 
-    for (final word in line.words) {
+    for (var i = 0; i < line.words.length; i++) {
+      final word = line.words[i];
+      final wordText = (displayWords != null &&
+              i < displayWords!.length &&
+              displayWords![i].trim().isNotEmpty)
+          ? displayWords![i]
+          : word.text;
       final startMs = word.start.inMilliseconds;
       final endMs = word.end?.inMilliseconds ?? (startMs + 400);
 
       if (posMs < startMs) {
         children.add(Text(
-          word.text,
+          wordText,
           style: style.copyWith(color: dimmedColor),
         ));
       } else if (posMs >= endMs || endMs <= startMs) {
         children.add(Text(
-          word.text,
+          wordText,
           style: style.copyWith(color: activeColor),
         ));
       } else {
@@ -1095,7 +1131,7 @@ class _WordSyncedLine extends StatelessWidget {
               stops: [0.0, t, softEdge, 1.0],
             ).createShader(bounds),
             child: Text(
-              word.text,
+              wordText,
               style: style.copyWith(color: Colors.white),
             ),
           ),

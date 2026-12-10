@@ -1,17 +1,15 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
+import '../../shared/universal_image.dart';
 
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/models/models.dart';
 import '../../../core/services/audio_player_service.dart';
 import '../../../core/theme/liquid_theme.dart';
 import '../home_controller.dart';
-import '../widgets/home_header.dart';
 import '../widgets/home_sections.dart';
 import '../widgets/shelf_cards.dart';
 
@@ -62,10 +60,10 @@ class LiquidHomeView extends StatelessWidget {
                 blendMode: BlendMode.dstIn,
                 child: Opacity(
                   opacity: isDark ? 0.28 : 0.16,
-                  child: CachedNetworkImage(
+                  child: AppArtworkImage(
                     imageUrl: bleedUrl,
                     fit: BoxFit.cover,
-                    memCacheWidth: 160,
+                    memCacheWidth: 96,
                     errorWidget: (_, __, ___) => const SizedBox.shrink(),
                   ),
                 ),
@@ -96,7 +94,15 @@ class LiquidHomeView extends StatelessWidget {
                   physics: AlwaysScrollableScrollPhysics(parent: physics),
                   slivers: [
                     SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        MediaQuery.paddingOf(context).top > 14
+                            ? MediaQuery.paddingOf(context).top + 6
+                            : 16,
+                        20,
+                        LiquidGlassTheme.scrollBottomClearance(context,
+                            base: 32),
+                      ),
                       sliver: SliverList(
                         delegate: SliverChildListDelegate([
                           // Liquid Glass Header + Floating Glass Pill Toolbar
@@ -113,27 +119,24 @@ class LiquidHomeView extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              GlassContainer(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 4),
+                              AdaptiveLiquidGlassLayer(
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
+                                    GlassIconButton(
                                       icon: const Icon(CupertinoIcons.search,
                                           size: 19),
                                       onPressed: () => onNavigate?.call(3),
                                     ),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
+                                    const SizedBox(width: 6),
+                                    GlassIconButton(
                                       icon: const Icon(
                                           CupertinoIcons.music_albums,
                                           size: 19),
                                       onPressed: () => onNavigate?.call(1),
                                     ),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
+                                    const SizedBox(width: 6),
+                                    GlassIconButton(
                                       icon: const Icon(CupertinoIcons.gear_alt,
                                           size: 19),
                                       onPressed: () => onNavigate?.call(2),
@@ -144,29 +147,30 @@ class LiquidHomeView extends StatelessWidget {
                             ],
                           ),
 
-                          if (!kIsWeb && loggedOut) ...[
-                            const SizedBox(height: 14),
-                            ConnectBanner(onConnect: () => onNavigate?.call(2)),
-                          ],
-
                           // Glass Hero Card
                           if (heroTrack != null) ...[
                             const SizedBox(height: 18),
-                            GlassContainer.card(
-                              surfaceStyle: GlassSurfaceStyle.solid,
-                              padding: const EdgeInsets.all(14),
+                            RepaintBoundary(
+                              child: GlassContainer.card(
+                                quality: GlassQuality.minimal,
+                                surfaceStyle: GlassSurfaceStyle.solid,
+                                padding: const EdgeInsets.all(14),
                               child: Row(
                                 children: [
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(
                                         LiquidGlassTheme.radiusArtwork),
                                     child: heroTrack.displayImage.isNotEmpty
-                                        ? CachedNetworkImage(
+                                        ? AppArtworkImage(
                                             imageUrl: heroTrack.displayImage,
                                             width: 72,
                                             height: 72,
                                             fit: BoxFit.cover,
-                                            memCacheWidth: 200,
+                                            memCacheWidth: (72 *
+                                                    MediaQuery
+                                                        .devicePixelRatioOf(
+                                                            context))
+                                                .round(),
                                           )
                                         : Container(
                                             width: 72,
@@ -243,6 +247,7 @@ class LiquidHomeView extends StatelessWidget {
                                 ],
                               ),
                             ),
+                            ),
                           ],
 
                           const SizedBox(height: 22),
@@ -277,21 +282,24 @@ class LiquidHomeView extends StatelessWidget {
                               !c.loading)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 50),
-                              child: GlassContainer.card(
-                                padding: const EdgeInsets.all(24),
-                                child: Column(
-                                  children: [
-                                    Icon(CupertinoIcons.music_note_2,
-                                        size: 48, color: scheme.primary),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      'Start playing music!',
-                                      style: TextStyle(
-                                        color: scheme.onSurfaceVariant,
-                                        fontSize: 17,
+                              child: RepaintBoundary(
+                                child: GlassContainer.card(
+                                  quality: GlassQuality.minimal,
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    children: [
+                                      Icon(CupertinoIcons.music_note_2,
+                                          size: 48, color: scheme.primary),
+                                      const SizedBox(height: 14),
+                                      Text(
+                                        'Start playing music!',
+                                        style: TextStyle(
+                                          color: scheme.onSurfaceVariant,
+                                          fontSize: 17,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
