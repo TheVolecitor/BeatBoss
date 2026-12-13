@@ -56,6 +56,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyLyricsDimOpacity = 'lyrics_dim_opacity';
   static const String _keyWordSyncedLyrics = 'word_synced_lyrics';
   static const String _keyLyricsScriptMode = 'lyrics_script_mode';
+  static const String _keyLyricsDualScript = 'lyrics_dual_script';
   static const String _keyEnableMarquee = 'enable_marquee';
   static const String _keyHighFpsMode = 'high_fps_mode';
 
@@ -74,7 +75,10 @@ class SettingsService extends ChangeNotifier {
   static const String _keyEnablePrefetch = 'enable_prefetch';
   static const String _keyPrefetchDuration = 'prefetch_duration';
   static const String _keyCrossfadeDuration = 'crossfade_duration';
-  static const String _keyFullscreenLeftPaneProportion = 'fullscreen_left_pane_proportion';
+  static const String _keyGaplessPlayback = 'gapless_playback';
+  static const String _keySmartCrossfade = 'smart_crossfade';
+  static const String _keyFullscreenLeftPaneProportion =
+      'fullscreen_left_pane_proportion';
   static const String _keyFontFamily = 'app_font_family';
   static const String _keyFontScale = 'app_font_scale';
   static const String _keyCustomFonts = 'custom_fonts';
@@ -136,7 +140,8 @@ class SettingsService extends ChangeNotifier {
 
   /// Fullscreen player seekbar style: 'normal', 'wavy', 'sleek', 'waveform', 'heartbeat', 'bars'.
   String get seekbarStyle =>
-      (_box.get(_keySeekbarStyle, defaultValue: 'normal') as String?) ?? 'normal';
+      (_box.get(_keySeekbarStyle, defaultValue: 'normal') as String?) ??
+      'normal';
 
   Future<void> setSeekbarStyle(String style) async {
     await _box.put(_keySeekbarStyle, style);
@@ -345,7 +350,8 @@ class SettingsService extends ChangeNotifier {
   }
 
   double get playerArtRadius =>
-      ((_box.get(_keyPlayerArtRadius, defaultValue: 16.0) as num?)?.toDouble()) ??
+      ((_box.get(_keyPlayerArtRadius, defaultValue: 16.0) as num?)
+          ?.toDouble()) ??
       16.0;
 
   Future<void> setPlayerArtRadius(double value) async {
@@ -367,8 +373,8 @@ class SettingsService extends ChangeNotifier {
     await setTheme(isDarkMode ? 'light' : 'dark');
   }
 
-  AppUiStyle get uiStyle =>
-      uiStyleFromString(_box.get(_keyUiStyle, defaultValue: 'beatboss') as String?);
+  AppUiStyle get uiStyle => uiStyleFromString(
+      _box.get(_keyUiStyle, defaultValue: 'beatboss') as String?);
 
   Future<void> setUiStyle(AppUiStyle style) async {
     await _box.put(_keyUiStyle, style.name);
@@ -377,7 +383,8 @@ class SettingsService extends ChangeNotifier {
   }
 
   // ========== UI Settings ==========
-  double get fullscreenLeftPaneProportion => _box.get(_keyFullscreenLeftPaneProportion, defaultValue: 0.5);
+  double get fullscreenLeftPaneProportion =>
+      _box.get(_keyFullscreenLeftPaneProportion, defaultValue: 0.5);
 
   Future<void> setFullscreenLeftPaneProportion(double value) async {
     await _box.put(_keyFullscreenLeftPaneProportion, value.clamp(0.2, 0.8));
@@ -395,7 +402,8 @@ class SettingsService extends ChangeNotifier {
 
   /// Maximum size of the stream cache in MB.
   int get localCacheMaxMb {
-    final value = _box.get(_keyLocalCacheMaxMb, defaultValue: kDefaultCacheSizeMb);
+    final value =
+        _box.get(_keyLocalCacheMaxMb, defaultValue: kDefaultCacheSizeMb);
     return value is int && value > 0 ? value : kDefaultCacheSizeMb;
   }
 
@@ -683,7 +691,8 @@ class SettingsService extends ChangeNotifier {
     }
   }
 
-  Future<void> setAddonSetting(String addonId, String key, dynamic value) async {
+  Future<void> setAddonSetting(
+      String addonId, String key, dynamic value) async {
     final map = getAddonSettings(addonId);
     map[key] = value;
     await _box.put('addon_settings_$addonId', jsonEncode(map));
@@ -707,7 +716,8 @@ class SettingsService extends ChangeNotifier {
   bool getAddonNotificationsEnabled(String addonId) =>
       _box.get('addon_notices_$addonId', defaultValue: true) == true;
 
-  Future<void> setAddonNotificationsEnabled(String addonId, bool enabled) async {
+  Future<void> setAddonNotificationsEnabled(
+      String addonId, bool enabled) async {
     await _box.put('addon_notices_$addonId', enabled);
     notifyListeners();
   }
@@ -765,7 +775,8 @@ class SettingsService extends ChangeNotifier {
 
   // ========== New Playback & Last.fm Settings ==========
 
-  bool get useLastFmRecommendations => _box.get(_keyUseLastFmRecommendations, defaultValue: false);
+  bool get useLastFmRecommendations =>
+      _box.get(_keyUseLastFmRecommendations, defaultValue: false);
   Future<void> setUseLastFmRecommendations(bool value) async {
     await _box.put(_keyUseLastFmRecommendations, value);
     notifyListeners();
@@ -777,7 +788,8 @@ class SettingsService extends ChangeNotifier {
 
   /// Which recommendation source is active (see `RecommendationProvider.id`),
   /// or [recSourceOff].
-  String get recProviderId => _box.get(_keyRecProvider, defaultValue: 'ytmusic');
+  String get recProviderId =>
+      _box.get(_keyRecProvider, defaultValue: 'ytmusic');
 
   /// A recommendation source is switched on (not [recSourceOff]).
   bool get recSourceEnabled => recProviderId != recSourceOff;
@@ -851,6 +863,27 @@ class SettingsService extends ChangeNotifier {
   int get crossfadeDuration => _box.get(_keyCrossfadeDuration, defaultValue: 0);
   Future<void> setCrossfadeDuration(int seconds) async {
     await _box.put(_keyCrossfadeDuration, seconds);
+    notifyListeners();
+  }
+
+  bool get gaplessPlayback =>
+      (_box.get(_keyGaplessPlayback, defaultValue: true) as bool?) ?? true;
+  Future<void> setGaplessPlayback(bool value) async {
+    await _box.put(_keyGaplessPlayback, value);
+    notifyListeners();
+  }
+
+  bool get smartCrossfade =>
+      (_box.get(_keySmartCrossfade, defaultValue: false) as bool?) ?? false;
+  Future<void> setSmartCrossfade(bool value) async {
+    await _box.put(_keySmartCrossfade, value);
+    notifyListeners();
+  }
+
+  bool get lyricsDualScript =>
+      (_box.get(_keyLyricsDualScript, defaultValue: false) as bool?) ?? false;
+  Future<void> setLyricsDualScript(bool value) async {
+    await _box.put(_keyLyricsDualScript, value);
     notifyListeners();
   }
 
@@ -964,7 +997,8 @@ class SettingsService extends ChangeNotifier {
   }
 
   static String _prettyFontName(String fileName) {
-    final stripped = fileName.replaceAll(RegExp(r'\.(ttf|otf)$', caseSensitive: false), '');
+    final stripped =
+        fileName.replaceAll(RegExp(r'\.(ttf|otf)$', caseSensitive: false), '');
     final spaced = stripped.replaceAll(RegExp(r'[_-]+'), ' ').trim();
     return spaced.isEmpty ? 'Custom Font' : spaced;
   }
@@ -972,7 +1006,16 @@ class SettingsService extends ChangeNotifier {
   // ========== AUDIO ENGINE: BIT-PERFECT & EQUALIZER ==========
 
   static const List<double> equalizerFrequencies = [
-    31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
+    31,
+    62,
+    125,
+    250,
+    500,
+    1000,
+    2000,
+    4000,
+    8000,
+    16000,
   ];
 
   static const Map<String, List<double>> equalizerPresets = {
@@ -1012,7 +1055,8 @@ class SettingsService extends ChangeNotifier {
   }
 
   String get equalizerPreset =>
-      (_box.get(_keyEqualizerPreset, defaultValue: 'Flat') as String?) ?? 'Flat';
+      (_box.get(_keyEqualizerPreset, defaultValue: 'Flat') as String?) ??
+      'Flat';
 
   List<double> get equalizerBands {
     final raw = _box.get(_keyEqualizerBands);
@@ -1022,7 +1066,8 @@ class SettingsService extends ChangeNotifier {
     return List<double>.filled(equalizerFrequencies.length, 0.0);
   }
 
-  Future<void> setEqualizerBands(List<double> bands, {String preset = 'Custom'}) async {
+  Future<void> setEqualizerBands(List<double> bands,
+      {String preset = 'Custom'}) async {
     final clamped = bands
         .take(equalizerFrequencies.length)
         .map((e) => e.clamp(-12.0, 12.0))
@@ -1094,8 +1139,7 @@ class SettingsService extends ChangeNotifier {
   }
 
   bool get discordShowAddonName =>
-      (_box.get(_keyDiscordShowAddonName, defaultValue: true) as bool?) ??
-      true;
+      (_box.get(_keyDiscordShowAddonName, defaultValue: true) as bool?) ?? true;
 
   Future<void> setDiscordShowAddonName(bool value) async {
     await _box.put(_keyDiscordShowAddonName, value);
@@ -1171,7 +1215,10 @@ class SettingsService extends ChangeNotifier {
   List<String> get addonCatalogShelfOrder {
     final raw = _box.get('addon_catalog_shelf_order');
     if (raw is List) {
-      final list = raw.map((e) => e.toString()).where((e) => defaultAddonCatalogShelfOrder.contains(e)).toList();
+      final list = raw
+          .map((e) => e.toString())
+          .where((e) => defaultAddonCatalogShelfOrder.contains(e))
+          .toList();
       for (final d in defaultAddonCatalogShelfOrder) {
         if (!list.contains(d)) list.add(d);
       }

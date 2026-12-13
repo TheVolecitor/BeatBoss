@@ -149,12 +149,18 @@ class AppAudioHandler {
   bool _isAdvancing = false;
   int _failureStreak = 0;
 
-  // Crossfade state (auto-disabled when bitPerfectMode is enabled)
+  // Crossfade & Gapless state (auto-disabled when bitPerfectMode is enabled)
   Player? _crossfadePlayer;
   Timer? _crossfadeTimer;
   bool _isCrossfading = false;
   bool _isPreparingCrossfade = false;
   double _userVolume = 0.8;
+
+  Player? _gaplessPlayer;
+  String? _gaplessTrackId;
+  AddonStreamResult? _gaplessStreamResult;
+  String? _gaplessSourcePath;
+  bool _isPreparingGapless = false;
 
   // Cache / prefetch state
   final Map<String, AddonStreamResult> _prefetchCache = {};
@@ -767,9 +773,13 @@ class AppAudioHandler {
 
     if (_q.hasNext) {
       _q.currentIndex++;
+      final nextTrack = _q.tracks[_q.currentIndex];
+      if (_tryPromoteGapless(nextTrack)) return;
       await _playQueueItem(_q.currentIndex);
     } else if (_loopMode == LoopMode.all && _q.isNotEmpty) {
       _q.currentIndex = 0;
+      final nextTrack = _q.tracks[0];
+      if (_tryPromoteGapless(nextTrack)) return;
       await _playQueueItem(0);
     } else {
       await stop();
@@ -1348,12 +1358,16 @@ class AppAudioHandler {
               _prefetchedHandle = null;
               _prefetchedHandleTrackId = null;
             } else {
+              final streamHeaders = <String, String>{
+                'User-Agent': 'BeatBoss/1.0 (Flutter)',
+                if (streamResult.headers != null) ...streamResult.headers!,
+              };
               handle = await _streamCache.open(
                 track,
                 audioUrl,
                 format: fmt,
                 quality: streamResult.quality,
-                headers: const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+                headers: streamHeaders,
               );
             }
             if (handle != null) {
@@ -1488,12 +1502,21 @@ class AppAudioHandler {
       if (requestId != _lastRequestId) return;
 
       final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
+      final decKey = _currentStreamResult?.decryptionKey?.trim();
+      final extraHeaders = _currentStreamResult?.headers;
+      final mediaHeaders = isLocalFile
+          ? null
+          : <String, String>{
+              'User-Agent': 'BeatBoss/1.0 (Flutter)',
+              if (extraHeaders != null) ...extraHeaders,
+            };
       await _player.open(
         Media(
           mediaUri,
-          httpHeaders: isLocalFile
-              ? null
-              : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+          httpHeaders: mediaHeaders,
+          demuxerLavfOptions: (decKey != null && decKey.isNotEmpty)
+              ? {'decryption_key': decKey}
+              : null,
           extras: _mediaExtras(activeTrack),
         ),
         play: true,
@@ -1536,8 +1559,20 @@ class AppAudioHandler {
 
   // ========== CROSSFADE (DISABLED IN BIT-PERFECT MODE) ==========
 
+  void _cancelGapless() {
+    _isPreparingGapless = false;
+    _gaplessTrackId = null;
+    _gaplessStreamResult = null;
+    _gaplessSourcePath = null;
+    final gp = _gaplessPlayer;
+    _gaplessPlayer = null;
+    if (gp != null) {
+      gp.dispose().catchError((_) {});
+    }
+  }
+
   void _cancelCrossfade() {
-    _crossfadeTimer?.cancel();
+    _cancelGapless();
     _crossfadeTimer?.cancel();
     _crossfadeTimer = null;
     _isCrossfading = false;
@@ -1554,12 +1589,30 @@ class AppAudioHandler {
     }
   }
 
+  int _effectiveCrossfadeSeconds(Duration trackDuration) {
+    if (_settingsService.smartCrossfade) {
+      final nextIndex = _q.hasNext
+          ? _q.currentIndex + 1
+          : (_loopMode == LoopMode.all && _q.isNotEmpty ? 0 : -1);
+      if (nextIndex < 0 || nextIndex >= _q.length) return 0;
+      final cur = _q.current;
+      final next = _q.tracks[nextIndex];
+      final curAlbum = cur?.albumTitle?.trim() ?? '';
+      final nextAlbum = next.albumTitle?.trim() ?? '';
+      // Preserve gapless continuity on consecutive tracks from the same album.
+      if (curAlbum.isNotEmpty && curAlbum == nextAlbum) {
+        return 0;
+      }
+      if (trackDuration.inSeconds < 90) return 2;
+      return 6;
+    }
+    return _settingsService.crossfadeDuration;
+  }
+
   void _maybeStartCrossfade(Duration position) {
     if (kIsWeb) return;
-    // Bit-perfect / exclusive mode owns the hardware audio device: crossfade is disabled.
+    // Bit-perfect / exclusive mode owns the hardware audio device: crossfade/gapless disabled.
     if (_settingsService.bitPerfectMode) return;
-    final crossfadeSec = _settingsService.crossfadeDuration;
-    if (crossfadeSec <= 0) return;
     if (_isCrossfading ||
         _isPreparingCrossfade ||
         _isSwitchingTrack ||
@@ -1569,17 +1622,198 @@ class AppAudioHandler {
     if (_loopMode == LoopMode.one) return;
 
     final dur = _playerInstance?.state.duration;
-    if (dur == null || dur.inSeconds <= crossfadeSec + 3) return;
+    if (dur == null || dur.inSeconds <= 3) return;
     if (!_q.hasNext && _loopMode != LoopMode.all) return;
 
     final timeLeft = dur - position;
-    if (timeLeft <= Duration(seconds: crossfadeSec) &&
-        timeLeft > const Duration(milliseconds: 200)) {
-      _startCrossfade(crossfadeSec);
+    final crossfadeSec = _effectiveCrossfadeSeconds(dur);
+    if (crossfadeSec > 0 && dur.inSeconds > crossfadeSec + 3) {
+      if (timeLeft <= Duration(seconds: crossfadeSec) &&
+          timeLeft > const Duration(milliseconds: 200)) {
+        _startCrossfade(crossfadeSec, smartMix: _settingsService.smartCrossfade);
+      }
+      return;
+    }
+
+    if (_settingsService.gaplessPlayback &&
+        _gaplessPlayer == null &&
+        !_isPreparingGapless &&
+        timeLeft <= const Duration(milliseconds: 2200) &&
+        timeLeft > const Duration(milliseconds: 120)) {
+      unawaited(_prepareGaplessNext());
     }
   }
 
-  Future<void> _startCrossfade(int crossfadeSec) async {
+  Future<void> _prepareGaplessNext() async {
+    if (_isPreparingGapless ||
+        _gaplessPlayer != null ||
+        _isCrossfading ||
+        _isSwitchingTrack ||
+        _settingsService.bitPerfectMode) {
+      return;
+    }
+    final nextIndex = _q.hasNext
+        ? _q.currentIndex + 1
+        : (_loopMode == LoopMode.all && _q.isNotEmpty ? 0 : -1);
+    if (nextIndex < 0 || nextIndex >= _q.length) return;
+
+    final nextTrack = _q.tracks[nextIndex];
+    final int sourceRequestId = _lastRequestId;
+    _isPreparingGapless = true;
+
+    Player? prewarmed;
+    try {
+      String? audioUrl;
+      bool isLocalFile = false;
+      AddonStreamResult? nextStreamResult;
+
+      if (_downloadManager.isDownloaded(nextTrack.id)) {
+        final localPath = _downloadManager.getLocalPath(nextTrack.id);
+        if (localPath != null && PlatformHelper.fileExists(localPath)) {
+          audioUrl = localPath;
+          isLocalFile = true;
+        }
+      }
+
+      if (!isLocalFile) {
+        final cachedPath =
+            _streamCache.isEnabled ? _streamCache.lookup(nextTrack) : null;
+        if (cachedPath != null) {
+          audioUrl = cachedPath;
+          isLocalFile = true;
+        } else if (_prefetchCache.containsKey(nextTrack.id)) {
+          nextStreamResult = _prefetchCache.remove(nextTrack.id);
+          audioUrl = nextStreamResult?.url;
+        } else {
+          nextStreamResult = await _addonService.getStreamResult(
+            nextTrack.addonTrackId ?? nextTrack.id,
+            addonId: nextTrack.addonId,
+            isrc: nextTrack.isrc,
+            title: nextTrack.title,
+            artist: nextTrack.artist,
+          );
+          audioUrl = nextStreamResult?.url;
+        }
+      }
+
+      if (sourceRequestId != _lastRequestId ||
+          _isSwitchingTrack ||
+          _settingsService.bitPerfectMode ||
+          audioUrl == null ||
+          audioUrl.trim().isEmpty) {
+        return;
+      }
+
+      final fmt = nextStreamResult?.format?.toLowerCase();
+      final manifest = nextStreamResult?.manifest?.toLowerCase();
+      if (manifest == 'dash' || fmt == 'dash' || audioUrl.contains('.mpd')) {
+        return;
+      }
+
+      prewarmed = _createPlayer();
+      await _configurePlayer(prewarmed);
+      await prewarmed.setVolume((_userVolume * 100.0).clamp(0.0, 100.0));
+
+      final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
+      await prewarmed.open(
+        Media(
+          mediaUri,
+          httpHeaders: isLocalFile
+              ? null
+              : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+          extras: _mediaExtras(nextTrack),
+        ),
+        play: false,
+      );
+
+      if (sourceRequestId != _lastRequestId ||
+          _isSwitchingTrack ||
+          _settingsService.bitPerfectMode) {
+        await prewarmed.dispose();
+        return;
+      }
+
+      _gaplessPlayer = prewarmed;
+      _gaplessTrackId = nextTrack.id;
+      _gaplessStreamResult = nextStreamResult;
+      _gaplessSourcePath = audioUrl;
+    } catch (e) {
+      print('[AudioHandler] Gapless prewarm failed: $e');
+      if (prewarmed != null && _gaplessPlayer != prewarmed) {
+        prewarmed.dispose().catchError((_) {});
+      }
+    } finally {
+      _isPreparingGapless = false;
+    }
+  }
+
+  bool _tryPromoteGapless(Track nextTrack) {
+    final gp = _gaplessPlayer;
+    if (gp == null ||
+        _gaplessTrackId != nextTrack.id ||
+        _settingsService.bitPerfectMode) {
+      _cancelGapless();
+      return false;
+    }
+    final outgoing = _playerInstance;
+    final nextStreamResult = _gaplessStreamResult;
+    final nextPath = _gaplessSourcePath;
+    _gaplessPlayer = null;
+    _gaplessTrackId = null;
+    _gaplessStreamResult = null;
+    _gaplessSourcePath = null;
+
+    for (final sub in _subscriptions) {
+      sub.cancel();
+    }
+    _subscriptions.clear();
+
+    _playerInstance = gp;
+    _lastRequestId++;
+    final int promoteId = _lastRequestId;
+    _currentStreamResult = nextStreamResult;
+    _resolvedProviderAddonId = nextStreamResult?.providerAddonId;
+    _currentSourcePath = nextPath;
+    _releaseCacheHandle();
+
+    final activeNext = _mergeStreamMetadata(nextTrack, nextStreamResult);
+    if (!identical(activeNext, nextTrack)) {
+      _q.updateTrack(_q.currentIndex, activeNext);
+    }
+
+    final trackDur = (activeNext.duration != null && activeNext.duration! > 0)
+        ? Duration(seconds: activeNext.duration!)
+        : Duration.zero;
+    _setupPlayerListeners(gp);
+    unawaited(gp.play());
+    unawaited(_updateMediaSession(activeNext, duration: trackDur));
+    _currentTrackController
+        .add(CurrentTrackEvent(track: activeNext, duration: trackDur));
+    _homeWidget.update(track: activeNext, isPlaying: true);
+    _homeWidget.updateProgress(position: Duration.zero, duration: trackDur);
+    _broadcastQueue();
+    _broadcastState();
+    _maybeTopUp();
+    if (_needsArtworkUpgrade(
+      activeNext,
+      providerAddonId: nextStreamResult?.providerAddonId,
+    )) {
+      unawaited(_enrichArtworkInBackground(
+        promoteId,
+        _q.currentIndex,
+        activeNext,
+        providerAddonId: nextStreamResult?.providerAddonId,
+      ));
+    }
+    if (outgoing != null) {
+      outgoing.setMediaSession(null).catchError((_) {});
+      outgoing.stop().catchError((_) {});
+      outgoing.dispose().catchError((_) {});
+    }
+    return true;
+  }
+
+  Future<void> _startCrossfade(int crossfadeSec, {bool smartMix = false}) async {
     if (_isCrossfading || _isPreparingCrossfade || _isSwitchingTrack) return;
     if (_settingsService.bitPerfectMode) return;
     final nextIndex = _q.hasNext
@@ -1741,7 +1975,8 @@ class AppAudioHandler {
         }
 
         final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
-        final t = (elapsed / totalMs).clamp(0.0, 1.0);
+        final rawT = (elapsed / totalMs).clamp(0.0, 1.0);
+        final t = smartMix ? (rawT * rawT * (3.0 - 2.0 * rawT)) : rawT;
 
         final outVol = _userVolume * 100.0 * math.cos(t * math.pi / 2);
         final inVol = _userVolume * 100.0 * math.sin(t * math.pi / 2);

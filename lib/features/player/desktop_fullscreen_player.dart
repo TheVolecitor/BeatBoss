@@ -83,20 +83,51 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
     super.dispose();
   }
 
+  Widget _wrapKeyboardShortcuts(Widget child) {
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        final primaryWidget = FocusManager.instance.primaryFocus?.context?.widget;
+        if (primaryWidget is EditableText) return KeyEventResult.ignored;
+
+        final player = context.read<AudioPlayerService>();
+        switch (event.logicalKey) {
+          case LogicalKeyboardKey.space:
+            player.togglePlayPause();
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.arrowRight:
+            player.nextTrack();
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.arrowLeft:
+            player.previousTrack();
+            return KeyEventResult.handled;
+          case LogicalKeyboardKey.escape:
+            if (mounted && Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            }
+            return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsService>();
     if (settings.uiStyle == AppUiStyle.aurora) {
-      return const AuroraDesktopFullscreenPlayer();
+      return _wrapKeyboardShortcuts(const AuroraDesktopFullscreenPlayer());
     }
     if (settings.uiStyle == AppUiStyle.mornye) {
-      return const MornyeDesktopFullscreenPlayer();
+      return _wrapKeyboardShortcuts(const MornyeDesktopFullscreenPlayer());
     }
     if (settings.uiStyle == AppUiStyle.monolith) {
-      return const MonolithDesktopFullscreenPlayer();
+      return _wrapKeyboardShortcuts(const MonolithDesktopFullscreenPlayer());
     }
     if (settings.uiStyle == AppUiStyle.liquid) {
-      return const LiquidDesktopFullscreenPlayer();
+      return _wrapKeyboardShortcuts(const LiquidDesktopFullscreenPlayer());
     }
     final isDark = settings.isDarkMode;
     final playerMeta = context.select<
@@ -145,31 +176,8 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
     final displayArt = _hdArtworkUrl ?? track.displayImage;
 
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        final player = context.read<AudioPlayerService>();
-
-        switch (event.logicalKey) {
-          case LogicalKeyboardKey.space:
-            player.togglePlayPause();
-            return KeyEventResult.handled;
-          case LogicalKeyboardKey.arrowRight:
-            player.nextTrack();
-            return KeyEventResult.handled;
-          case LogicalKeyboardKey.arrowLeft:
-            player.previousTrack();
-            return KeyEventResult.handled;
-          case LogicalKeyboardKey.escape:
-            if (mounted && Navigator.of(context).canPop()) {
-              Navigator.of(context).pop();
-            }
-            return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Scaffold(
+    return _wrapKeyboardShortcuts(
+      Scaffold(
         backgroundColor: isDark ? AppTheme.darkBackground : AppTheme.lightBackground,
       body: AnimatedArtworkScope(
         track: track,

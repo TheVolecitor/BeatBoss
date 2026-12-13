@@ -12,6 +12,7 @@ import '../utils/platform_helper.dart';
 import 'settings_service.dart';
 
 
+import 'js_plugin_service.dart';
 import 'user_addon_handler.dart';
 
 /// AddonService — the central addon router for BeatBoss.
@@ -376,6 +377,7 @@ class AddonService extends ChangeNotifier {
 
     _installedAddons.removeWhere((a) => a.id == addonId);
     _userHandlers.remove(addonId);
+    await JsPluginService.instance.onAddonUninstalled(addonId);
     if (addonId == 'com.beatboss.subsonic' || addonId == 'com.beatboss.jellyfin') {
       await _settings.setAddonSetting(addonId, 'serverUrl', '');
       await _settings.setAddonSetting(addonId, 'password', '');

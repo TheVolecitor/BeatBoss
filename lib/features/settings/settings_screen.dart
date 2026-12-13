@@ -1748,6 +1748,18 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                 ),
               ),
             ),
+            ListTile(
+              leading: const Icon(Icons.translate_rounded),
+              title: const Text('Side-by-Side Transliteration'),
+              subtitle: const Text(
+                'Show original lyrics slightly dimmed above transliterated lines',
+              ),
+              trailing: _ThemedSwitch(
+                value: settings.lyricsDualScript,
+                onChanged: (v) => settings.setLyricsDualScript(v),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
           ],
         ),
       ],
@@ -1797,21 +1809,60 @@ class _GeneralSettingsPage extends StatelessWidget {
                 ),
               ),
             ListTile(
-              leading: const Icon(Icons.swap_horiz),
-              title: Text(s.crossfadeDuration),
-              subtitle: Text(
-                settings.bitPerfectMode
-                    ? s.disabledBitPerfect
-                    : (settings.crossfadeDuration > 0
-                        ? s.nSeconds(settings.crossfadeDuration)
-                        : s.offLabel),
+              leading: const Icon(Icons.link_rounded),
+              title: const Text('Gapless Playback'),
+              subtitle: const Text(
+                'Pre-buffer next track for seamless zero-gap transitions',
               ),
-              trailing: _buildStepper(
-                currentValue: settings.crossfadeDuration,
-                step: 1,
-                minValue: 0,
-                isDark: isDark,
-                onChanged: (val) => settings.setCrossfadeDuration(val),
+              trailing: _ThemedSwitch(
+                value: settings.gaplessPlayback,
+                onChanged: settings.bitPerfectMode
+                    ? null
+                    : (val) => settings.setGaplessPlayback(val),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_fix_high_rounded),
+              title: const Text('Smart Crossfade (AutoMix)'),
+              subtitle: const Text(
+                'Adaptive transitions; keeps gapless flow on same-album tracks',
+              ),
+              trailing: _ThemedSwitch(
+                value: settings.smartCrossfade,
+                onChanged: settings.bitPerfectMode
+                    ? null
+                    : (val) => settings.setSmartCrossfade(val),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            Opacity(
+              opacity: (settings.bitPerfectMode || settings.smartCrossfade)
+                  ? 0.45
+                  : 1.0,
+              child: ListTile(
+                leading: const Icon(Icons.swap_horiz),
+                title: Text(s.crossfadeDuration),
+                subtitle: Text(
+                  settings.bitPerfectMode
+                      ? s.disabledBitPerfect
+                      : settings.smartCrossfade
+                          ? 'Disabled while Smart Crossfade (AutoMix) is active'
+                          : (settings.crossfadeDuration > 0
+                              ? s.nSeconds(settings.crossfadeDuration)
+                              : s.offLabel),
+                ),
+                trailing: IgnorePointer(
+                  ignoring:
+                      settings.bitPerfectMode || settings.smartCrossfade,
+                  child: _buildStepper(
+                    currentValue: settings.crossfadeDuration,
+                    step: 1,
+                    minValue: 0,
+                    isDark: isDark,
+                    onChanged: (val) => settings.setCrossfadeDuration(val),
+                  ),
+                ),
               ),
             ),
             ListTile(

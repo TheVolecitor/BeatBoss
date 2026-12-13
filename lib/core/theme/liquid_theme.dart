@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 /// Liquid Glass UI theme system powered by `liquid_glass_widgets`:
 /// Translucent refractive glass panels, pill controls, 10/16/26px radii,
@@ -34,6 +33,8 @@ class LiquidGlassTheme {
   }
 
   /// Lightweight frosted glass surface for scrolling cards, tiles, and shelves.
+  /// Uses a zero-BackdropFilter translucent gradient + specular hairline border
+  /// so scrolling lists stay locked at 60/120 fps.
   static Widget glassSurface({
     required Widget child,
     EdgeInsetsGeometry padding = EdgeInsets.zero,
@@ -42,53 +43,79 @@ class LiquidGlassTheme {
     double? height,
     Clip clipBehavior = Clip.antiAlias,
   }) {
-    return RepaintBoundary(
-      child: GlassContainer(
-        width: width,
-        height: height,
-        padding: padding,
-        quality: GlassQuality.minimal,
-        useOwnLayer: true,
-        shape: LiquidRoundedSuperellipse(borderRadius: radius),
-        clipBehavior: clipBehavior,
-        child: child,
-      ),
+    return Builder(
+      builder: (context) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final br = BorderRadius.circular(radius);
+        Widget content = DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: br,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDark
+                  ? [
+                      Colors.white.withValues(alpha: 0.095),
+                      Colors.white.withValues(alpha: 0.045),
+                    ]
+                  : [
+                      Colors.white.withValues(alpha: 0.84),
+                      Colors.white.withValues(alpha: 0.64),
+                    ],
+            ),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.14)
+                  : Colors.white.withValues(alpha: 0.75),
+              width: 0.8,
+            ),
+          ),
+          child: Padding(padding: padding, child: child),
+        );
+        if (clipBehavior != Clip.none) {
+          content = ClipRRect(
+            borderRadius: br,
+            clipBehavior: clipBehavior,
+            child: content,
+          );
+        }
+        if (width != null || height != null) {
+          content = SizedBox(width: width, height: height, child: content);
+        }
+        return content;
+      },
     );
   }
 
-  /// Renders a refractive `liquid_glass_widgets` card surface.
+  /// Renders a lightweight frosted glass card surface.
   static Widget glassCard({
     required Widget child,
     EdgeInsetsGeometry? padding,
     double? width,
     double? height,
   }) {
-    return RepaintBoundary(
-      child: GlassContainer.card(
-        width: width,
-        height: height,
-        padding: padding,
-        quality: GlassQuality.minimal,
-        child: child,
-      ),
+    return glassSurface(
+      width: width,
+      height: height,
+      padding: padding ?? EdgeInsets.zero,
+      radius: radiusMedium,
+      child: child,
     );
   }
 
-  /// Renders a `liquid_glass_widgets` container panel.
+  /// Renders a lightweight frosted glass container panel.
   static Widget glassPanel({
     required Widget child,
     EdgeInsetsGeometry? padding,
     double? width,
     double? height,
   }) {
-    return RepaintBoundary(
-      child: GlassContainer(
-        width: width,
-        height: height,
-        padding: padding,
-        quality: GlassQuality.minimal,
-        child: child,
-      ),
+    return glassSurface(
+      width: width,
+      height: height,
+      padding: padding ?? EdgeInsets.zero,
+      radius: radiusMedium,
+      child: child,
     );
   }
 

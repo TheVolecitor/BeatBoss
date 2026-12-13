@@ -57,5 +57,11 @@ class PlatformHelper {
   static Future<String?> readFile(String path) async => null;
 
   /// No-op on web
+  static Future<void> writeBytesFile(String path, List<int> bytes) async {}
+
+  /// Always empty on web
+  static Future<List<int>> readBytesFile(String path) async => const <int>[];
+
+  /// No-op on web
   static void ensureMpvConfig() {}
 }

@@ -282,24 +282,21 @@ class LiquidHomeView extends StatelessWidget {
                               !c.loading)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 50),
-                              child: RepaintBoundary(
-                                child: GlassContainer.card(
-                                  quality: GlassQuality.minimal,
-                                  padding: const EdgeInsets.all(24),
-                                  child: Column(
-                                    children: [
-                                      Icon(CupertinoIcons.music_note_2,
-                                          size: 48, color: scheme.primary),
-                                      const SizedBox(height: 14),
-                                      Text(
-                                        'Start playing music!',
-                                        style: TextStyle(
-                                          color: scheme.onSurfaceVariant,
-                                          fontSize: 17,
-                                        ),
+                              child: LiquidGlassTheme.glassCard(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  children: [
+                                    Icon(CupertinoIcons.music_note_2,
+                                        size: 48, color: scheme.primary),
+                                    const SizedBox(height: 14),
+                                    Text(
+                                      'Start playing music!',
+                                      style: TextStyle(
+                                        color: scheme.onSurfaceVariant,
+                                        fontSize: 17,
                                       ),
-                                    ],
-                                  ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),

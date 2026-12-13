@@ -64,7 +64,13 @@ class Media {
   final String uri;
   final Map<String, String>? httpHeaders;
   final Map<String, dynamic>? extras;
-  const Media(this.uri, {this.httpHeaders, this.extras});
+  final Map<String, String>? demuxerLavfOptions;
+  const Media(
+    this.uri, {
+    this.httpHeaders,
+    this.extras,
+    this.demuxerLavfOptions,
+  });
 }
 
 class Track {

@@ -711,6 +711,8 @@ class AddonStreamResult {
   final String? providerAddonId;
   final String? artworkUrl;
   final AddonTrack? resolvedTrack;
+  final Map<String, String>? headers;
+  final String? decryptionKey;
 
   AddonStreamResult({
     required this.url,
@@ -729,6 +731,8 @@ class AddonStreamResult {
     this.providerAddonId,
     this.artworkUrl,
     this.resolvedTrack,
+    this.headers,
+    this.decryptionKey,
   });
 
   String? get effectiveArtworkUrl {
@@ -764,6 +768,8 @@ class AddonStreamResult {
         providerAddonId: addonId,
         artworkUrl: artworkUrl,
         resolvedTrack: resolvedTrack,
+        headers: headers,
+        decryptionKey: decryptionKey,
       );
 
   AddonStreamResult withResolvedTrack(AddonTrack? track) => AddonStreamResult(
@@ -783,6 +789,8 @@ class AddonStreamResult {
         providerAddonId: providerAddonId,
         artworkUrl: artworkUrl ?? track?.artworkURL,
         resolvedTrack: track ?? resolvedTrack,
+        headers: headers,
+        decryptionKey: decryptionKey,
       );
 
   StreamQualityTier get qualityTier {
@@ -877,6 +885,15 @@ class AddonStreamResult {
               Map<String, dynamic>.from(json['notice'] as Map))
           : null,
       artworkUrl: extractArtworkUrl(json),
+      headers: json['headers'] is Map
+          ? Map<String, String>.from(
+              (json['headers'] as Map).map(
+                (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+              ),
+            )
+          : null,
+      decryptionKey: json['decryptionKey']?.toString() ??
+          json['decryption_key']?.toString(),
     );
   }
 }

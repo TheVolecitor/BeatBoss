@@ -49,12 +49,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   List<Track>? _libraryTracks;
   bool _isLocalSelected = false;
   bool _reorderingHub = false;
+  bool _reorderingPlaylists = false;
+  String? _selectedPlaylistFolderId;
 
   @override
   void initState() {
     super.initState();
     _loadAddonLibraries();
-    
+
     // Capture service to avoid context lookup after unmount
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -65,7 +67,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   @override
   void dispose() {
-    // Safely remove listener - if we have access to context here, it's usually okay, 
+    // Safely remove listener - if we have access to context here, it's usually okay,
     // but we check mounted to be sure.
     try {
       context.read<AddonService>().removeListener(_onAddonChanged);
@@ -81,7 +83,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _loadAddonLibraries() async {
     if (!mounted) return;
-    
+
     final addonService = context.read<AddonService>();
     if (!addonService.supportsLibrary) {
       if (mounted) {
@@ -144,8 +146,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
     setState(() {
       _selectedSection = section;
       _selectedLocalFolder = null;
+      _selectedPlaylistFolderId = null;
       _selectedLibrary = null;
       _libraryTracks = null;
+      _reorderingPlaylists = false;
+    });
+    if (mounted) {
+      context.read<NavigationService>().setBackHandler(_goBack);
+    }
+  }
+
+  void _openPlaylistFolder(String folderId) {
+    setState(() {
+      _selectedPlaylistFolderId = folderId;
+      _reorderingPlaylists = false;
     });
     if (mounted) {
       context.read<NavigationService>().setBackHandler(_goBack);
@@ -187,6 +201,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
       return;
     }
 
+    if (_selectedPlaylistFolderId != null) {
+      setState(() {
+        _selectedPlaylistFolderId = null;
+        _reorderingPlaylists = false;
+      });
+      return;
+    }
+
     if (_selectedSection != null) {
       setState(() {
         _selectedSection = null;
@@ -210,6 +232,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
     if (_selectedLocalFolder != null) {
       return _buildLocalFolderDetail(isDark, settings, _selectedLocalFolder!);
+    }
+    if (_selectedPlaylistFolderId != null) {
+      return _buildPlaylistFolderDetail(
+          isDark, settings, _selectedPlaylistFolderId!);
     }
     if (_selectedSection != null) {
       return _buildSectionView(
@@ -260,7 +286,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         id: 'playlists',
         icon: Icons.queue_music_rounded,
         title: s.playlists,
-        subtitle: '$playlistCount ${playlistCount == 1 ? 'playlist' : 'playlists'}',
+        subtitle:
+            '$playlistCount ${playlistCount == 1 ? 'playlist' : 'playlists'}',
       ),
       _LibrarySectionItem(
         id: 'albums',
@@ -346,9 +373,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               IconButton(
                 tooltip: _reorderingHub ? s.doneLabel : 'Reorder',
                 icon: Icon(
-                  _reorderingHub
-                      ? Icons.check_rounded
-                      : Icons.reorder_rounded,
+                  _reorderingHub ? Icons.check_rounded : Icons.reorder_rounded,
                   color: _reorderingHub
                       ? Theme.of(context).colorScheme.primary
                       : (isDark ? Colors.white60 : Colors.black54),
@@ -381,9 +406,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
               final moved = reordered.removeAt(oldIndex);
               reordered.insert(newIndex, moved);
               final visibleIds = reordered.map((e) => e.id).toList();
-              final hiddenIds = savedOrder
-                  .where((id) => !visibleIds.contains(id))
-                  .toList();
+              final hiddenIds =
+                  savedOrder.where((id) => !visibleIds.contains(id)).toList();
               settings.setLibrarySectionOrder([...visibleIds, ...hiddenIds]);
             },
             itemBuilder: (context, index) {
@@ -431,7 +455,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           width: 46,
           height: 46,
           decoration: BoxDecoration(
-            color: accent.withValues(alpha: style == AppUiStyle.monolith ? 0.14 : 0.16),
+            color: accent.withValues(
+                alpha: style == AppUiStyle.monolith ? 0.14 : 0.16),
             borderRadius: BorderRadius.circular(
               style == AppUiStyle.monolith ? 0 : 12,
             ),
@@ -455,7 +480,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 style: TextStyle(
                   fontFamily: style == AppUiStyle.monolith
                       ? 'LexendDeca'
-                      : (style == AppUiStyle.mornye ? 'Google Sans Flex' : null),
+                      : (style == AppUiStyle.mornye
+                          ? 'Google Sans Flex'
+                          : null),
                   color: fg,
                   fontSize: style == AppUiStyle.monolith ? 14 : 15.5,
                   fontWeight: FontWeight.w700,
@@ -513,7 +540,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       AppUiStyle.monolith => MonolithTheme.surfaceRaised(isDark),
       AppUiStyle.mornye => MornyeTheme.cardBackground(isDark),
       AppUiStyle.aurora => AuroraTheme.cardBackground(isDark, scheme.primary),
-      AppUiStyle.beatboss || AppUiStyle.liquid =>
+      AppUiStyle.beatboss ||
+      AppUiStyle.liquid =>
         AppTheme.cardBackground(isDark, style),
     };
 
@@ -620,8 +648,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       'cloud' => hasAddonLibrary
           ? _buildAddonLibraryList(isDark, settings)
           : const SizedBox.shrink(),
-      'cache' =>
-        hasCache ? const CacheScreen() : const SizedBox.shrink(),
+      'cache' => hasCache ? const CacheScreen() : const SizedBox.shrink(),
       _ => const SizedBox.shrink(),
     };
 
@@ -692,7 +719,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     return Column(
       children: [
-        if (folderService.isScanning) const LinearProgressIndicator(minHeight: 2),
+        if (folderService.isScanning)
+          const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: ListView.separated(
             padding: EdgeInsets.fromLTRB(
@@ -705,46 +733,50 @@ class _LibraryScreenState extends State<LibraryScreen> {
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, idx) {
               final f = folders[idx];
-              return ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(
-                    settings.uiStyle == AppUiStyle.monolith ? 0 : 12,
+              final tileRadius = BorderRadius.circular(
+                settings.uiStyle == AppUiStyle.monolith ? 0 : 12,
+              );
+              return Material(
+                color: AppTheme.cardBackground(isDark, settings.uiStyle),
+                borderRadius: tileRadius,
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  shape: RoundedRectangleBorder(borderRadius: tileRadius),
+                  leading: const Icon(Icons.folder_rounded),
+                  title: Text(
+                    f.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: fg, fontWeight: FontWeight.w600),
                   ),
+                  subtitle: Text(
+                    '${f.trackCount} ${f.trackCount == 1 ? 'track' : 'tracks'} · ${f.path}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: s.rescan,
+                        icon:
+                            Icon(Icons.refresh_rounded, color: muted, size: 20),
+                        onPressed: folderService.isScanning
+                            ? null
+                            : () => folderService.rescanFolder(f.id),
+                      ),
+                      IconButton(
+                        tooltip: s.removeFolder,
+                        icon: Icon(Icons.delete_outline_rounded,
+                            color: Colors.redAccent.withValues(alpha: 0.85),
+                            size: 20),
+                        onPressed: () => folderService.removeFolder(f.id),
+                      ),
+                    ],
+                  ),
+                  onTap: () => _openLocalFolder(f),
                 ),
-                tileColor: AppTheme.cardBackground(isDark, settings.uiStyle),
-                leading: const Icon(Icons.folder_rounded),
-                title: Text(
-                  f.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: fg, fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  '${f.trackCount} ${f.trackCount == 1 ? 'track' : 'tracks'} · ${f.path}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: muted, fontSize: 12),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: s.rescan,
-                      icon: Icon(Icons.refresh_rounded, color: muted, size: 20),
-                      onPressed: folderService.isScanning
-                          ? null
-                          : () => folderService.rescanFolder(f.id),
-                    ),
-                    IconButton(
-                      tooltip: s.removeFolder,
-                      icon: Icon(Icons.delete_outline_rounded,
-                          color: Colors.redAccent.withValues(alpha: 0.85),
-                          size: 20),
-                      onPressed: () => folderService.removeFolder(f.id),
-                    ),
-                  ],
-                ),
-                onTap: () => _openLocalFolder(f),
               );
             },
           ),
@@ -787,7 +819,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ],
         ),
-        if (folderService.isScanning) const LinearProgressIndicator(minHeight: 2),
+        if (folderService.isScanning)
+          const LinearProgressIndicator(minHeight: 2),
         Expanded(
           child: tracks.isEmpty
               ? Center(
@@ -799,8 +832,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 )
               : ListView.builder(
                   padding: EdgeInsets.only(
-                    bottom:
-                        LiquidGlassTheme.scrollBottomClearance(context, base: 24),
+                    bottom: LiquidGlassTheme.scrollBottomClearance(context,
+                        base: 24),
                   ),
                   itemCount: tracks.length,
                   itemBuilder: (context, index) {
@@ -821,7 +854,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   // ========== LOCAL LIBRARY LIST ==========
   Widget _buildLocalLibraryList(bool isDark, SettingsService settings) {
     final localService = context.watch<LocalLibraryService>();
-    final libs = localService.getLibraries();
+    final entries = localService.getTopLevelPlaylistEntries();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
@@ -864,8 +897,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     backgroundColor: AppTheme.primaryGreen,
                     foregroundColor: Colors.black,
                     elevation: 0,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20)),
                     textStyle: const TextStyle(
@@ -878,7 +911,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   if (choice == 'json') {
                     final imported = await localService.importLibraries();
                     if (mounted && imported > 0) {
-                      AppToast.show(context, s.importedPlaylistsCount(imported));
+                      AppToast.show(
+                          context, s.importedPlaylistsCount(imported));
                     }
                   } else if (choice == 'url_csv') {
                     if (mounted) PlaylistImportDialog.show(context);
@@ -889,20 +923,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   return [
                     PopupMenuItem(
                       value: 'url_csv',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.table_chart_outlined, size: 18),
-                        title: Text(s.importCsvOrUrl),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading:
+                              const Icon(Icons.table_chart_outlined, size: 18),
+                          title: Text(s.importCsvOrUrl),
+                        ),
                       ),
                     ),
                     PopupMenuItem(
                       value: 'json',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.data_object_rounded, size: 18),
-                        title: Text(s.importJsonBackup),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading:
+                              const Icon(Icons.data_object_rounded, size: 18),
+                          title: Text(s.importJsonBackup),
+                        ),
                       ),
                     ),
                   ];
@@ -941,20 +983,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   return [
                     PopupMenuItem(
                       value: 'csv',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.table_chart_outlined, size: 18),
-                        title: Text(s.exportAllCsv),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading:
+                              const Icon(Icons.table_chart_outlined, size: 18),
+                          title: Text(s.exportAllCsv),
+                        ),
                       ),
                     ),
                     PopupMenuItem(
                       value: 'json',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.data_object_rounded, size: 18),
-                        title: Text(s.exportJsonBackup),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading:
+                              const Icon(Icons.data_object_rounded, size: 18),
+                          title: Text(s.exportJsonBackup),
+                        ),
                       ),
                     ),
                   ];
@@ -978,11 +1028,27 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 ),
               ),
+              if (entries.length > 1)
+                IconButton(
+                  tooltip: _reorderingPlaylists
+                      ? AppStrings.of(context).doneLabel
+                      : 'Reorder',
+                  icon: Icon(
+                    _reorderingPlaylists
+                        ? Icons.check_rounded
+                        : Icons.reorder_rounded,
+                    color: _reorderingPlaylists
+                        ? Theme.of(context).colorScheme.primary
+                        : (isDark ? Colors.white60 : Colors.black54),
+                  ),
+                  onPressed: () => setState(
+                      () => _reorderingPlaylists = !_reorderingPlaylists),
+                ),
             ],
           ),
           const SizedBox(height: 16),
           Expanded(
-            child: libs.isEmpty
+            child: entries.isEmpty
                 ? Center(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -1010,23 +1076,158 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ],
                     ),
                   )
-                : SilkyScroll(
-                    builder: (context, controller, physics, _) =>
-                        ListView.builder(
-                      controller: controller,
-                      physics: physics,
-                      itemCount: libs.length,
-                      itemBuilder: (context, index) => _buildLibraryItem(
-                        libs[index],
-                        isDark,
-                        true,
-                        settings,
-                      ),
-                    ),
-                  ),
+                : (_reorderingPlaylists
+                    ? ReorderableListView.builder(
+                        buildDefaultDragHandles: false,
+                        itemCount: entries.length,
+                        onReorder: (oldIndex, newIndex) => localService
+                            .reorderTopLevelPlaylists(oldIndex, newIndex),
+                        itemBuilder: (context, index) {
+                          final entry = entries[index];
+                          final keyId = entry.isFolder
+                              ? entry.folder!.id
+                              : entry.playlist!.id;
+                          final dragHandle = ReorderableDragStartListener(
+                            index: index,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Icon(
+                                Icons.drag_handle_rounded,
+                                color: isDark ? Colors.white38 : Colors.black38,
+                              ),
+                            ),
+                          );
+                          return KeyedSubtree(
+                            key: ValueKey('pl_reord_$keyId'),
+                            child: entry.isFolder
+                                ? _wrapFolderDropTarget(
+                                    folder: entry.folder!,
+                                    localService: localService,
+                                    isDark: isDark,
+                                    settings: settings,
+                                    trailingOverride: dragHandle,
+                                  )
+                                : _wrapPlaylistDragAndDrop(
+                                    lib: entry.playlist!,
+                                    localService: localService,
+                                    isDark: isDark,
+                                    settings: settings,
+                                    trailingOverride: dragHandle,
+                                  ),
+                          );
+                        },
+                      )
+                    : SilkyScroll(
+                        builder: (context, controller, physics, _) =>
+                            ListView.builder(
+                          controller: controller,
+                          physics: physics,
+                          itemCount: entries.length,
+                          itemBuilder: (context, index) {
+                            final entry = entries[index];
+                            if (entry.isFolder) {
+                              return _wrapFolderDropTarget(
+                                folder: entry.folder!,
+                                localService: localService,
+                                isDark: isDark,
+                                settings: settings,
+                              );
+                            }
+                            return _wrapPlaylistDragAndDrop(
+                              lib: entry.playlist!,
+                              localService: localService,
+                              isDark: isDark,
+                              settings: settings,
+                            );
+                          },
+                        ),
+                      )),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _wrapFolderDropTarget({
+    required PlaylistFolder folder,
+    required LocalLibraryService localService,
+    required bool isDark,
+    required SettingsService settings,
+    Widget? trailingOverride,
+  }) {
+    return DragTarget<String>(
+      onWillAcceptWithDetails: (details) =>
+          !folder.playlistIds.contains(details.data),
+      onAcceptWithDetails: (details) async {
+        await localService.movePlaylistToFolder(details.data, folder.id);
+        if (mounted) {
+          AppToast.show(context, 'Added to "${folder.name}"');
+        }
+      },
+      builder: (ctx, candidateData, _) => _buildPlaylistFolderItem(
+        folder,
+        isDark,
+        settings,
+        trailingOverride: trailingOverride,
+        dropHighlight: candidateData.isNotEmpty,
+      ),
+    );
+  }
+
+  Widget _wrapPlaylistDragAndDrop({
+    required MusicLibrary lib,
+    required LocalLibraryService localService,
+    required bool isDark,
+    required SettingsService settings,
+    Widget? trailingOverride,
+  }) {
+    final tile = DragTarget<String>(
+      onWillAcceptWithDetails: (details) => details.data != lib.id,
+      onAcceptWithDetails: (details) async {
+        await localService.createFolderFromPlaylists(details.data, lib.id);
+        if (mounted) {
+          AppToast.show(context, 'Created playlist folder');
+        }
+      },
+      builder: (ctx, candidateData, _) => _buildLibraryItem(
+        lib,
+        isDark,
+        true,
+        settings,
+        trailingOverride: trailingOverride,
+        dropHighlight: candidateData.isNotEmpty,
+      ),
+    );
+    final feedback = Material(
+      color: Colors.transparent,
+      child: SizedBox(
+        width: 280,
+        child: Opacity(
+          opacity: 0.92,
+          child: _buildLibraryItem(lib, isDark, true, settings),
+        ),
+      ),
+    );
+    final ghost = Opacity(opacity: 0.35, child: tile);
+
+    if (PlatformHelper.isWindows ||
+        PlatformHelper.isLinux ||
+        PlatformHelper.isMacOS) {
+      return Draggable<String>(
+        data: lib.id,
+        dragAnchorStrategy: pointerDragAnchorStrategy,
+        feedback: feedback,
+        childWhenDragging: ghost,
+        child: tile,
+      );
+    }
+    return LongPressDraggable<String>(
+      data: lib.id,
+      delay: const Duration(milliseconds: 200),
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: feedback,
+      childWhenDragging: ghost,
+      child: tile,
     );
   }
 
@@ -1079,8 +1280,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     backgroundColor: AppTheme.primaryGreen,
                     foregroundColor: Colors.black,
                     elevation: 0,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20)),
                     textStyle: const TextStyle(
@@ -1100,8 +1301,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           Expanded(
             child: _isLoadingAddon
                 ? Center(
-                    child: CircularProgressIndicator(
-                        color: AppTheme.primaryGreen))
+                    child:
+                        CircularProgressIndicator(color: AppTheme.primaryGreen))
                 : _addonLibraries.isEmpty
                     ? Center(
                         child: Column(
@@ -1355,84 +1556,89 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         .withValues(alpha: 0.06),
               ),
             ),
-            child: ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              leading: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 52,
-                  height: 52,
-                  child: artworkUrl != null && artworkUrl.isNotEmpty
-                      ? Image.network(
-                          artworkUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              _fallbackArtBox(isDark, true, false),
-                        )
-                      : _fallbackArtBox(isDark, true, false),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: radius,
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: artworkUrl != null && artworkUrl.isNotEmpty
+                        ? Image.network(
+                            artworkUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                _fallbackArtBox(isDark, true, false),
+                          )
+                        : _fallbackArtBox(isDark, true, false),
+                  ),
                 ),
-              ),
-              title: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black,
-                  fontWeight: FontWeight.w600,
+                title: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isDark ? Colors.white : Colors.black,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              subtitle: Text(
-                [
-                  if (artist != null && artist.isNotEmpty) artist,
-                  AppStrings.of(context).nSongs(rawTracks.length),
-                ].join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: isDark ? Colors.white54 : Colors.black54,
-                  fontSize: 12.5,
+                subtitle: Text(
+                  [
+                    if (artist != null && artist.isNotEmpty) artist,
+                    AppStrings.of(context).nSongs(rawTracks.length),
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isDark ? Colors.white54 : Colors.black54,
+                    fontSize: 12.5,
+                  ),
                 ),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (rawTracks.isNotEmpty)
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (rawTracks.isNotEmpty)
+                      IconButton(
+                        icon: Icon(
+                          Icons.play_arrow_rounded,
+                          color: AppTheme.primaryGreen,
+                        ),
+                        onPressed: () {
+                          final tracks = rawTracks
+                              .whereType()
+                              .map((e) =>
+                                  Track.fromJson(Map<String, dynamic>.from(e)))
+                              .toList();
+                          if (tracks.isNotEmpty) {
+                            context.read<AudioPlayerService>().playAll(tracks);
+                          }
+                        },
+                      ),
                     IconButton(
                       icon: Icon(
-                        Icons.play_arrow_rounded,
-                        color: AppTheme.primaryGreen,
+                        Icons.bookmark_remove_outlined,
+                        size: 20,
+                        color: isDark ? Colors.white38 : Colors.black38,
                       ),
-                      onPressed: () {
-                        final tracks = rawTracks
-                            .whereType<Map>()
-                            .map((e) =>
-                                Track.fromJson(Map<String, dynamic>.from(e)))
-                            .toList();
-                        if (tracks.isNotEmpty) {
-                          context.read<AudioPlayerService>().playAll(tracks);
-                        }
-                      },
+                      onPressed: () => localService.removeSavedAlbum(id),
                     ),
-                  IconButton(
-                    icon: Icon(
-                      Icons.bookmark_remove_outlined,
-                      size: 20,
-                      color: isDark ? Colors.white38 : Colors.black38,
+                  ],
+                ),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AddonDetailScreen(
+                      id: id,
+                      type: AddonDetailType.album,
+                      addonId: addonId,
+                      initialTitle: title,
+                      initialArtwork: artworkUrl,
                     ),
-                    onPressed: () => localService.removeSavedAlbum(id),
-                  ),
-                ],
-              ),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => AddonDetailScreen(
-                    id: id,
-                    type: AddonDetailType.album,
-                    addonId: addonId,
-                    initialTitle: title,
-                    initialArtwork: artworkUrl,
                   ),
                 ),
               ),
@@ -1486,8 +1692,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ? Image.network(
                   covers.first,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => _fallbackArtBox(
-                      isDark, isLocal, isSystem),
+                  errorBuilder: (_, __, ___) =>
+                      _fallbackArtBox(isDark, isLocal, isSystem),
                 )
               : GridView.count(
                   crossAxisCount: 2,
@@ -1532,7 +1738,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   Widget _buildLibraryItem(
-      MusicLibrary lib, bool isDark, bool isLocal, SettingsService settings) {
+    MusicLibrary lib,
+    bool isDark,
+    bool isLocal,
+    SettingsService settings, {
+    Widget? trailingOverride,
+    bool dropHighlight = false,
+    String? insideFolderId,
+  }) {
     final addonService = context.read<AddonService>();
     final isSystem = !isLocal && addonService.isSystemLibrary(lib.name);
     final radius = BorderRadius.circular(
@@ -1543,16 +1756,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
               : settings.cardRadius),
     );
     final s = AppStrings.of(context);
+    final primary = Theme.of(context).colorScheme.primary;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: AppTheme.cardBackground(isDark, settings.uiStyle),
+        color: dropHighlight
+            ? primary.withValues(alpha: 0.14)
+            : AppTheme.cardBackground(isDark, settings.uiStyle),
         borderRadius: radius,
         border: Border.all(
-          color: settings.uiStyle == AppUiStyle.mornye
-              ? MornyeTheme.hairlineBorder(isDark)
-              : (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+          color: dropHighlight
+              ? primary
+              : (settings.uiStyle == AppUiStyle.mornye
+                  ? MornyeTheme.hairlineBorder(isDark)
+                  : (isDark ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.06)),
+          width: dropHighlight ? 1.8 : 1.0,
         ),
       ),
       child: Material(
@@ -1589,8 +1809,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               : (addonService.libraryAddonName != null
                                   ? '${s.cloudPlaylistLabel} · ${addonService.libraryAddonName}'
                                   : s.cloudPlaylistLabel),
-                          if (lib.trackCount != null)
-                            s.nSongs(lib.trackCount!),
+                          if (lib.trackCount != null) s.nSongs(lib.trackCount!),
                         ].join(' · '),
                         style: TextStyle(
                           color: isDark ? Colors.white54 : Colors.black54,
@@ -1600,7 +1819,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ],
                   ),
                 ),
-                if (!isSystem)
+                if (trailingOverride != null)
+                  trailingOverride
+                else if (!isSystem)
                   PopupMenuButton<String>(
                     icon: Icon(
                       Icons.more_vert_rounded,
@@ -1624,6 +1845,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         await context
                             .read<LocalLibraryService>()
                             .setLibraryArtwork(lib.id, null);
+                      } else if (value == 'move_to_folder' && isLocal) {
+                        await _showMoveToFolderDialog(lib);
+                      } else if (value == 'move_out' &&
+                          isLocal &&
+                          insideFolderId != null) {
+                        await context
+                            .read<LocalLibraryService>()
+                            .removePlaylistFromFolder(lib.id, insideFolderId);
                       } else if (value == 'export_csv') {
                         final tracks = isLocal
                             ? context
@@ -1690,6 +1919,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             ],
                           ),
                         ),
+                      if (isLocal && insideFolderId == null)
+                        const PopupMenuItem(
+                          value: 'move_to_folder',
+                          child: Row(
+                            children: [
+                              Icon(Icons.create_new_folder_outlined, size: 18),
+                              SizedBox(width: 10),
+                              Text('Move to folder...'),
+                            ],
+                          ),
+                        ),
+                      if (isLocal && insideFolderId != null)
+                        const PopupMenuItem(
+                          value: 'move_out',
+                          child: Row(
+                            children: [
+                              Icon(Icons.drive_file_move_rtl_outlined,
+                                  size: 18),
+                              SizedBox(width: 10),
+                              Text('Move out of folder'),
+                            ],
+                          ),
+                        ),
                       PopupMenuItem(
                         value: 'delete',
                         child: Row(
@@ -1698,7 +1950,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 size: 18, color: Colors.redAccent),
                             const SizedBox(width: 10),
                             Text(s.deleteLabel,
-                                style: const TextStyle(color: Colors.redAccent)),
+                                style:
+                                    const TextStyle(color: Colors.redAccent)),
                           ],
                         ),
                       ),
@@ -1720,6 +1973,546 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  Widget _buildFolderArtwork(
+    PlaylistFolder folder,
+    bool isDark,
+    LocalLibraryService localService,
+  ) {
+    final customPath = folder.coverPath;
+    Widget base;
+    if (!kIsWeb &&
+        customPath != null &&
+        customPath.isNotEmpty &&
+        PlatformHelper.fileExists(customPath)) {
+      base = ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: 52,
+          height: 52,
+          child: PlatformHelper.buildLocalFileImage(
+            customPath,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => _folderFallbackArt(isDark),
+          ),
+        ),
+      );
+    } else {
+      final covers = <String>[];
+      for (final pid in folder.playlistIds) {
+        for (final t in localService.getLibraryTracks(pid)) {
+          if (t.displayImage.isNotEmpty) {
+            covers.add(t.displayImage);
+            if (covers.length >= 4) break;
+          }
+        }
+        if (covers.length >= 4) break;
+      }
+      if (covers.isNotEmpty) {
+        base = ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 52,
+            height: 52,
+            child: covers.length < 4
+                ? Image.network(
+                    covers.first,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => _folderFallbackArt(isDark),
+                  )
+                : GridView.count(
+                    crossAxisCount: 2,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    children: [
+                      for (final c in covers)
+                        Image.network(
+                          c,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            color: (isDark ? Colors.white : Colors.black)
+                                .withValues(alpha: 0.06),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        );
+      } else {
+        base = _folderFallbackArt(isDark);
+      }
+    }
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        base,
+        Positioned(
+          right: -3,
+          bottom: -3,
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: isDark ? Colors.black : Colors.white,
+                width: 1.5,
+              ),
+            ),
+            child: const Icon(
+              Icons.folder_rounded,
+              size: 11,
+              color: Colors.black,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _folderFallbackArt(bool isDark) {
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(
+        Icons.folder_rounded,
+        color: Theme.of(context).colorScheme.primary,
+        size: 26,
+      ),
+    );
+  }
+
+  Widget _buildPlaylistFolderItem(
+    PlaylistFolder folder,
+    bool isDark,
+    SettingsService settings, {
+    Widget? trailingOverride,
+    bool dropHighlight = false,
+  }) {
+    final localService = context.read<LocalLibraryService>();
+    final allLibs = {for (final l in localService.getLibraries()) l.id: l};
+    final count = folder.playlistIds.where(allLibs.containsKey).length;
+    final primary = Theme.of(context).colorScheme.primary;
+    final radius = BorderRadius.circular(
+      settings.uiStyle == AppUiStyle.aurora
+          ? 16
+          : (settings.uiStyle == AppUiStyle.mornye
+              ? MornyeTheme.radiusCard
+              : settings.cardRadius),
+    );
+    final s = AppStrings.of(context);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: dropHighlight
+            ? primary.withValues(alpha: 0.14)
+            : AppTheme.cardBackground(isDark, settings.uiStyle),
+        borderRadius: radius,
+        border: Border.all(
+          color: dropHighlight
+              ? primary
+              : (settings.uiStyle == AppUiStyle.mornye
+                  ? MornyeTheme.hairlineBorder(isDark)
+                  : (isDark ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.08)),
+          width: dropHighlight ? 1.8 : 1.0,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => _openPlaylistFolder(folder.id),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                _buildFolderArtwork(folder, isDark, localService),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              folder.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isDark ? Colors.white : Colors.black,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15.5,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: primary.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'FOLDER',
+                              style: TextStyle(
+                                color: primary,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Folder · $count ${count == 1 ? 'playlist' : 'playlists'}',
+                        style: TextStyle(
+                          color: isDark ? Colors.white54 : Colors.black54,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (trailingOverride != null)
+                  trailingOverride
+                else
+                  PopupMenuButton<String>(
+                    icon: Icon(
+                      Icons.more_vert_rounded,
+                      size: 20,
+                      color: isDark ? Colors.white38 : Colors.black38,
+                    ),
+                    onSelected: (value) async {
+                      if (value == 'rename') {
+                        _showRenameFolderDialog(folder);
+                      } else if (value == 'change_cover') {
+                        final res = await FilePicker.platform.pickFiles(
+                          type: FileType.image,
+                        );
+                        final path = res?.files.single.path;
+                        if (path != null && mounted) {
+                          await localService.setFolderArtwork(folder.id, path);
+                        }
+                      } else if (value == 'reset_cover') {
+                        await localService.setFolderArtwork(folder.id, null);
+                      } else if (value == 'disband') {
+                        await localService.disbandFolder(folder.id);
+                        if (mounted) {
+                          AppToast.show(context, 'Disbanded "${folder.name}"');
+                        }
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'rename',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.edit_outlined, size: 18),
+                            const SizedBox(width: 10),
+                            Text(s.renameLabel),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'change_cover',
+                        child: Row(
+                          children: [
+                            Icon(Icons.image_outlined, size: 18),
+                            SizedBox(width: 10),
+                            Text('Change cover'),
+                          ],
+                        ),
+                      ),
+                      if (folder.coverPath != null)
+                        const PopupMenuItem(
+                          value: 'reset_cover',
+                          child: Row(
+                            children: [
+                              Icon(Icons.hide_image_outlined, size: 18),
+                              SizedBox(width: 10),
+                              Text('Reset cover'),
+                            ],
+                          ),
+                        ),
+                      const PopupMenuItem(
+                        value: 'disband',
+                        child: Row(
+                          children: [
+                            Icon(Icons.folder_off_outlined,
+                                size: 18, color: Colors.orangeAccent),
+                            SizedBox(width: 10),
+                            Text('Disband folder',
+                                style: TextStyle(color: Colors.orangeAccent)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlaylistFolderDetail(
+    bool isDark,
+    SettingsService settings,
+    String folderId,
+  ) {
+    final localService = context.watch<LocalLibraryService>();
+    final folder =
+        localService.getFolders().where((f) => f.id == folderId).firstOrNull;
+    if (folder == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedPlaylistFolderId == folderId) {
+          setState(() => _selectedPlaylistFolderId = null);
+        }
+      });
+      return const SizedBox.shrink();
+    }
+    final libById = {for (final l in localService.getLibraries()) l.id: l};
+    final items = [
+      for (final pid in folder.playlistIds)
+        if (libById[pid] != null) libById[pid]!,
+    ];
+
+    return Column(
+      children: [
+        _buildSectionHeader(
+          folder.name,
+          isDark,
+          settings,
+          actions: [
+            if (items.length > 1)
+              IconButton(
+                tooltip: _reorderingPlaylists
+                    ? AppStrings.of(context).doneLabel
+                    : 'Reorder',
+                icon: Icon(
+                  _reorderingPlaylists
+                      ? Icons.check_rounded
+                      : Icons.reorder_rounded,
+                  color: _reorderingPlaylists
+                      ? Theme.of(context).colorScheme.primary
+                      : (isDark ? Colors.white70 : Colors.black54),
+                ),
+                onPressed: () => setState(
+                    () => _reorderingPlaylists = !_reorderingPlaylists),
+              ),
+            IconButton(
+              tooltip: 'Rename folder',
+              icon: Icon(Icons.edit_outlined,
+                  color: isDark ? Colors.white70 : Colors.black54),
+              onPressed: () => _showRenameFolderDialog(folder),
+            ),
+            IconButton(
+              tooltip: 'Disband folder',
+              icon: const Icon(Icons.folder_off_outlined,
+                  color: Colors.orangeAccent),
+              onPressed: () async {
+                await localService.disbandFolder(folder.id);
+                if (mounted) {
+                  setState(() => _selectedPlaylistFolderId = null);
+                  AppToast.show(context, 'Disbanded "${folder.name}"');
+                }
+              },
+            ),
+          ],
+        ),
+        Expanded(
+          child: items.isEmpty
+              ? Center(
+                  child: Text(
+                    'Folder is empty',
+                    style: TextStyle(
+                        color: isDark ? Colors.white54 : Colors.black54),
+                  ),
+                )
+              : (_reorderingPlaylists
+                  ? ReorderableListView.builder(
+                      buildDefaultDragHandles: false,
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        12,
+                        20,
+                        LiquidGlassTheme.scrollBottomClearance(context,
+                            base: 24),
+                      ),
+                      itemCount: items.length,
+                      onReorder: (oldIdx, newIdx) => localService
+                          .reorderFolderPlaylists(folder.id, oldIdx, newIdx),
+                      itemBuilder: (ctx, i) => KeyedSubtree(
+                        key: ValueKey('f_pl_${items[i].id}'),
+                        child: _buildLibraryItem(
+                          items[i],
+                          isDark,
+                          true,
+                          settings,
+                          insideFolderId: folder.id,
+                          trailingOverride: ReorderableDragStartListener(
+                            index: i,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Icon(
+                                Icons.drag_handle_rounded,
+                                color: isDark ? Colors.white38 : Colors.black38,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  : SilkyScroll(
+                      builder: (context, controller, physics, _) =>
+                          ListView.builder(
+                        controller: controller,
+                        physics: physics,
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          12,
+                          20,
+                          LiquidGlassTheme.scrollBottomClearance(context,
+                              base: 24),
+                        ),
+                        itemCount: items.length,
+                        itemBuilder: (ctx, i) => _buildLibraryItem(
+                          items[i],
+                          isDark,
+                          true,
+                          settings,
+                          insideFolderId: folder.id,
+                        ),
+                      ),
+                    )),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showRenameFolderDialog(PlaylistFolder folder) async {
+    final ctrl = TextEditingController(text: folder.name);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename Folder'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'Folder name',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(AppStrings.of(ctx).cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(AppStrings.of(ctx).saveLabel),
+          ),
+        ],
+      ),
+    );
+    final newName = ctrl.text.trim();
+    ctrl.dispose();
+    if (saved == true && newName.isNotEmpty && mounted) {
+      await context
+          .read<LocalLibraryService>()
+          .renameFolder(folder.id, newName);
+    }
+  }
+
+  Future<void> _showMoveToFolderDialog(MusicLibrary lib) async {
+    final localService = context.read<LocalLibraryService>();
+    final folders = localService.getFolders();
+    final others = localService
+        .getLibraries()
+        .where((l) => l.id != lib.id)
+        .toList();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Move "${lib.name}" to Folder'),
+        content: SizedBox(
+          width: 340,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (folders.isNotEmpty) ...[
+                  const Text('Existing Folders',
+                      style: TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  for (final f in folders)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.folder_rounded),
+                      title: Text(f.name),
+                      subtitle: Text('${f.playlistIds.length} playlists'),
+                      onTap: () async {
+                        Navigator.of(ctx).pop();
+                        await localService.movePlaylistToFolder(lib.id, f.id);
+                        if (mounted) {
+                          AppToast.show(context, 'Added to "${f.name}"');
+                        }
+                      },
+                    ),
+                  const Divider(),
+                ],
+                if (others.isNotEmpty) ...[
+                  const Text('Pair with Playlist (New Folder)',
+                      style: TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  for (final other in others)
+                    ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.queue_music_rounded),
+                      title: Text(other.name),
+                      onTap: () async {
+                        Navigator.of(ctx).pop();
+                        await localService.createFolderFromPlaylists(
+                            lib.id, other.id);
+                        if (mounted) {
+                          AppToast.show(context, 'Created playlist folder');
+                        }
+                      },
+                    ),
+                ],
+                if (folders.isEmpty && others.isEmpty)
+                  const Text('Create another playlist first to form a folder.'),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(AppStrings.of(ctx).cancel),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ========== LIBRARY DETAILS ==========
   Widget _buildLibraryDetail(bool isDark, SettingsService settings) {
     final player = context.read<AudioPlayerService>();
@@ -1736,9 +2529,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         0;
     final mins = totalSecs ~/ 60;
     final hrs = mins ~/ 60;
-    final durLabel = hrs > 0
-        ? '${hrs}h ${mins % 60}m'
-        : (mins > 0 ? '$mins min' : '');
+    final durLabel =
+        hrs > 0 ? '${hrs}h ${mins % 60}m' : (mins > 0 ? '$mins min' : '');
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -1850,8 +2642,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           Expanded(
             child: tracks == null
                 ? Center(
-                    child: CircularProgressIndicator(
-                        color: AppTheme.primaryGreen))
+                    child:
+                        CircularProgressIndicator(color: AppTheme.primaryGreen))
                 : tracks.isEmpty
                     ? Center(
                         child: Text(
@@ -2041,10 +2833,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     if (_isLocalSelected) {
       final localService = context.read<LocalLibraryService>();
-      success = await localService.removeTrackFromLibrary(_selectedLibrary!.id, track.id);
+      success = await localService.removeTrackFromLibrary(
+          _selectedLibrary!.id, track.id);
     } else {
       final addonService = context.read<AddonService>();
-      success = await addonService.removeTrackFromLibrary(_selectedLibrary!.id, track.id);
+      success = await addonService.removeTrackFromLibrary(
+          _selectedLibrary!.id, track.id);
     }
 
     if (success && mounted) {
@@ -2069,7 +2863,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
     // Get libraries from addon
     final libraries = await addonService.getLibraries();
-    
+
     if (!context.mounted) return;
 
     if (libraries.isEmpty) {
@@ -2089,11 +2883,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
-  Future<void> _performSync(BuildContext context, String libraryId, List<Track> tracks) async {
+  Future<void> _performSync(
+      BuildContext context, String libraryId, List<Track> tracks) async {
     final addonService = context.read<AddonService>();
     final s = AppStrings.of(context);
     final success = await addonService.addTracksToLibrary(libraryId, tracks);
-    
+
     if (context.mounted) {
       AppToast.show(
         context,

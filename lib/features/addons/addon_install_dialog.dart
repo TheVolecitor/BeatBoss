@@ -1,3 +1,5 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +7,7 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/models/addon_models.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/jellyfin_addon_handler.dart';
+import '../../core/services/js_plugin_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/services/subsonic_addon_handler.dart';
 import '../../core/theme/app_theme.dart';
@@ -32,10 +35,11 @@ class AddonInstallDialog extends StatefulWidget {
   State<AddonInstallDialog> createState() => _AddonInstallDialogState();
 }
 
-enum _InstallMode { url, navidrome, jellyfin }
+enum _InstallMode { url, navidrome, jellyfin, plugin }
 
 class _AddonInstallDialogState extends State<AddonInstallDialog> {
   final _urlController = TextEditingController();
+  final _pluginUrlController = TextEditingController();
   final _serverUrlController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
@@ -43,6 +47,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
   bool _isLoading = false;
   String? _error;
   AddonManifest? _previewManifest;
+  JsPluginRepo? _loadedRepo;
 
   @override
   void initState() {
@@ -58,10 +63,117 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
   @override
   void dispose() {
     _urlController.dispose();
+    _pluginUrlController.dispose();
     _serverUrlController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickPluginFile() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['bbplugin', 'zip', 'js'],
+        withData: true,
+      );
+      final file = res?.files.singleOrNull;
+      if (file == null) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
+      }
+      final bytes = file.bytes;
+      if (bytes == null) {
+        throw Exception('Could not read plugin file bytes');
+      }
+      final manifest = await JsPluginService.instance.installFromBytes(
+        bytes,
+        fileName: file.name,
+      );
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Installed plugin "${manifest.name}"')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceAll('Exception: ', '');
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _fetchPluginRepoOrUrl([String? overrideUrl]) async {
+    final url = (overrideUrl ?? _pluginUrlController.text).trim();
+    if (url.isEmpty) {
+      setState(() => _error = 'Enter a repo JSON, manifest, .js, or .bbplugin URL');
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _loadedRepo = null;
+    });
+    try {
+      final lower = url.toLowerCase();
+      if (lower.endsWith('.js') ||
+          lower.endsWith('.zip') ||
+          lower.endsWith('.bbplugin') ||
+          lower.endsWith('manifest.json')) {
+        final manifest = await JsPluginService.instance.installFromUrl(url);
+        if (mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Installed plugin "${manifest.name}"')),
+          );
+        }
+        return;
+      }
+      final repo = await JsPluginService.instance.fetchRepo(url);
+      if (mounted) {
+        setState(() {
+          _loadedRepo = repo;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceAll('Exception: ', '');
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _installRepoEntry(JsRepoPluginEntry entry) async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final manifest = await JsPluginService.instance.installRepoEntry(entry);
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Installed plugin "${manifest.name}"')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceAll('Exception: ', '');
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   Future<void> _connectMediaServer() async {
@@ -132,7 +244,9 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
                     ? 'Connect Navidrome'
                     : _mode == _InstallMode.jellyfin
                         ? 'Connect Jellyfin'
-                        : s.installAddon,
+                        : _mode == _InstallMode.plugin
+                            ? 'Install JS Plugin'
+                            : s.installAddon,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               IconButton(
@@ -142,7 +256,124 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
             ],
           ),
           const SizedBox(height: 16),
-          if (_mode != _InstallMode.url) ...[
+          if (_mode == _InstallMode.plugin) ...[
+            TextField(
+              controller: _pluginUrlController,
+              decoration: InputDecoration(
+                labelText: 'Repo JSON or Plugin URL',
+                hintText: 'https://.../plugins.json or .bbplugin / .js',
+                prefixIcon: const Icon(Icons.extension_outlined),
+                errorText: _error,
+              ),
+              onSubmitted: (_) => _fetchPluginRepoOrUrl(),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _isLoading ? null : _pickPluginFile,
+                    icon: const Icon(Icons.upload_file_outlined, size: 17),
+                    label: const Text('From File (.bbplugin / .js)'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed:
+                        _isLoading ? null : () => _fetchPluginRepoOrUrl(),
+                    icon: const Icon(Icons.download_outlined, size: 17),
+                    label: const Text('Load / Install'),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_loadedRepo != null) ...[
+              Text(
+                '${_loadedRepo!.name} (${_loadedRepo!.plugins.length})',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _loadedRepo!.plugins.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final p = _loadedRepo!.plugins[i];
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${p.name} v${p.version}',
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: p.description != null
+                          ? Text(p.description!,
+                              maxLines: 1, overflow: TextOverflow.ellipsis)
+                          : null,
+                      trailing: TextButton(
+                        onPressed:
+                            _isLoading ? null : () => _installRepoEntry(p),
+                        child: const Text('Install'),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ] else ...[
+              Builder(builder: (_) {
+                final repos = JsPluginService.instance.getSavedRepos();
+                if (repos.isEmpty) {
+                  return const Text(
+                    'Plugins run in a sandboxed JS runtime (http, storage, crypto — no filesystem access).',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  );
+                }
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final r in repos)
+                      InputChip(
+                        label: Text(
+                          Uri.tryParse(r)?.host ?? r,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onPressed: _isLoading
+                            ? null
+                            : () {
+                                _pluginUrlController.text = r;
+                                _fetchPluginRepoOrUrl(r);
+                              },
+                        onDeleted: () async {
+                          await JsPluginService.instance.removeSavedRepo(r);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                  ],
+                );
+              }),
+            ],
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: _isLoading
+                  ? null
+                  : () => setState(() {
+                        _mode = _InstallMode.url;
+                        _error = null;
+                        _loadedRepo = null;
+                      }),
+              child: Text(s.cancel),
+            ),
+          ] else if (_mode != _InstallMode.url) ...[
             TextField(
               controller: _serverUrlController,
               decoration: InputDecoration(
@@ -251,6 +482,22 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
                 ),
               ],
             ),
+            if (!kIsWeb) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => setState(() {
+                  _mode = _InstallMode.plugin;
+                  _error = null;
+                  _loadedRepo = null;
+                }),
+                icon: const Icon(Icons.extension_outlined, size: 16),
+                label: const Text('JS Plugin (Repo or File)',
+                    style: TextStyle(fontSize: 12.5)),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Text(
               s.addonManifestHint,

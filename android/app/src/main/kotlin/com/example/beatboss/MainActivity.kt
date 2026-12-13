@@ -30,10 +30,14 @@ class MainActivity : FlutterActivity() {
     private val displayChannelName = "com.beatboss.app/display"
     private val updaterChannelName = "com.beatboss.app/updater"
     private val downloadsChannelName = "com.beatboss.app/downloads"
+    private val videoExportChannelName = "com.beatboss.app/video_export"
     private val downloadNotifChannelId = "beatboss_downloads"
     private var networkChannel: MethodChannel? = null
     private var widgetChannel: MethodChannel? = null
     private var autoChannel: MethodChannel? = null
+    private var videoExportChannel: MethodChannel? = null
+    private var activeAnimatedSession: LyricsVideoEncoder.AnimatedSession? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var widgetActionReceiver: BroadcastReceiver? = null
     private var autoActionReceiver: BroadcastReceiver? = null
@@ -188,6 +192,216 @@ class MainActivity : FlutterActivity() {
         }
         registerWidgetActionReceiver()
         registerAutoActionReceiver()
+
+        val videoChan = MethodChannel(messenger, videoExportChannelName)
+        videoExportChannel = videoChan
+        videoChan.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "exportStatic" -> {
+                    val pngPath = call.argument<String>("pngPath") ?: ""
+                    val audioPath = call.argument<String>("audioPath") ?: ""
+                    val startMs = (call.argument<Number>("startMs") ?: 0).toLong()
+                    val durationMs = (call.argument<Number>("durationMs") ?: 10000).toLong()
+                    val outputPath = call.argument<String>("outputPath") ?: ""
+                    Thread {
+                        try {
+                            val out = LyricsVideoEncoder.exportStatic(
+                                pngPath = pngPath,
+                                audioPath = audioPath,
+                                startMs = startMs,
+                                durationMs = durationMs,
+                                outputPath = outputPath,
+                                callback = object : LyricsVideoEncoder.ProgressCallback {
+                                    override fun onProgress(progress: Double, status: String) {
+                                        mainHandler.post {
+                                            videoExportChannel?.invokeMethod(
+                                                "onProgress",
+                                                mapOf("progress" to progress, "status" to status),
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                            mainHandler.post { result.success(out) }
+                        } catch (t: Throwable) {
+                            mainHandler.post {
+                                result.error("VIDEO_EXPORT_FAILED", t.message ?: t.toString(), null)
+                            }
+                        }
+                    }.start()
+                }
+                "startAnimated" -> {
+                    val width = (call.argument<Number>("width") ?: 720).toInt()
+                    val height = (call.argument<Number>("height") ?: 720).toInt()
+                    val fps = (call.argument<Number>("fps") ?: 24).toInt()
+                    val frameCount = (call.argument<Number>("frameCount") ?: 24).toInt()
+                    val audioPath = call.argument<String>("audioPath") ?: ""
+                    val startMs = (call.argument<Number>("startMs") ?: 0).toLong()
+                    val durationMs = (call.argument<Number>("durationMs") ?: 10000).toLong()
+                    val outputPath = call.argument<String>("outputPath") ?: ""
+                    val bitRate = (call.argument<Number>("bitRate") ?: 3_500_000).toInt()
+                    Thread {
+                        try {
+                            activeAnimatedSession?.cancel()
+                            val session = LyricsVideoEncoder.AnimatedSession(
+                                width = width,
+                                height = height,
+                                fps = fps,
+                                frameCount = frameCount,
+                                audioPath = audioPath,
+                                startMs = startMs,
+                                durationMs = durationMs,
+                                outputPath = outputPath,
+                                bitRate = bitRate,
+                            )
+                            session.start()
+                            activeAnimatedSession = session
+                            mainHandler.post { result.success(true) }
+                        } catch (t: Throwable) {
+                            mainHandler.post {
+                                result.error("VIDEO_EXPORT_FAILED", t.message ?: t.toString(), null)
+                            }
+                        }
+                    }.start()
+                }
+                "pushFrame" -> {
+                    val rgba = call.argument<ByteArray>("rgba")
+                    val session = activeAnimatedSession
+                    if (rgba == null || session == null) {
+                        result.error("VIDEO_EXPORT_FAILED", "No active animated session", null)
+                    } else {
+                        Thread {
+                            try {
+                                session.pushRgbaFrame(rgba)
+                                mainHandler.post { result.success(true) }
+                            } catch (t: Throwable) {
+                                mainHandler.post {
+                                    result.error("VIDEO_EXPORT_FAILED", t.message ?: t.toString(), null)
+                                }
+                            }
+                        }.start()
+                    }
+                }
+                "repeatFrame" -> {
+                    val count = (call.argument<Number>("count") ?: 1).toInt().coerceAtLeast(1)
+                    val session = activeAnimatedSession
+                    if (session == null) {
+                        result.error("VIDEO_EXPORT_FAILED", "No active animated session", null)
+                    } else {
+                        Thread {
+                            try {
+                                session.repeatLastFrame(count)
+                                mainHandler.post { result.success(true) }
+                            } catch (t: Throwable) {
+                                mainHandler.post {
+                                    result.error("VIDEO_EXPORT_FAILED", t.message ?: t.toString(), null)
+                                }
+                            }
+                        }.start()
+                    }
+                }
+                "exportAnimatedNative" -> {
+                    val bgPngPath = call.argument<String>("bgPngPath") ?: ""
+                    val audioPath = call.argument<String>("audioPath") ?: ""
+                    val startMs = (call.argument<Number>("startMs") ?: 0).toLong()
+                    val durationMs = (call.argument<Number>("durationMs") ?: 10000).toLong()
+                    val outputPath = call.argument<String>("outputPath") ?: ""
+                    val fps = (call.argument<Number>("fps") ?: 24).toInt()
+                    val bitRate = (call.argument<Number>("bitRate") ?: 3_500_000).toInt()
+                    val normLeft = (call.argument<Number>("normLeft") ?: 0.08).toFloat()
+                    val normTop = (call.argument<Number>("normTop") ?: 0.25).toFloat()
+                    val normWidth = (call.argument<Number>("normWidth") ?: 0.84).toFloat()
+                    val normHeight = (call.argument<Number>("normHeight") ?: 0.50).toFloat()
+                    val fontSizePx = (call.argument<Number>("fontSizePx") ?: 36.0).toFloat()
+                    val fgColor = (call.argument<Number>("fgColor") ?: -1).toInt()
+                    val centered = call.argument<Boolean>("centered") ?: false
+                    val extraBold = call.argument<Boolean>("extraBold") ?: true
+                    val showQuotes = call.argument<Boolean>("showQuotes") ?: false
+                    val wordSync = call.argument<Boolean>("wordSync") ?: false
+                    val lineMoving = call.argument<Boolean>("lineMoving") ?: false
+                    val startLineIndex = (call.argument<Number>("startLineIndex") ?: 0).toInt()
+                    val selectedLineCount = (call.argument<Number>("selectedLineCount") ?: 3).toInt()
+                    @Suppress("UNCHECKED_CAST")
+                    val lines = call.argument<List<Map<String, Any?>>>("lines") ?: emptyList()
+
+                    Thread {
+                        try {
+                            val out = LyricsVideoEncoder.exportAnimatedNative(
+                                bgPngPath = bgPngPath,
+                                audioPath = audioPath,
+                                startMs = startMs,
+                                durationMs = durationMs,
+                                outputPath = outputPath,
+                                fps = fps,
+                                bitRate = bitRate,
+                                normLeft = normLeft,
+                                normTop = normTop,
+                                normWidth = normWidth,
+                                normHeight = normHeight,
+                                fontSizePx = fontSizePx,
+                                fgColor = fgColor,
+                                centered = centered,
+                                extraBold = extraBold,
+                                showQuotes = showQuotes,
+                                wordSync = wordSync,
+                                lineMoving = lineMoving,
+                                startLineIndex = startLineIndex,
+                                selectedLineCount = selectedLineCount,
+                                rawLines = lines,
+                                callback = object : LyricsVideoEncoder.ProgressCallback {
+                                    override fun onProgress(progress: Double, status: String) {
+                                        mainHandler.post {
+                                            videoExportChannel?.invokeMethod(
+                                                "onProgress",
+                                                mapOf("progress" to progress, "status" to status),
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                            mainHandler.post { result.success(out) }
+                        } catch (t: Throwable) {
+                            mainHandler.post {
+                                result.error("VIDEO_EXPORT_FAILED", t.message ?: t.toString(), null)
+                            }
+                        }
+                    }.start()
+                }
+                "finishAnimated" -> {
+                    val session = activeAnimatedSession
+                    activeAnimatedSession = null
+                    if (session == null) {
+                        result.error("VIDEO_EXPORT_FAILED", "No active animated session", null)
+                    } else {
+                        Thread {
+                            try {
+                                val out = session.finish(object : LyricsVideoEncoder.ProgressCallback {
+                                    override fun onProgress(progress: Double, status: String) {
+                                        mainHandler.post {
+                                            videoExportChannel?.invokeMethod(
+                                                "onProgress",
+                                                mapOf("progress" to progress, "status" to status),
+                                            )
+                                        }
+                                    }
+                                })
+                                mainHandler.post { result.success(out) }
+                            } catch (t: Throwable) {
+                                mainHandler.post {
+                                    result.error("VIDEO_EXPORT_FAILED", t.message ?: t.toString(), null)
+                                }
+                            }
+                        }.start()
+                    }
+                }
+                "cancelAnimated" -> {
+                    activeAnimatedSession?.cancel()
+                    activeAnimatedSession = null
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun applyHighRefreshRate(enabled: Boolean): Boolean {

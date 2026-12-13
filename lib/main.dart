@@ -40,12 +40,14 @@ import 'core/recommendations/ytmusic_recommendation_provider.dart';
 
 import 'features/app_shell.dart';
 import 'features/player/mini_player_view.dart';
+import 'features/shared/theme_phase_transition.dart';
 import 'features/shared/windows_title_bar.dart';
 
 import 'core/services/history_service.dart';
 import 'core/services/import_service.dart';
 import 'core/services/local_folder_service.dart';
 import 'core/services/addon_service.dart';
+import 'core/services/js_plugin_service.dart';
 import 'core/services/lrclib_addon_handler.dart';
 import 'core/services/netease_lyrics_addon_handler.dart';
 import 'core/services/qqmusic_lyrics_addon_handler.dart';
@@ -160,6 +162,11 @@ void main() async {
       addonService.registerUserHandler(
           JellyfinAddonHandler.addonId, jellyfinHandler);
     }
+
+    await JsPluginService.instance.init(
+      settingsService: settingsService,
+      addonService: addonService,
+    );
 
     await addonService.initAddons();
 
@@ -384,42 +391,44 @@ class BeatBossApp extends StatelessWidget {
                 isDark ? Brightness.light : Brightness.dark,
             systemNavigationBarDividerColor: Colors.transparent,
           ),
-          child: MediaQuery(
-            data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),
-            child: isMiniPlayer
-                ? Navigator(
-                    onGenerateRoute: (_) => MaterialPageRoute<void>(
-                      builder: (_) => const MiniPlayerView(),
-                    ),
-                  )
-                : (!kIsWeb && PlatformHelper.isWindows
-                    ? Stack(
-                        children: [
-                          MediaQuery(
-                            data: media.copyWith(
-                              textScaler: TextScaler.linear(combinedScale),
-                              padding: media.padding.copyWith(
-                                top: media.padding.top < 32.0
-                                    ? 32.0
-                                    : media.padding.top,
+          child: ThemePhaseTransitionHost(
+            child: MediaQuery(
+              data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),
+              child: isMiniPlayer
+                  ? Navigator(
+                      onGenerateRoute: (_) => MaterialPageRoute<void>(
+                        builder: (_) => const MiniPlayerView(),
+                      ),
+                    )
+                  : (!kIsWeb && PlatformHelper.isWindows
+                      ? Stack(
+                          children: [
+                            MediaQuery(
+                              data: media.copyWith(
+                                textScaler: TextScaler.linear(combinedScale),
+                                padding: media.padding.copyWith(
+                                  top: media.padding.top < 32.0
+                                      ? 32.0
+                                      : media.padding.top,
+                                ),
+                                viewPadding: media.viewPadding.copyWith(
+                                  top: media.viewPadding.top < 32.0
+                                      ? 32.0
+                                      : media.viewPadding.top,
+                                ),
                               ),
-                              viewPadding: media.viewPadding.copyWith(
-                                top: media.viewPadding.top < 32.0
-                                    ? 32.0
-                                    : media.viewPadding.top,
-                              ),
+                              child: child ?? const SizedBox.shrink(),
                             ),
-                            child: child ?? const SizedBox.shrink(),
-                          ),
-                          const Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            child: WindowsTitleBar(),
-                          ),
-                        ],
-                      )
-                    : (child ?? const SizedBox.shrink())),
+                            const Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              child: WindowsTitleBar(),
+                            ),
+                          ],
+                        )
+                      : (child ?? const SizedBox.shrink())),
+            ),
           ),
         );
       },

@@ -4,6 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audiotags
+  flutter_js
   flutter_secure_storage_windows
   mpv_audio_kit
   permission_handler_windows

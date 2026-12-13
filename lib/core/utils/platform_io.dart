@@ -112,6 +112,16 @@ class PlatformHelper {
     }
   }
 
+  /// Write raw bytes to a file
+  static Future<void> writeBytesFile(String path, List<int> bytes) async {
+    await File(path).writeAsBytes(bytes, flush: true);
+  }
+
+  /// Read raw bytes from a file
+  static Future<List<int>> readBytesFile(String path) async {
+    return await File(path).readAsBytes();
+  }
+
   /// Create global mpv.conf to override TLS backend and probing sizes on Windows
   static void ensureMpvConfig() {
     if (!Platform.isWindows) return;
