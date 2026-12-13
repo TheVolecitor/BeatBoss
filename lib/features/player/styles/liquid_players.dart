@@ -966,12 +966,24 @@ class _LiquidExpandedPlayerSheet extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
+                            Selector<AudioPlayerService, bool>(
+                              selector: (_, p) => p.shuffleEnabled,
+                              builder: (_, shuffle, __) => IconButton(
+                                onPressed: player.toggleShuffle,
+                                icon: Icon(
+                                  CupertinoIcons.shuffle,
+                                  size: 20,
+                                  color: shuffle ? accent : muted,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             IconButton(
                               onPressed: player.previousTrack,
                               icon: Icon(CupertinoIcons.backward_fill,
                                   size: 36, color: fg),
                             ),
-                            const SizedBox(width: 24),
+                            const SizedBox(width: 18),
                             GlassButton.custom(
                               onTap: player.togglePlayPause,
                               child: Padding(
@@ -992,11 +1004,25 @@ class _LiquidExpandedPlayerSheet extends StatelessWidget {
                                       ),
                               ),
                             ),
-                            const SizedBox(width: 24),
+                            const SizedBox(width: 18),
                             IconButton(
                               onPressed: player.nextTrack,
                               icon: Icon(CupertinoIcons.forward_fill,
                                   size: 36, color: fg),
+                            ),
+                            const SizedBox(width: 8),
+                            Selector<AudioPlayerService, LoopMode>(
+                              selector: (_, p) => p.loopMode,
+                              builder: (_, loop, __) => IconButton(
+                                onPressed: player.toggleLoop,
+                                icon: Icon(
+                                  loop == LoopMode.one
+                                      ? CupertinoIcons.repeat_1
+                                      : CupertinoIcons.repeat,
+                                  size: 20,
+                                  color: loop != LoopMode.off ? accent : muted,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -1243,6 +1269,20 @@ class _LiquidDesktopFullscreenPlayerState
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
+                                        Selector<AudioPlayerService, bool>(
+                                          selector: (_, p) => p.shuffleEnabled,
+                                          builder: (_, shuffle, __) =>
+                                              IconButton(
+                                            tooltip: 'Shuffle',
+                                            onPressed: player.toggleShuffle,
+                                            icon: Icon(
+                                              CupertinoIcons.shuffle,
+                                              size: isCompact ? 18 : 20,
+                                              color: shuffle ? accent : muted,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
                                         IconButton(
                                           onPressed: player.previousTrack,
                                           icon: Icon(
@@ -1250,7 +1290,7 @@ class _LiquidDesktopFullscreenPlayerState
                                               size: isCompact ? 30 : 36,
                                               color: fg),
                                         ),
-                                        const SizedBox(width: 24),
+                                        const SizedBox(width: 18),
                                         GlassButton.custom(
                                           onTap: player.togglePlayPause,
                                           child: Padding(
@@ -1277,13 +1317,30 @@ class _LiquidDesktopFullscreenPlayerState
                                                   ),
                                           ),
                                         ),
-                                        const SizedBox(width: 24),
+                                        const SizedBox(width: 18),
                                         IconButton(
                                           onPressed: player.nextTrack,
                                           icon: Icon(
                                               CupertinoIcons.forward_fill,
                                               size: isCompact ? 30 : 36,
                                               color: fg),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Selector<AudioPlayerService, LoopMode>(
+                                          selector: (_, p) => p.loopMode,
+                                          builder: (_, loop, __) => IconButton(
+                                            tooltip: 'Repeat',
+                                            onPressed: player.toggleLoop,
+                                            icon: Icon(
+                                              loop == LoopMode.one
+                                                  ? CupertinoIcons.repeat_1
+                                                  : CupertinoIcons.repeat,
+                                              size: isCompact ? 18 : 20,
+                                              color: loop != LoopMode.off
+                                                  ? accent
+                                                  : muted,
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),

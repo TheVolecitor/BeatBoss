@@ -1272,15 +1272,27 @@ class _MonolithExpandedPlayerSheet extends StatelessWidget {
                       },
                     ),
                     const SizedBox(height: 18),
-                    // Centered Controls (Previous, bare Play/Pause, Next)
+                    // Centered Controls (Shuffle, Previous, bare Play/Pause, Next, Loop)
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
+                        Selector<AudioPlayerService, bool>(
+                          selector: (_, p) => p.shuffleEnabled,
+                          builder: (_, shuffle, __) => IconButton(
+                            onPressed: player.toggleShuffle,
+                            icon: Icon(
+                              Icons.shuffle,
+                              size: 22,
+                              color: shuffle ? accent : muted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         IconButton(
                           onPressed: player.previousTrack,
                           icon: Icon(Icons.skip_previous, size: 40, color: fg),
                         ),
-                        const SizedBox(width: 28),
+                        const SizedBox(width: 20),
                         IconButton(
                           onPressed: player.togglePlayPause,
                           icon: snap.isBuffering
@@ -1300,10 +1312,24 @@ class _MonolithExpandedPlayerSheet extends StatelessWidget {
                                   size: 52,
                                 ),
                         ),
-                        const SizedBox(width: 28),
+                        const SizedBox(width: 20),
                         IconButton(
                           onPressed: player.nextTrack,
                           icon: Icon(Icons.skip_next, size: 40, color: fg),
+                        ),
+                        const SizedBox(width: 8),
+                        Selector<AudioPlayerService, LoopMode>(
+                          selector: (_, p) => p.loopMode,
+                          builder: (_, loop, __) => IconButton(
+                            onPressed: player.toggleLoop,
+                            icon: Icon(
+                              loop == LoopMode.one
+                                  ? Icons.repeat_one
+                                  : Icons.repeat,
+                              size: 22,
+                              color: loop != LoopMode.off ? accent : muted,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1625,12 +1651,25 @@ class _MonolithDesktopFullscreenPlayerState
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
+                                    Selector<AudioPlayerService, bool>(
+                                      selector: (_, p) => p.shuffleEnabled,
+                                      builder: (_, shuffle, __) => IconButton(
+                                        tooltip: 'Shuffle',
+                                        onPressed: player.toggleShuffle,
+                                        icon: Icon(
+                                          Icons.shuffle,
+                                          size: isCompact ? 18 : 21,
+                                          color: shuffle ? accent : muted,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
                                     IconButton(
                                       onPressed: player.previousTrack,
                                       icon: Icon(Icons.skip_previous,
                                           size: isCompact ? 32 : 38, color: fg),
                                     ),
-                                    const SizedBox(width: 24),
+                                    const SizedBox(width: 18),
                                     IconButton(
                                       onPressed: player.togglePlayPause,
                                       icon: snap.isBuffering
@@ -1650,11 +1689,28 @@ class _MonolithDesktopFullscreenPlayerState
                                               color: fg,
                                             ),
                                     ),
-                                    const SizedBox(width: 24),
+                                    const SizedBox(width: 18),
                                     IconButton(
                                       onPressed: player.nextTrack,
                                       icon: Icon(Icons.skip_next,
                                           size: isCompact ? 32 : 38, color: fg),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Selector<AudioPlayerService, LoopMode>(
+                                      selector: (_, p) => p.loopMode,
+                                      builder: (_, loop, __) => IconButton(
+                                        tooltip: 'Repeat',
+                                        onPressed: player.toggleLoop,
+                                        icon: Icon(
+                                          loop == LoopMode.one
+                                              ? Icons.repeat_one
+                                              : Icons.repeat,
+                                          size: isCompact ? 18 : 21,
+                                          color: loop != LoopMode.off
+                                              ? accent
+                                              : muted,
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),
