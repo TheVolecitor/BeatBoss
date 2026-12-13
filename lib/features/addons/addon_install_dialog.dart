@@ -70,6 +70,31 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
     super.dispose();
   }
 
+  Future<bool> _confirmThirdPartyPluginInstall(String sourceLabel) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 32),
+        title: const Text('Install Third-Party Plugin?'),
+        content: Text(
+          'You are about to install "$sourceLabel".\n\n'
+          'Plugins run 3rd party code on your device. Only run a plugin if you have verified how it works and you trust the source.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Trust & Install'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
   Future<void> _pickPluginFile() async {
     setState(() {
       _isLoading = true;
@@ -89,6 +114,12 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
       final bytes = file.bytes;
       if (bytes == null) {
         throw Exception('Could not read plugin file bytes');
+      }
+      if (!mounted) return;
+      final ok = await _confirmThirdPartyPluginInstall(file.name);
+      if (!ok) {
+        if (mounted) setState(() => _isLoading = false);
+        return;
       }
       final manifest = await JsPluginService.instance.installFromBytes(
         bytes,
@@ -127,6 +158,13 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
           lower.endsWith('.zip') ||
           lower.endsWith('.bbplugin') ||
           lower.endsWith('manifest.json')) {
+        final ok = await _confirmThirdPartyPluginInstall(
+          Uri.tryParse(url)?.pathSegments.lastOrNull ?? url,
+        );
+        if (!ok) {
+          if (mounted) setState(() => _isLoading = false);
+          return;
+        }
         final manifest = await JsPluginService.instance.installFromUrl(url);
         if (mounted) {
           Navigator.pop(context);
@@ -154,6 +192,8 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
   }
 
   Future<void> _installRepoEntry(JsRepoPluginEntry entry) async {
+    final ok = await _confirmThirdPartyPluginInstall(entry.name);
+    if (!ok) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -245,7 +285,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
                     : _mode == _InstallMode.jellyfin
                         ? 'Connect Jellyfin'
                         : _mode == _InstallMode.plugin
-                            ? 'Install JS Plugin'
+                            ? 'Install Plugin'
                             : s.installAddon,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
@@ -332,8 +372,8 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
                 final repos = JsPluginService.instance.getSavedRepos();
                 if (repos.isEmpty) {
                   return const Text(
-                    'Plugins run in a sandboxed JS runtime (http, storage, crypto — no filesystem access).',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                    'Warning: Plugins run 3rd party code on your device. Only install plugins if you have verified how they work and trust the source.',
+                    style: TextStyle(fontSize: 12, color: Colors.amber),
                   );
                 }
                 return Wrap(
@@ -491,7 +531,7 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
                   _loadedRepo = null;
                 }),
                 icon: const Icon(Icons.extension_outlined, size: 16),
-                label: const Text('JS Plugin (Repo or File)',
+                label: const Text('Plugin (Repo or File)',
                     style: TextStyle(fontSize: 12.5)),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 10),

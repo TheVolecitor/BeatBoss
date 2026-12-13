@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/models/addon_models.dart';
 import '../../core/services/addon_service.dart';
+import '../../core/services/js_plugin_handler.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/platform_helper.dart';
@@ -13,6 +14,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'addon_install_dialog.dart';
+import 'plugin_webview_dialog.dart';
 
 enum _AddonFilter { all, music, lyrics, library }
 
@@ -911,6 +913,8 @@ class _AddonSettingsPageState extends State<_AddonSettingsPage> {
                               : Colors.black.withValues(alpha: 0.06),
                         ),
                       _buildSettingField(
+                        context: context,
+                        addonId: addon.id,
                         field: addon.settings[i],
                         stored: stored,
                         isDark: isDark,
@@ -963,6 +967,8 @@ class _AddonSettingsPageState extends State<_AddonSettingsPage> {
 }
 
 Widget _buildSettingField({
+  required BuildContext context,
+  required String addonId,
   required AddonSettingField field,
   required Map<String, dynamic> stored,
   required bool isDark,
@@ -975,6 +981,8 @@ Widget _buildSettingField({
       mainAxisSize: MainAxisSize.min,
       children: [
         _buildSingleSettingControl(
+          context: context,
+          addonId: addonId,
           field: field,
           storageKey: wifiKey,
           label: '${field.label} (Wi-Fi)',
@@ -987,6 +995,8 @@ Widget _buildSettingField({
           color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
         ),
         _buildSingleSettingControl(
+          context: context,
+          addonId: addonId,
           field: field,
           storageKey: cellularKey,
           label: '${field.label} (Cellular)',
@@ -999,6 +1009,8 @@ Widget _buildSettingField({
     );
   }
   return _buildSingleSettingControl(
+    context: context,
+    addonId: addonId,
     field: field,
     storageKey: field.key,
     label: field.label,
@@ -1009,6 +1021,8 @@ Widget _buildSettingField({
 }
 
 Widget _buildSingleSettingControl({
+  required BuildContext context,
+  required String addonId,
   required AddonSettingField field,
   required String storageKey,
   required String label,
@@ -1017,6 +1031,54 @@ Widget _buildSingleSettingControl({
   required Future<void> Function(String key, dynamic val) onChanged,
 }) {
   switch (field.type) {
+    case 'webview':
+    case 'webview_auth':
+      final hasValue = current != null && current.toString().trim().isNotEmpty;
+      return ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        title: Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
+        subtitle: Text(
+          field.help ?? (hasValue ? 'Configured' : 'Not configured'),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasValue)
+              IconButton(
+                tooltip: 'Clear',
+                icon: const Icon(Icons.delete_outline, size: 19),
+                onPressed: () => onChanged(storageKey, ''),
+              ),
+            FilledButton.tonal(
+              onPressed: () async {
+                String? html = field.html;
+                if ((html == null || html.trim().isEmpty)) {
+                  final handler =
+                      context.read<AddonService>().getUserAddonHandler(addonId);
+                  if (handler is JsPluginHandler) {
+                    html = await handler.getSettingsHtml(field.key);
+                  }
+                }
+                if (!context.mounted) return;
+                final result = await PluginWebViewDialog.show(
+                  context,
+                  title: label,
+                  url: field.url,
+                  html: html,
+                  matchUrl: field.matchUrl,
+                  initialValue: current,
+                );
+                if (result != null) {
+                  await onChanged(storageKey, result);
+                }
+              },
+              child: Text(
+                field.buttonLabel ?? (hasValue ? 'Reconfigure' : 'Open'),
+              ),
+            ),
+          ],
+        ),
+      );
     case 'toggle':
       return SwitchListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),

@@ -52,7 +52,7 @@ class JsPluginEngine {
 
   void _ensureRuntime() {
     if (_runtime != null) return;
-    final rt = getJavascriptRuntime(xhr: true);
+    final rt = getJavascriptRuntime(xhr: false);
     _registerBridges(rt);
     _runtime = rt;
   }
@@ -292,7 +292,9 @@ class JsPluginEngine {
           })()
         ''';
         var evalResult = await rt.evaluateAsync(invokeCode);
-        if (evalResult.isPromise) {
+        if (evalResult.isPromise ||
+            evalResult.rawResult is Future ||
+            evalResult.stringResult == '[object Promise]') {
           evalResult = await rt.handlePromise(evalResult);
         }
         if (evalResult.isError) {

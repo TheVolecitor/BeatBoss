@@ -49,6 +49,10 @@ class AddonSettingField {
   final num? min;
   final num? max;
   final num? step;
+  final String? url;
+  final String? html;
+  final String? matchUrl;
+  final String? buttonLabel;
 
   const AddonSettingField({
     required this.key,
@@ -63,6 +67,10 @@ class AddonSettingField {
     this.min,
     this.max,
     this.step,
+    this.url,
+    this.html,
+    this.matchUrl,
+    this.buttonLabel,
   });
 
   Map<String, dynamic> toJson() => {
@@ -78,6 +86,10 @@ class AddonSettingField {
         if (min != null) 'min': min,
         if (max != null) 'max': max,
         if (step != null) 'step': step,
+        if (url != null) 'url': url,
+        if (html != null) 'html': html,
+        if (matchUrl != null) 'matchUrl': matchUrl,
+        if (buttonLabel != null) 'buttonLabel': buttonLabel,
       };
 
   factory AddonSettingField.fromJson(Map<String, dynamic> json) =>
@@ -98,6 +110,10 @@ class AddonSettingField {
         min: json['min'] as num?,
         max: json['max'] as num?,
         step: json['step'] as num?,
+        url: json['url']?.toString(),
+        html: json['html']?.toString(),
+        matchUrl: json['matchUrl']?.toString(),
+        buttonLabel: json['buttonLabel']?.toString(),
       );
 }
 

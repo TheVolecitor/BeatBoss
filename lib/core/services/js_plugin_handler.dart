@@ -218,6 +218,16 @@ class JsPluginHandler extends UserAddonHandler {
         .toList();
   }
 
+  Future<String?> getSettingsHtml(String fieldKey) async {
+    final res = await _call('getSettingsHtml', [fieldKey]);
+    if (res is String && res.trim().isNotEmpty) return res;
+    if (res is Map && res['html'] is String) {
+      final h = (res['html'] as String).trim();
+      return h.isEmpty ? null : h;
+    }
+    return null;
+  }
+
   void dispose() {
     _engine?.dispose();
     _engine = null;

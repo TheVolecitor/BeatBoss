@@ -27,7 +27,9 @@ void main() {
       expect(res.decryptionKey, '00112233445566778899aabbccddeeff');
     });
 
-    test('JsRepoPluginEntry resolves relative manifest, script, and bundle URLs', () {
+    test(
+        'JsRepoPluginEntry resolves relative manifest, script, and bundle URLs',
+        () {
       final entry = JsRepoPluginEntry.fromJson(
         {
           'id': 'org.archive.music',
@@ -41,8 +43,10 @@ void main() {
         repoBaseUrl: 'https://example.com/repo/plugins.json',
       );
       expect(entry.id, 'org.archive.music');
-      expect(entry.manifestUrl, 'https://example.com/repo/plugins/archive/manifest.json');
-      expect(entry.scriptUrl, 'https://example.com/repo/plugins/archive/index.js');
+      expect(entry.manifestUrl,
+          'https://example.com/repo/plugins/archive/manifest.json');
+      expect(
+          entry.scriptUrl, 'https://example.com/repo/plugins/archive/index.js');
       expect(entry.icon, 'https://example.com/repo/icons/archive.png');
     });
 
@@ -66,8 +70,8 @@ module.exports = {
 ''';
 
       final archive = Archive()
-        ..addFile(ArchiveFile('manifest.json', manifestJson.length,
-            utf8.encode(manifestJson)))
+        ..addFile(ArchiveFile(
+            'manifest.json', manifestJson.length, utf8.encode(manifestJson)))
         ..addFile(
             ArchiveFile('index.js', indexJs.length, utf8.encode(indexJs)));
       final zipped = ZipEncoder().encode(archive)!;
@@ -78,10 +82,63 @@ module.exports = {
       );
     });
 
-    test('JsPluginEngine executes http, storage, crypto, and async search/stream (when native QuickJS DLL is available)',
+    test('sample_js_plugin_repo is valid and resolves repo + manifest + script',
+        () {
+      final repoFile = File('sample_js_plugin_repo/plugins.json');
+      if (!repoFile.existsSync()) return; // Gitignored local sample folder
+      final manifestFile =
+          File('sample_js_plugin_repo/archive-music/manifest.json');
+      final scriptFile = File('sample_js_plugin_repo/archive-music/index.js');
+      expect(manifestFile.existsSync(), isTrue);
+      expect(scriptFile.existsSync(), isTrue);
+
+      final repoJson =
+          jsonDecode(repoFile.readAsStringSync()) as Map<String, dynamic>;
+      final plugins =
+          (repoJson['plugins'] as List).cast<Map<String, dynamic>>();
+      expect(plugins, isNotEmpty);
+
+      final entry = JsRepoPluginEntry.fromJson(
+        plugins.first,
+        repoBaseUrl:
+            'https://raw.githubusercontent.com/example/repo/main/plugins.json',
+      );
+      expect(entry.id, 'org.archive.openmusic');
+      expect(
+        entry.manifestUrl,
+        'https://raw.githubusercontent.com/example/repo/main/archive-music/manifest.json',
+      );
+      expect(
+        entry.scriptUrl,
+        'https://raw.githubusercontent.com/example/repo/main/archive-music/index.js',
+      );
+
+      final manifestMap =
+          jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
+      final manifest = AddonManifest.fromEclipseJson(
+        manifestMap,
+        baseUrl: entry.manifestUrl!,
+        addonType: AddonType.user,
+      );
+      expect(manifest.id, 'org.archive.openmusic');
+      expect(manifest.supportsSearch, isTrue);
+      expect(manifest.supportsStream, isTrue);
+      expect(manifest.supportsCatalog, isTrue);
+      expect(manifest.settings.single.key, 'preferFlac');
+
+      final script = scriptFile.readAsStringSync();
+      expect(script, contains('async search('));
+      expect(script, contains('async getStream('));
+      expect(script, contains('async getAlbum('));
+    });
+
+    test(
+        'JsPluginEngine executes http, storage, crypto, and async search/stream (when native QuickJS DLL is available)',
         () async {
       final hasDll = !Platform.isWindows ||
-          File('quickjs_c_bridge.dll').existsSync();
+          File('quickjs_c_bridge.dll').existsSync() ||
+          File('build/windows/x64/runner/Release/quickjs_c_bridge.dll')
+              .existsSync();
       if (!hasDll) {
         // Headless `flutter test` on Windows does not build CMake plugin DLLs
         // until `flutter build windows` / `flutter run -d windows` is executed.
@@ -155,7 +212,8 @@ module.exports = {
         expect(memStorage['lastQuery'], 'lofi');
         expect((searchRes['tracks'] as List).first['id'], 'ia-track-1');
 
-        final streamRes = await engine.callFunction('getStream', ['ia-track-1']);
+        final streamRes =
+            await engine.callFunction('getStream', ['ia-track-1']);
         expect(streamRes['url'], '$baseUrl/audio/ia-track-1.mp3');
         expect(streamRes['decryptionKey'], '00112233445566778899aabbccddeeff');
         engine.dispose();

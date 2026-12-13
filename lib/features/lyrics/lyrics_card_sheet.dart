@@ -708,6 +708,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
     required double fontSizePx,
     required Color fgColor,
     required String? fontFamily,
+    TextStyle? themeBaseStyle,
     required bool wordSync,
     required bool lineMoving,
     required double pixelRatio,
@@ -729,8 +730,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
 
     final lineHeight =
         (1.32 * (0.85 + 0.15 * _lyricsHeightScale)).clamp(1.08, 1.65);
-    final baseStyle = TextStyle(
-      fontFamily: fontFamily,
+    final baseStyle = (themeBaseStyle ?? const TextStyle()).copyWith(
+      fontFamily: fontFamily ?? themeBaseStyle?.fontFamily,
       color: fgColor,
       fontSize: fontSizePx,
       height: lineHeight,
@@ -818,9 +819,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         final t = (sinceMs / 440.0).clamp(0.0, 1.0);
         virtualPos = (activeIdx - 1) + Curves.easeOutBack.transform(t);
       }
-      final slotH =
-          (68.0 * _lyricsHeightScale * _tfFor('lyrics').scale * pixelRatio)
-              .clamp(36.0, boxH * 0.65);
+      final slotH = ((68.0 * _lyricsHeightScale).clamp(40.0, 122.0) *
+              _tfFor('lyrics').scale *
+              pixelRatio)
+          .clamp(36.0, boxH * 0.65);
       final centerY = boxTop + boxH * 0.5;
       final minIdx = (activeIdx - 2).clamp(0, total - 1);
       final maxIdx = (activeIdx + 2).clamp(0, total - 1);
@@ -848,9 +850,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
     } else if (widget.allLyrics.isNotEmpty) {
       final sIdx = _startIndex.clamp(0, widget.allLyrics.length - 1);
       final eIdx = (sIdx + _lineCount).clamp(sIdx + 1, widget.allLyrics.length);
-      final autoPad =
-          (8.0 * _lyricsHeightScale * _tfFor('lyrics').scale * pixelRatio)
-              .clamp(2.0, 48.0);
+      final autoPad = ((8.0 * _lyricsHeightScale).clamp(2.0, 26.0) *
+              _tfFor('lyrics').scale *
+              pixelRatio)
+          .clamp(2.0, 64.0);
       final painters = <TextPainter>[];
       double totalH = 0;
       for (var i = sIdx; i < eIdx; i++) {
@@ -1131,12 +1134,18 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
             cardSz.height > 0) {
           final topLeft =
               lyricsBox.localToGlobal(Offset.zero, ancestor: cardBox);
+          final bottomRight = lyricsBox.localToGlobal(
+            Offset(lyricsBox.size.width, lyricsBox.size.height),
+            ancestor: cardBox,
+          );
+          final actualW = (bottomRight.dx - topLeft.dx).abs();
+          final actualH = (bottomRight.dy - topLeft.dy).abs();
           normLeft = (topLeft.dx / cardSz.width).clamp(0.0, 0.9);
           normTop = (topLeft.dy / cardSz.height).clamp(0.0, 0.9);
           normWidth =
-              (lyricsBox.size.width / cardSz.width).clamp(0.1, 1.0 - normLeft);
+              (actualW / cardSz.width).clamp(0.1, 1.0 - normLeft);
           normHeight =
-              (lyricsBox.size.height / cardSz.height).clamp(0.1, 1.0 - normTop);
+              (actualH / cardSz.height).clamp(0.1, 1.0 - normTop);
         }
 
         if (mounted) {
@@ -1160,7 +1169,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
 
         final fgColor = _darkCard ? Colors.white : const Color(0xFF101216);
         final isMonolith = _style == LyricsCardStyle.monolith;
-        final effectiveFont = _fontFamily ?? (isMonolith ? 'LexendDeca' : null);
+        final themeBaseStyle =
+            mounted ? Theme.of(context).textTheme.bodyMedium : null;
+        final effectiveFont = _fontFamily ??
+            (isMonolith ? 'LexendDeca' : themeBaseStyle?.fontFamily);
         final lyricsScale = _tfFor('lyrics').scale;
         // Unified offscreen Flutter PictureRecorder + Canvas + TextPainter pipeline
         // for both Mobile and Desktop: 100% pixel-identical to preview (custom fonts,
@@ -1230,6 +1242,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                 fontSizePx: _fontSize * lyricsScale * pixelRatio,
                 fgColor: fgColor,
                 fontFamily: effectiveFont,
+                themeBaseStyle: themeBaseStyle,
                 wordSync: useWordSync,
                 lineMoving: useLineMoving,
                 pixelRatio: pixelRatio,

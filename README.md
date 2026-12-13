@@ -23,7 +23,7 @@
 </p>
 
 
-[Features](#features) · [Getting Started](#getting-started) · [Building](#building-from-source) · [Addons](ADDONS.md)
+[Features](#features) · [Getting Started](#getting-started) · [Building](#building-from-source) · [Addons](ADDONS.md) · [Plugins](PLUGINS.md)
 
 </div>
 
@@ -163,7 +163,7 @@ flutter run -d linux
 
 BeatBoss uses a lightweight HTTP addon system so you can plug in your own search backends, stream resolvers, lyrics providers, or library sync servers without touching the app code.
 
-Read [ADDONS.md](ADDONS.md) for the full manifest and endpoint reference.
+Read [ADDONS.md](ADDONS.md) for server-side HTTP addons or [PLUGINS.md](PLUGINS.md) to build client-side plugins.
 
 ---
 
