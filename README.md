@@ -77,44 +77,6 @@
   </tr>
 </table>
 
-<table>
-  <tr>
-    <td width="33%" align="center" valign="top">
-      <h4>Mobile Player (Classic Theme)</h4>
-      <img src=".github/assets/mobile-player-classic.png" alt="BeatBoss Mobile Player - Classic Theme" width="240" />
-    </td>
-    <td width="33%" align="center" valign="top">
-      <h4>Home Screen (Liquid Glass)</h4>
-      <img src=".github/assets/home-liquid-glass.png" alt="BeatBoss Home Screen - Liquid Glass Theme" width="240" />
-    </td>
-    <td width="33%" align="center" valign="top">
-      <h4>Liquid Glass Video</h4>
-      <video src=".github/assets/liquid-glass-player.mp4" controls width="240"></video>
-      <br />
-      <sub><a href=".github/assets/liquid-glass-player.mp4">Watch / Download Liquid Glass Video (.mp4)</a></sub>
-    </td>
-  </tr>
-</table>
-
-<br />
-
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <h4>Lyrics Card Video Export</h4>
-      <video src=".github/assets/lyrics-card-demo.mp4" controls width="300"></video>
-      <br />
-      <sub><a href=".github/assets/lyrics-card-demo.mp4">Watch / Download Lyrics Card (.mp4)</a></sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <h4>Lyrics Card (Nullbeat Monolith)</h4>
-      <video src=".github/assets/lyrics-card-monolith.mp4" controls width="300"></video>
-      <br />
-      <sub><a href=".github/assets/lyrics-card-monolith.mp4">Watch / Download Monolith Lyrics Card (.mp4)</a></sub>
-    </td>
-  </tr>
-</table>
-
 </div>
 
 > **Music & Media Credit:** All songs, audio recordings, and album artwork featured in the showcase videos and screenshots belong to their respective artists, labels, and copyright owners. Used strictly for non-commercial software demonstration; no copyright infringement is intended.
