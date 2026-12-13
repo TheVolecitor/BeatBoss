@@ -66,6 +66,10 @@ class LocalLibraryService extends ChangeNotifier {
     notifyListeners();
   }
 
+  void reloadFromStorage() {
+    if (_initialized) notifyListeners();
+  }
+
   // ========== LIBRARIES ==========
 
   List<MusicLibrary> getLibraries() {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 
 /// Wraps player cover art with horizontal left/right swipe gestures that
 /// physically track the finger and slide the artwork off/on screen when
@@ -97,7 +98,8 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
         }
         return;
       }
-      if (_pointerDx.abs() >= 18.0 && _pointerDx.abs() >= _pointerDy.abs() * 1.6) {
+      if (_pointerDx.abs() >= 18.0 &&
+          _pointerDx.abs() >= _pointerDy.abs() * 1.6) {
         _lockedHorizontal = true;
       }
     }
@@ -108,7 +110,8 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
 
   Future<void> _onDragEnd(DragEndDetails details) async {
     if (_isAnimating) return;
-    if (_aborted || (_pointerDy.abs() * 1.5 > _pointerDx.abs() && !_lockedHorizontal)) {
+    if (_aborted ||
+        (_pointerDy.abs() * 1.5 > _pointerDx.abs() && !_lockedHorizontal)) {
       _lockedHorizontal = false;
       _aborted = false;
       await _animateTo(from: _dragDx, to: 0.0, durationMs: 160);
@@ -212,51 +215,78 @@ class PlayerSwipeDismissWrapper extends StatefulWidget {
       _PlayerSwipeDismissWrapperState();
 }
 
-class _PlayerSwipeDismissWrapperState extends State<PlayerSwipeDismissWrapper> {
+class _PlayerSwipeDismissWrapperState extends State<PlayerSwipeDismissWrapper>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
   double _dragDy = 0.0;
-  bool _pastThreshold = false;
-  static const double _minThreshold = 34.0;
+  static const double _minThreshold = 12.0;
+
+  static const SpringDescription _snapSpring = SpringDescription(
+    mass: 1.0,
+    stiffness: 480.0,
+    damping: 36.0,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController.unbounded(vsync: this, value: 0.0);
+    _controller.addListener(() {
+      _dragDy = _controller.value;
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _snapBack(double velocityPxPerSec) {
+    final sim = SpringSimulation(_snapSpring, _dragDy, 0.0, velocityPxPerSec);
+    _controller.animateWith(sim);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final activeOffset = _pastThreshold ? (_dragDy - _minThreshold) : 0.0;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: (_) {
+        if (_controller.isAnimating) {
+          _controller.stop();
+        }
+      },
       onVerticalDragUpdate: (d) {
         if (d.delta.dy < 0 && _dragDy <= 0) return;
-        setState(() {
-          _dragDy = (_dragDy + d.delta.dy).clamp(0.0, 400.0);
-          if (_dragDy >= _minThreshold) {
-            _pastThreshold = true;
-          }
-        });
+        final next = (_dragDy + d.delta.dy).clamp(0.0, 560.0);
+        _controller.value = next;
       },
       onVerticalDragEnd: (d) {
         final v = d.primaryVelocity ?? 0.0;
-        if (_dragDy > 95.0 || v > 480.0) {
+        if (_dragDy > 110.0 || v > 520.0) {
           widget.onDismiss();
         } else {
-          setState(() {
-            _dragDy = 0.0;
-            _pastThreshold = false;
-          });
+          _snapBack(v);
         }
       },
-      onVerticalDragCancel: () {
-        setState(() {
-          _dragDy = 0.0;
-          _pastThreshold = false;
-        });
-      },
-      child: AnimatedContainer(
-        duration: _dragDy == 0.0
-            ? const Duration(milliseconds: 200)
-            : Duration.zero,
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0, activeOffset, 0),
-        child: widget.child,
+      onVerticalDragCancel: () => _snapBack(0.0),
+      child: AnimatedBuilder(
+        animation: _controller,
+        child: RepaintBoundary(child: widget.child),
+        builder: (context, child) {
+          final active = (_controller.value - _minThreshold).clamp(0.0, 560.0);
+          final progress = (active / 420.0).clamp(0.0, 1.0);
+          final scale = 1.0 - progress * 0.04;
+          return Transform.translate(
+            offset: Offset(0, active),
+            child: Transform.scale(
+              scale: scale,
+              alignment: Alignment.topCenter,
+              child: child,
+            ),
+          );
+        },
       ),
     );
   }
 }
-

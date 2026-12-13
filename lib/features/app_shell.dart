@@ -1334,7 +1334,7 @@ class SlideIndexedStack extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
-    this.duration = const Duration(milliseconds: 160),
+    this.duration = const Duration(milliseconds: 220),
   });
 
   @override
@@ -1346,6 +1346,7 @@ class _SlideIndexedStackState extends State<SlideIndexedStack>
   late AnimationController _controller;
   late CurvedAnimation _curve;
   late Animation<Offset> _slideAnimation;
+  late Animation<double> _scaleAnimation;
 
   @override
   void initState() {
@@ -1353,16 +1354,22 @@ class _SlideIndexedStackState extends State<SlideIndexedStack>
     _controller = AnimationController(vsync: this, duration: widget.duration);
     _curve = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
     _slideAnimation = Tween<Offset>(
-      begin: const Offset(0.0, 0.016),
+      begin: const Offset(0.03, 0.0),
       end: Offset.zero,
     ).animate(_curve);
-    _controller.forward();
+    _scaleAnimation = Tween<double>(begin: 0.985, end: 1.0).animate(_curve);
+    _controller.value = 1.0;
   }
 
   @override
   void didUpdateWidget(SlideIndexedStack oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.index != oldWidget.index) {
+      final dir = widget.index > oldWidget.index ? 1.0 : -1.0;
+      _slideAnimation = Tween<Offset>(
+        begin: Offset(0.045 * dir, 0.0),
+        end: Offset.zero,
+      ).animate(_curve);
       _controller.forward(from: 0.0);
     }
   }
@@ -1379,13 +1386,16 @@ class _SlideIndexedStackState extends State<SlideIndexedStack>
     return RepaintBoundary(
       child: SlideTransition(
         position: _slideAnimation,
-        child: FadeTransition(
-          opacity: _curve,
-          child: IndexedStack(
-            index: widget.index,
-            children: [
-              for (final child in widget.children) RepaintBoundary(child: child),
-            ],
+        child: ScaleTransition(
+          scale: _scaleAnimation,
+          child: FadeTransition(
+            opacity: _curve,
+            child: IndexedStack(
+              index: widget.index,
+              children: [
+                for (final child in widget.children) RepaintBoundary(child: child),
+              ],
+            ),
           ),
         ),
       ),

@@ -139,15 +139,17 @@ class RadioButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<AudioPlayerService>();
-    final on = player.radioSeed != null;
+    final on = context.select<AudioPlayerService, bool>(
+      (p) => p.radioSeed != null,
+    );
     final s = AppStrings.of(context);
     return IconButton(
       icon: const Icon(Icons.radio),
       iconSize: iconSize,
       color: on ? activeColor : color,
       tooltip: on ? s.stopRadio : s.startRadio,
-      onPressed: () => toggleRadio(context, player, track),
+      onPressed: () =>
+          toggleRadio(context, context.read<AudioPlayerService>(), track),
     );
   }
 }

@@ -61,6 +61,23 @@ class HistoryService with ChangeNotifier {
     if (!kIsWeb) await _save();
   }
 
+  Future<void> restoreFromBackup({
+    List<dynamic>? recentlyPlayed,
+    List<dynamic>? recentSearches,
+  }) async {
+    if (recentlyPlayed != null) {
+      _recentlyPlayed = recentlyPlayed
+          .whereType<Map>()
+          .map((m) => Track.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    }
+    if (recentSearches != null) {
+      _recentSearches = recentSearches.map((e) => e.toString()).toList();
+    }
+    notifyListeners();
+    if (!kIsWeb) await _save();
+  }
+
   Future<String?> _getFilePath() async {
     if (kIsWeb) return null;
     try {

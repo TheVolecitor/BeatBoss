@@ -13,10 +13,13 @@ import '../../core/recommendations/recommendation_service.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/android_home_widget_service.dart';
 import '../../core/services/audio_player_service.dart';
+import '../../core/services/backup_service.dart';
 import '../../core/services/discord_auth_service.dart';
 import '../../core/services/download_manager_service.dart';
+import '../../core/services/history_service.dart';
 import '../../core/services/last_fm_service.dart';
 import '../../core/services/listenbrainz_service.dart';
+import '../../core/services/local_library_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/services/stream_cache_service.dart';
 import '../../core/services/update_service.dart';
@@ -353,6 +356,15 @@ class SettingsScreen extends StatelessWidget {
                         '${settings.downloadedCount} ${strings.downloads.toLowerCase()}${streamCache.isSupported ? ' · ${streamCache.entryCount} ${strings.cache.toLowerCase()}' : ''}',
                     isDark: isDark,
                     onTap: () => _open(context, const _StorageSettingsPage()),
+                  ),
+                  _SettingsNavRow(
+                    icon: Icons.backup_outlined,
+                    badgeColor: const Color(0xFF34C759),
+                    title: 'Backup & Restore',
+                    subtitle: 'Export or import .bbdat backup',
+                    isDark: isDark,
+                    onTap: () =>
+                        _open(context, const _BackupRestoreSettingsPage()),
                   ),
                 ],
               ),
@@ -2503,6 +2515,244 @@ class _IntegrationsSettingsPage extends StatelessWidget {
 }
 
 // ========== DOWNLOADS & STORAGE SUBPAGE ==========
+
+class _BackupRestoreSettingsPage extends StatelessWidget {
+  const _BackupRestoreSettingsPage();
+
+  Future<void> _showExportBbdatDialog(BuildContext context) async {
+    bool incLibs = true;
+    bool incAddons = true;
+    bool incUser = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Export Backup (.bbdat)'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CheckboxListTile(
+                value: incLibs,
+                onChanged: (v) => setLocal(() => incLibs = v ?? false),
+                title: const Text('Libraries'),
+                subtitle: const Text('Playlists, folders, favourites & albums'),
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+              CheckboxListTile(
+                value: incAddons,
+                onChanged: (v) => setLocal(() => incAddons = v ?? false),
+                title: const Text('Addons'),
+                subtitle: const Text('Installed addons, plugins & settings'),
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+              CheckboxListTile(
+                value: incUser,
+                onChanged: (v) => setLocal(() => incUser = v ?? false),
+                title: const Text('All Saved User Data'),
+                subtitle: const Text('Theme, preferences, EQ & history'),
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: (!incLibs && !incAddons && !incUser)
+                  ? null
+                  : () => Navigator.pop(ctx, true),
+              child: const Text('Export .bbdat'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      final history = context.read<HistoryService>();
+      final bytes = await BackupService.instance.exportToBytes(
+        includeLibraries: incLibs,
+        includeAddons: incAddons,
+        includeUserData: incUser,
+        historyService: history,
+      );
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_'
+          '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
+      final fileName = 'beatboss_backup_$stamp.bbdat';
+      final isMobileOrWeb =
+          kIsWeb || PlatformHelper.isAndroid || PlatformHelper.isIOS;
+      final outPath = await FilePicker.platform.saveFile(
+        dialogTitle: 'Export BeatBoss Backup',
+        fileName: fileName,
+        type: FileType.custom,
+        allowedExtensions: const ['bbdat'],
+        bytes: isMobileOrWeb ? bytes : null,
+      );
+      if (outPath == null && !kIsWeb) return;
+      if (!isMobileOrWeb && outPath != null) {
+        final finalPath =
+            outPath.toLowerCase().endsWith('.bbdat') ? outPath : '$outPath.bbdat';
+        await PlatformHelper.writeBytesFile(finalPath, bytes);
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Exported backup ($fileName)')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Export failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showImportBbdatDialog(BuildContext context) async {
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        withData: true,
+      );
+      final picked = res?.files.singleOrNull;
+      if (picked == null || !context.mounted) return;
+      Uint8List? bytes = picked.bytes;
+      if (bytes == null && picked.path != null) {
+        bytes = Uint8List.fromList(
+            await PlatformHelper.readBytesFile(picked.path!));
+      }
+      if (bytes == null || bytes.isEmpty) {
+        throw Exception('Could not read backup file');
+      }
+      final preview = BackupService.instance.parseBytes(bytes);
+      if (!context.mounted) return;
+
+      bool restLibs = preview.hasLibraries;
+      bool restAddons = preview.hasAddons;
+      bool restUser = preview.hasUserData;
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            title: const Text('Import Backup (.bbdat)'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CheckboxListTile(
+                  value: restLibs,
+                  onChanged: preview.hasLibraries
+                      ? (v) => setLocal(() => restLibs = v ?? false)
+                      : null,
+                  title: const Text('Libraries'),
+                  subtitle: Text(preview.hasLibraries
+                      ? 'Playlists, folders, favourites & albums'
+                      : 'Not included in this file'),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+                CheckboxListTile(
+                  value: restAddons,
+                  onChanged: preview.hasAddons
+                      ? (v) => setLocal(() => restAddons = v ?? false)
+                      : null,
+                  title: const Text('Addons'),
+                  subtitle: Text(preview.hasAddons
+                      ? 'Installed addons, plugins & settings'
+                      : 'Not included in this file'),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+                CheckboxListTile(
+                  value: restUser,
+                  onChanged: preview.hasUserData
+                      ? (v) => setLocal(() => restUser = v ?? false)
+                      : null,
+                  title: const Text('All Saved User Data'),
+                  subtitle: Text(preview.hasUserData
+                      ? 'Theme, preferences, EQ & history'
+                      : 'Not included in this file'),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: (!restLibs && !restAddons && !restUser)
+                    ? null
+                    : () => Navigator.pop(ctx, true),
+                child: const Text('Import'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+
+      await BackupService.instance.restoreFromPreview(
+        preview,
+        restoreLibraries: restLibs,
+        restoreAddons: restAddons,
+        restoreUserData: restUser,
+        settingsService: context.read<SettingsService>(),
+        localLibraryService: context.read<LocalLibraryService>(),
+        addonService: context.read<AddonService>(),
+        historyService: context.read<HistoryService>(),
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Backup imported successfully')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import failed: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = context.watch<SettingsService>().isDarkMode;
+    return _SettingsPageScaffold(
+      title: 'Backup & Restore',
+      children: [
+        _SettingsSection(
+          title: 'BACKUP (.bbdat)',
+          isDark: isDark,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.upload_file_outlined),
+              title: const Text('Export Backup (.bbdat)'),
+              subtitle: const Text(
+                'Save libraries, addons & user data to a .bbdat file',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => _showExportBbdatDialog(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_for_offline_outlined),
+              title: const Text('Import Backup (.bbdat)'),
+              subtitle: const Text(
+                'Restore libraries, addons & user data from a .bbdat file',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => _showImportBbdatDialog(context),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
 
 class _StorageSettingsPage extends StatefulWidget {
   const _StorageSettingsPage();

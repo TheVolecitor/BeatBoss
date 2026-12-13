@@ -60,6 +60,8 @@ object LyricsVideoEncoder {
         private var videoTrackIndex = -1
         private var muxerStarted = false
         private var frameIdx = 0
+        private var lastWrittenPtsUs = -1L
+        private val pendingPtsUs = java.util.ArrayDeque<Long>()
         private val bufferInfo = MediaCodec.BufferInfo()
         private val bitmap = Bitmap.createBitmap(evenW, evenH, Bitmap.Config.ARGB_8888)
         private val srcRect = Rect(0, 0, width, height)
@@ -97,6 +99,21 @@ object LyricsVideoEncoder {
                 targetBmp.copyPixelsFromBuffer(buf)
             }
 
+            submitCurrentBitmapFrame(surface, enc)
+        }
+
+        fun repeatLastFrame(count: Int = 1) {
+            val surface = inputSurface ?: return
+            val enc = videoEncoder ?: return
+            if (frameIdx <= 0) return
+            repeat(count.coerceAtLeast(0)) {
+                submitCurrentBitmapFrame(surface, enc)
+            }
+        }
+
+        private fun submitCurrentBitmapFrame(surface: android.view.Surface, enc: MediaCodec) {
+            pendingPtsUs.add((frameIdx * 1_000_000L) / fps)
+            val targetBmp = rawBitmap
             val canvas: Canvas = lockSurfaceCanvas(surface)
             try {
                 if (targetBmp == null) {
@@ -107,28 +124,13 @@ object LyricsVideoEncoder {
             } finally {
                 surface.unlockCanvasAndPost(canvas)
             }
-
-            drainVideo(enc, endOfStream = false)
             frameIdx++
-        }
-
-        fun repeatLastFrame(count: Int = 1) {
-            val surface = inputSurface ?: return
-            val enc = videoEncoder ?: return
-            val targetBmp = rawBitmap
-            for (c in 0 until count) {
-                val canvas: Canvas = lockSurfaceCanvas(surface)
-                try {
-                    if (targetBmp == null) {
-                        canvas.drawBitmap(bitmap, 0f, 0f, null)
-                    } else {
-                        canvas.drawBitmap(targetBmp, srcRect, dstRect, null)
-                    }
-                } finally {
-                    surface.unlockCanvasAndPost(canvas)
-                }
-                drainVideo(enc, endOfStream = false)
-                frameIdx++
+            drainVideo(enc, endOfStream = false, timeoutUs = 0L)
+            // Keep MediaCodec's InputSurface BufferQueue from overflowing/dropping frames
+            var spin = 0
+            while ((frameIdx - encodedFrames) >= 4 && spin < 8) {
+                drainVideo(enc, endOfStream = false, timeoutUs = 2_000L)
+                spin++
             }
         }
 
@@ -136,7 +138,7 @@ object LyricsVideoEncoder {
             val enc = videoEncoder ?: throw IllegalStateException("Encoder not started")
             try {
                 enc.signalEndOfInputStream()
-                drainVideo(enc, endOfStream = true)
+                drainVideo(enc, endOfStream = true, timeoutUs = 10_000L)
             } finally {
                 try { enc.stop() } catch (_: Throwable) {}
                 try { enc.release() } catch (_: Throwable) {}
@@ -187,8 +189,11 @@ object LyricsVideoEncoder {
 
         private var encodedFrames = 0
 
-        private fun drainVideo(enc: MediaCodec, endOfStream: Boolean) {
-            val timeoutUs = if (endOfStream) 10_000L else 0L
+        private fun drainVideo(
+            enc: MediaCodec,
+            endOfStream: Boolean,
+            timeoutUs: Long = if (endOfStream) 10_000L else 0L,
+        ) {
             while (true) {
                 val outIdx = enc.dequeueOutputBuffer(bufferInfo, timeoutUs)
                 if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
@@ -204,7 +209,10 @@ object LyricsVideoEncoder {
                     if (outBuf != null && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && bufferInfo.size > 0 && muxerStarted) {
                         outBuf.position(bufferInfo.offset)
                         outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                        bufferInfo.presentationTimeUs = (encodedFrames * 1_000_000L) / fps
+                        val targetPts = pendingPtsUs.poll() ?: ((encodedFrames * 1_000_000L) / fps)
+                        val safePts = if (targetPts <= lastWrittenPtsUs) lastWrittenPtsUs + 1L else targetPts
+                        lastWrittenPtsUs = safePts
+                        bufferInfo.presentationTimeUs = safePts
                         muxer.writeSampleData(videoTrackIndex, outBuf, bufferInfo)
                         encodedFrames++
                     }
@@ -460,25 +468,26 @@ object LyricsVideoEncoder {
         startUs: Long,
         durUs: Long,
     ) {
-        val sampleRate = if (audFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-            audFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        } else 44100
-        val channels = if (audFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-            audFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        } else 2
-
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            audFormat.setInteger(MediaFormat.KEY_PCM_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            audFormat.setInteger(MediaFormat.KEY_MAX_OUTPUT_CHANNEL_COUNT, 2)
+        }
         val decoder = MediaCodec.createDecoderByType(audMime)
         decoder.configure(audFormat, null, null, 0)
         decoder.start()
 
-        val aacFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
-            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
-        }
-        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-        encoder.configure(aacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        encoder.start()
+        var encoder: MediaCodec? = null
+        var actualSampleRate = if (audFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+            audFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        } else 44100
+        var actualChannels = if (audFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+            audFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        } else 2
+        var actualPcmEncoding = android.media.AudioFormat.ENCODING_PCM_16BIT
+        var targetEncChannels = actualChannels.coerceIn(1, 2)
+        val targetEncSampleRate = 48000
 
         val decInfo = MediaCodec.BufferInfo()
         val encInfo = MediaCodec.BufferInfo()
@@ -487,7 +496,64 @@ object LyricsVideoEncoder {
         var sawInputEos = false
         var sawDecoderEos = false
         var sawEncoderEos = false
-        var basePts = -1L
+        var totalPcmBytes = 0L
+
+        fun ensureEncoderStarted(fmt: MediaFormat) {
+            if (encoder != null) return
+            if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                actualSampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            }
+            if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                actualChannels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
+                fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)
+            ) {
+                actualPcmEncoding = fmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+            }
+            targetEncChannels = actualChannels.coerceIn(1, 2)
+            val aacFormat = MediaFormat.createAudioFormat(
+                MediaFormat.MIMETYPE_AUDIO_AAC,
+                targetEncSampleRate,
+                targetEncChannels,
+            ).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+            }
+            val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            enc.configure(aacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            enc.start()
+            encoder = enc
+        }
+
+        fun drainEncoder(timeoutUs: Long) {
+            val enc = encoder ?: return
+            while (true) {
+                val encOutIdx = enc.dequeueOutputBuffer(encInfo, timeoutUs)
+                if (encOutIdx == MediaCodec.INFO_TRY_AGAIN_LATER) break
+                if (encOutIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    if (!muxerStarted) {
+                        muxAudTrack = muxer.addTrack(enc.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                        copyVideoTrack(vidExtractor, muxer, muxVidTrack)
+                    }
+                } else if (encOutIdx >= 0) {
+                    val encOutBuf = enc.getOutputBuffer(encOutIdx)
+                    if (encOutBuf != null && (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && encInfo.size > 0 && muxerStarted) {
+                        encOutBuf.position(encInfo.offset)
+                        encOutBuf.limit(encInfo.offset + encInfo.size)
+                        muxer.writeSampleData(muxAudTrack, encOutBuf, encInfo)
+                    }
+                    enc.releaseOutputBuffer(encOutIdx, false)
+                    if ((encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        sawEncoderEos = true
+                        break
+                    }
+                }
+            }
+        }
 
         try {
             while (!sawEncoderEos) {
@@ -509,66 +575,143 @@ object LyricsVideoEncoder {
 
                 if (!sawDecoderEos) {
                     val outIdx = decoder.dequeueOutputBuffer(decInfo, 5000)
-                    if (outIdx >= 0) {
+                    if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        ensureEncoderStarted(decoder.outputFormat)
+                    } else if (outIdx >= 0) {
+                        ensureEncoderStarted(decoder.outputFormat)
+                        val enc = encoder!!
                         val decBuf = decoder.getOutputBuffer(outIdx)
                         val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         if (decBuf != null && decInfo.size > 0 && decInfo.presentationTimeUs >= startUs) {
-                            if (basePts < 0) basePts = decInfo.presentationTimeUs
-                            val relPts = decInfo.presentationTimeUs - basePts
-                            if (relPts <= durUs) {
-                                val encInIdx = encoder.dequeueInputBuffer(10_000)
-                                if (encInIdx >= 0) {
-                                    val encInBuf = encoder.getInputBuffer(encInIdx)!!
-                                    encInBuf.clear()
-                                    val toCopy = min(encInBuf.remaining(), decInfo.size)
-                                    decBuf.position(decInfo.offset)
-                                    decBuf.limit(decInfo.offset + toCopy)
-                                    encInBuf.put(decBuf)
-                                    encoder.queueInputBuffer(encInIdx, 0, toCopy, relPts, 0)
+                            val bytesPerSample = when (actualPcmEncoding) {
+                                android.media.AudioFormat.ENCODING_PCM_8BIT -> 1
+                                android.media.AudioFormat.ENCODING_PCM_FLOAT -> 4
+                                21 -> 3  // ENCODING_PCM_24BIT_PACKED
+                                22 -> 4  // ENCODING_PCM_32BIT
+                                else -> 2 // ENCODING_PCM_16BIT
+                            }
+                            val inBytesPerFrame = (bytesPerSample * actualChannels).coerceAtLeast(1)
+                            val inFrames = decInfo.size / inBytesPerFrame
+                            if (inFrames > 0) {
+                                decBuf.position(decInfo.offset)
+                                decBuf.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+
+                                fun readSample16(): Short {
+                                    return when (actualPcmEncoding) {
+                                        android.media.AudioFormat.ENCODING_PCM_8BIT -> {
+                                            val u = decBuf.get().toInt() and 0xFF
+                                            ((u - 128) shl 8).toShort()
+                                        }
+                                        android.media.AudioFormat.ENCODING_PCM_FLOAT -> {
+                                            val f = decBuf.getFloat().coerceIn(-1f, 1f)
+                                            (f * 32767f).toInt().toShort()
+                                        }
+                                        21 -> { // ENCODING_PCM_24BIT_PACKED (LE)
+                                            decBuf.get() // LSB
+                                            val mid = decBuf.get().toInt() and 0xFF
+                                            val msb = decBuf.get().toInt()
+                                            ((msb shl 8) or mid).toShort()
+                                        }
+                                        22 -> { // ENCODING_PCM_32BIT (LE)
+                                            (decBuf.getInt() shr 16).toShort()
+                                        }
+                                        else -> decBuf.getShort()
+                                    }
+                                }
+
+                                // 1. Convert any bit depth / multi-channel PCM to 16-bit stereo/mono
+                                val normShorts = ShortArray(inFrames * targetEncChannels)
+                                if (actualChannels > 2) {
+                                    for (f in 0 until inFrames) {
+                                        val l = readSample16().toInt()
+                                        val r = readSample16().toInt()
+                                        val c = if (actualChannels >= 3) readSample16().toInt() else 0
+                                        for (ch in 3 until actualChannels) readSample16()
+                                        normShorts[f * 2] = (l + (c * 707) / 1000).coerceIn(-32768, 32767).toShort()
+                                        normShorts[f * 2 + 1] = (r + (c * 707) / 1000).coerceIn(-32768, 32767).toShort()
+                                    }
+                                } else {
+                                    for (i in normShorts.indices) {
+                                        normShorts[i] = readSample16()
+                                    }
+                                }
+
+                                // 2. Resample to 44.1 kHz if source rate differs (e.g. 96kHz / 48kHz -> 44.1kHz)
+                                val outShorts: ShortArray = if (actualSampleRate == targetEncSampleRate) {
+                                    normShorts
+                                } else {
+                                    val outFrames = max(1, ((inFrames.toLong() * targetEncSampleRate) / actualSampleRate).toInt())
+                                    val resampled = ShortArray(outFrames * targetEncChannels)
+                                    val ratio = actualSampleRate.toDouble() / targetEncSampleRate.toDouble()
+                                    for (of in 0 until outFrames) {
+                                        val srcPos = of * ratio
+                                        val idx0 = srcPos.toInt().coerceIn(0, inFrames - 1)
+                                        val idx1 = (idx0 + 1).coerceIn(0, inFrames - 1)
+                                        val frac = (srcPos - idx0).toFloat()
+                                        for (ch in 0 until targetEncChannels) {
+                                            val s0 = normShorts[idx0 * targetEncChannels + ch].toFloat()
+                                            val s1 = normShorts[idx1 * targetEncChannels + ch].toFloat()
+                                            resampled[of * targetEncChannels + ch] =
+                                                (s0 + (s1 - s0) * frac).toInt().coerceIn(-32768, 32767).toShort()
+                                        }
+                                    }
+                                    resampled
+                                }
+
+                                val outBytesPerFrame = (2 * targetEncChannels).coerceAtLeast(2)
+                                val pcmLen = outShorts.size * 2
+                                val pcmBytes = ByteArray(pcmLen)
+                                ByteBuffer.wrap(pcmBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                                    .asShortBuffer().put(outShorts)
+
+                                var offset = 0
+                                var remaining = pcmLen
+                                while (remaining > 0) {
+                                    val currentUs = (totalPcmBytes / outBytesPerFrame) * 1_000_000L / targetEncSampleRate
+                                    if (currentUs > durUs) {
+                                        remaining = 0
+                                        break
+                                    }
+                                    val encInIdx = enc.dequeueInputBuffer(5000)
+                                    if (encInIdx >= 0) {
+                                        val encInBuf = enc.getInputBuffer(encInIdx)!!
+                                        encInBuf.clear()
+                                        val toCopy = min(encInBuf.remaining(), remaining)
+                                        encInBuf.put(pcmBytes, offset, toCopy)
+                                        enc.queueInputBuffer(encInIdx, 0, toCopy, currentUs, 0)
+                                        totalPcmBytes += toCopy
+                                        offset += toCopy
+                                        remaining -= toCopy
+                                    }
+                                    drainEncoder(0)
                                 }
                             }
                         }
                         decoder.releaseOutputBuffer(outIdx, false)
                         if (isEos) {
                             sawDecoderEos = true
-                            val encInIdx = encoder.dequeueInputBuffer(10_000)
-                            if (encInIdx >= 0) {
-                                encoder.queueInputBuffer(encInIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            while (true) {
+                                val encInIdx = enc.dequeueInputBuffer(5000)
+                                if (encInIdx >= 0) {
+                                    enc.queueInputBuffer(encInIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    break
+                                }
+                                drainEncoder(1000)
                             }
                         }
                     }
                 }
 
-                while (true) {
-                    val encOutIdx = encoder.dequeueOutputBuffer(encInfo, 2000)
-                    if (encOutIdx == MediaCodec.INFO_TRY_AGAIN_LATER) break
-                    if (encOutIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        if (!muxerStarted) {
-                            muxAudTrack = muxer.addTrack(encoder.outputFormat)
-                            muxer.start()
-                            muxerStarted = true
-                            copyVideoTrack(vidExtractor, muxer, muxVidTrack)
-                        }
-                    } else if (encOutIdx >= 0) {
-                        val encOutBuf = encoder.getOutputBuffer(encOutIdx)
-                        if (encOutBuf != null && (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && encInfo.size > 0 && muxerStarted) {
-                            encOutBuf.position(encInfo.offset)
-                            encOutBuf.limit(encInfo.offset + encInfo.size)
-                            muxer.writeSampleData(muxAudTrack, encOutBuf, encInfo)
-                        }
-                        encoder.releaseOutputBuffer(encOutIdx, false)
-                        if ((encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            sawEncoderEos = true
-                            break
-                        }
-                    }
+                drainEncoder(2000)
+                if (sawDecoderEos && encoder == null) {
+                    break
                 }
             }
         } finally {
             try { decoder.stop() } catch (_: Throwable) {}
             try { decoder.release() } catch (_: Throwable) {}
-            try { encoder.stop() } catch (_: Throwable) {}
-            try { encoder.release() } catch (_: Throwable) {}
+            try { encoder?.stop() } catch (_: Throwable) {}
+            try { encoder?.release() } catch (_: Throwable) {}
         }
     }
 

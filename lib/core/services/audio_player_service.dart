@@ -6,6 +6,7 @@ import 'dart:async';
 
 import '../models/models.dart';
 import '../models/addon_models.dart';
+import '../utils/platform_helper.dart';
 import 'addon_service.dart';
 import 'audio_handler.dart';
 import 'history_service.dart';
@@ -35,7 +36,7 @@ class AudioPlayerService with ChangeNotifier {
   /// is ignored until then. Otherwise the progress bar jumps (2:00 of the old
   /// song shows as 67% of a 3:00 song) and then falls back to zero.
   bool _loadingNewTrack = false;
-  double _volume = 0.8;
+  double _volume = (PlatformHelper.isAndroid || PlatformHelper.isIOS) ? 1.0 : 0.8;
   bool _isBuffering = false;
 
   List<Track> _queue = [];
@@ -56,6 +57,9 @@ class AudioPlayerService with ChangeNotifier {
   String? _qualityDetail;
   StreamQualityTier? _qualityTier;
   String? _providerAddonId;
+
+  String? activeAudioSourceFor(String trackId) =>
+      _currentTrack?.id == trackId ? _handler.activeAudioSource : null;
 
   String? get qualityLabel {
     if (qualityTier == StreamQualityTier.hiRes) return 'Hi-Res';

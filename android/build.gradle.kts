@@ -1,3 +1,6 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
 allprojects {
     repositories {
         google()
@@ -25,6 +28,13 @@ subprojects {
             extensions.findByName("kotlin") == null
         ) {
             apply(plugin = "org.jetbrains.kotlin.android")
+        }
+    }
+    if (project.name == "flutter_js") {
+        tasks.withType<KotlinJvmCompile>().configureEach {
+            compilerOptions {
+                jvmTarget.set(JvmTarget.JVM_11)
+            }
         }
     }
     afterEvaluate {

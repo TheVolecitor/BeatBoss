@@ -129,6 +129,15 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> reloadFromStorage() async {
+    _downloadedTracksCache = null;
+    _downloadFileExistsCache.clear();
+    AppTheme.accentColor = Color(accentColorValue);
+    AppTheme.uiStyle = uiStyle;
+    await _loadSavedCustomFonts();
+    notifyListeners();
+  }
+
   int get accentColorValue =>
       _box.get(_keyAccentColor, defaultValue: 0xFF1DB954) as int;
 

@@ -415,7 +415,10 @@ Future<String?> exportAnimatedLyricsVideoImpl({
   final proc = await Process.start('ffmpeg', args);
   final stderrLines = <String>[];
   var pipingDone = false;
+  var ffmpegExited = false;
   var lastProgressMs = 0;
+  unawaited(proc.stdin.done.catchError((_) {}));
+  unawaited(proc.exitCode.then((_) => ffmpegExited = true));
 
   final stdoutSub = proc.stdout
       .transform(utf8.decoder)
@@ -448,6 +451,7 @@ Future<String?> exportAnimatedLyricsVideoImpl({
   try {
     Uint8List? lastRgba;
     for (var i = 0; i < frameCount; i++) {
+      if (ffmpegExited) break;
       final Uint8List? rgba;
       final reused = i > 0 &&
           lastRgba != null &&
@@ -456,15 +460,17 @@ Future<String?> exportAnimatedLyricsVideoImpl({
         rgba = lastRgba;
       } else {
         rgba = await renderFrameRgba(i);
-        if (rgba == null) break;
+        if (rgba == null || ffmpegExited) break;
         lastRgba = rgba;
       }
       proc.stdin.add(rgba);
-      if (i % 2 == 1) {
+      if (i % 4 == 3) {
         await proc.stdin.flush();
       }
-      if (!reused || i % 10 == 0) {
-        await Future<void>.delayed(Duration.zero);
+      if (!reused && i % 8 == 7) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      } else if (i % 12 == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
       }
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       if (nowMs - lastProgressMs >= 120 || i == frameCount - 1) {

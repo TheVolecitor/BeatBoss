@@ -5,12 +5,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/models/models.dart';
 import '../../core/services/addon_service.dart';
+import '../../core/services/audio_player_service.dart';
 import '../../core/services/local_folder_service.dart';
 import '../../core/services/lyrics_script_service.dart';
 import '../../core/services/lyrics_video_export_stub.dart'
@@ -30,7 +32,8 @@ enum LyricsCardStyle {
   blur('Blur'),
   glass('Glass'),
   monolith('Monolith'),
-  minimal('Minimal');
+  minimal('Minimal'),
+  fullCoverArt('Full Cover Art');
 
   final String label;
   const LyricsCardStyle(this.label);
@@ -122,6 +125,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
   String? _fontFamily; // null = Auto (follows style/app font)
   double _fontSize = 19.0;
   double _cornerRadius = 20.0;
+  bool _curvedEdges = true;
+  double _coverCornerRadius = 12.0;
+  Color? _customTextColor;
+  Color? _customBackfillColor;
   bool _darkCard = true;
   bool _showCover = true;
   bool _centered = false;
@@ -130,8 +137,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
   bool _showTimestamp = false;
   bool _exportingImage = false;
   bool _exportingVideo = false;
-  double? _exportProgress;
-  String? _exportStatus;
+  final ValueNotifier<({double? progress, String? status})> _exportState =
+      ValueNotifier((progress: null, status: null));
   bool _bleedEdgesForVideo = false;
   bool _isVideoMode = false;
   LyricsVideoQuality _videoQuality = LyricsVideoQuality.hd720;
@@ -160,6 +167,121 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
     'lyrics': 'Lyrics Box',
     'watermark': 'Watermark',
   };
+
+  Color _effectiveTextColor() {
+    if (_customTextColor != null) return _customTextColor!;
+    if (_style == LyricsCardStyle.fullCoverArt) return Colors.black;
+    return _darkCard ? Colors.white : const Color(0xFF101216);
+  }
+
+  Color? _effectiveBackfillColor() {
+    if (_style != LyricsCardStyle.fullCoverArt) return null;
+    return _customBackfillColor ?? Colors.white.withValues(alpha: 0.94);
+  }
+
+  Future<void> _pickCustomColor({
+    required String title,
+    required Color current,
+    required ValueChanged<Color> onPicked,
+  }) async {
+    Color temp = current;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: ColorPicker(
+            pickerColor: current,
+            onColorChanged: (c) => temp = c,
+            enableAlpha: true,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      setState(() => onPicked(temp));
+    }
+  }
+
+  Widget _buildColorSwatchRow({
+    required String label,
+    required Color? selected,
+    required Color defaultColor,
+    required List<Color> presets,
+    required ValueChanged<Color?> onChanged,
+  }) {
+    final active = selected ?? defaultColor;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 68,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final c in presets)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(99),
+                        onTap: () => onChanged(c),
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: active.toARGB32() == c.toARGB32()
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Colors.grey.withValues(alpha: 0.45),
+                              width: active.toARGB32() == c.toARGB32() ? 2.4 : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Custom color',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.colorize_rounded, size: 18),
+                    onPressed: () => _pickCustomColor(
+                      title: label,
+                      current: active,
+                      onPicked: (c) => onChanged(c),
+                    ),
+                  ),
+                  if (selected != null)
+                    TextButton(
+                      onPressed: () => onChanged(null),
+                      child: const Text('Auto', style: TextStyle(fontSize: 11.5)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   _ElementTransform _tfFor(String id) =>
       _elementTransforms.putIfAbsent(id, () => _ElementTransform());
@@ -229,8 +351,9 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                 _selectedElementId = id;
                 tf.offset += details.focalPointDelta;
                 if ((details.scale - 1.0).abs() > 0.01) {
+                  final maxScale = id == 'cover' ? 12.0 : 6.0;
                   tf.scale =
-                      (_gestureStartScale * details.scale).clamp(0.4, 6.0);
+                      (_gestureStartScale * details.scale).clamp(0.4, maxScale);
                 }
               });
             },
@@ -494,6 +617,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
   void dispose() {
     _previewTimer?.cancel();
     _animElapsed.dispose();
+    _exportState.dispose();
     super.dispose();
   }
 
@@ -699,7 +823,9 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
   }
 
   Future<Uint8List?> _renderOffscreenCardFrameRgba({
-    required ui.Image bgImage,
+    required Uint8List bgRgba,
+    required int bgWidth,
+    required int bgHeight,
     required Duration curTime,
     required double normLeft,
     required double normTop,
@@ -713,26 +839,28 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
     required bool lineMoving,
     required double pixelRatio,
   }) async {
-    final w = bgImage.width.toDouble();
-    final h = bgImage.height.toDouble();
+    final w = bgWidth.toDouble();
+    final h = bgHeight.toDouble();
+    final boxLeft = (normLeft * w).clamp(0.0, w - 1);
+    final boxTop = (normTop * h).clamp(0.0, h - 1);
+    final boxW = (normWidth * w).clamp(40.0, w - boxLeft);
+    final boxH = (normHeight * h).clamp(40.0, h - boxTop);
+    final bw = boxW.ceil().clamp(1, bgWidth);
+    final bh = boxH.ceil().clamp(1, bgHeight);
+
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, w, h));
-
-    canvas.drawImage(bgImage, Offset.zero, Paint());
-
-    final boxLeft = (normLeft * w).clamp(0.0, w);
-    final boxTop = (normTop * h).clamp(0.0, h);
-    final boxW = (normWidth * w).clamp(40.0, w);
-    final boxH = (normHeight * h).clamp(40.0, h);
-
+    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, bw.toDouble(), bh.toDouble()));
     canvas.save();
+    canvas.translate(-boxLeft, -boxTop);
     canvas.clipRect(Rect.fromLTWH(boxLeft, boxTop, boxW, boxH));
 
     final lineHeight =
         (1.32 * (0.85 + 0.15 * _lyricsHeightScale)).clamp(1.08, 1.65);
+    final Color? backfillColor = _effectiveBackfillColor();
     final baseStyle = (themeBaseStyle ?? const TextStyle()).copyWith(
       fontFamily: fontFamily ?? themeBaseStyle?.fontFamily,
       color: fgColor,
+      backgroundColor: backfillColor,
       fontSize: fontSizePx,
       height: lineHeight,
       fontWeight: _extraBold ? FontWeight.w800 : FontWeight.w600,
@@ -819,7 +947,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         final t = (sinceMs / 440.0).clamp(0.0, 1.0);
         virtualPos = (activeIdx - 1) + Curves.easeOutBack.transform(t);
       }
-      final slotH = ((68.0 * _lyricsHeightScale).clamp(40.0, 122.0) *
+      final baseSlot = _style == LyricsCardStyle.fullCoverArt ? 58.0 : 68.0;
+      final slotH = ((baseSlot * _lyricsHeightScale).clamp(38.0, 122.0) *
               _tfFor('lyrics').scale *
               pixelRatio)
           .clamp(36.0, boxH * 0.65);
@@ -876,14 +1005,49 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
 
     canvas.restore();
     final picture = recorder.endRecording();
-    final img = await picture.toImage(bgImage.width, bgImage.height);
+    final img = await picture.toImage(bw, bh);
     picture.dispose();
+    final Uint8List? textRgba;
     try {
       final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
-      return bd?.buffer.asUint8List();
+      textRgba = bd?.buffer.asUint8List();
     } finally {
       img.dispose();
     }
+    if (textRgba == null) return null;
+
+    final out = Uint8List.fromList(bgRgba);
+    final ox = boxLeft.round().clamp(0, bgWidth - 1);
+    final oy = boxTop.round().clamp(0, bgHeight - 1);
+    final copyW = (bw < bgWidth - ox) ? bw : (bgWidth - ox);
+    final copyH = (bh < bgHeight - oy) ? bh : (bgHeight - oy);
+
+    // Premultiplied SrcOver composite of the small lyrics box onto bgRgba
+    for (var y = 0; y < copyH; y++) {
+      final srcRow = y * bw * 4;
+      final dstRow = ((oy + y) * bgWidth + ox) * 4;
+      for (var x = 0; x < copyW; x++) {
+        final si = srcRow + x * 4;
+        final sa = textRgba[si + 3];
+        if (sa == 0) continue;
+        final di = dstRow + x * 4;
+        if (sa == 255) {
+          out[di] = textRgba[si];
+          out[di + 1] = textRgba[si + 1];
+          out[di + 2] = textRgba[si + 2];
+          out[di + 3] = 255;
+        } else {
+          final inv = 255 - sa;
+          out[di] = (textRgba[si] + ((out[di] * inv + 127) ~/ 255)).clamp(0, 255);
+          out[di + 1] =
+              (textRgba[si + 1] + ((out[di + 1] * inv + 127) ~/ 255)).clamp(0, 255);
+          out[di + 2] =
+              (textRgba[si + 2] + ((out[di + 2] * inv + 127) ~/ 255)).clamp(0, 255);
+          out[di + 3] = (sa + ((out[di + 3] * inv + 127) ~/ 255)).clamp(0, 255);
+        }
+      }
+    }
+    return out;
   }
 
   String _safeFileStem() {
@@ -1010,13 +1174,13 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
     final settings = context.read<SettingsService>();
     final cache = context.read<StreamCacheService>();
     final addons = context.read<AddonService>();
+    final player = context.read<AudioPlayerService>();
     setState(() {
       _exportingVideo = true;
-      _exportProgress = null;
-      _exportStatus = 'Checking FFmpeg...';
       _selectedOverlayId = null;
       _selectedElementId = null;
     });
+    _exportState.value = (progress: null, status: 'Checking FFmpeg...');
     try {
       final hasFfmpeg = await isFfmpegAvailableImpl();
       if (!hasFfmpeg) {
@@ -1031,7 +1195,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
       }
 
       if (mounted) {
-        setState(() => _exportStatus = 'Resolving audio...');
+        _exportState.value =
+            (progress: _exportState.value.progress, status: 'Resolving audio...');
       }
 
       final start = _selectedLines.first.timestamp;
@@ -1043,7 +1208,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
       String? audioSource = settings.getLocalPath(track.id) ??
           LocalFolderService.instance.getLocalPath(track.id) ??
           (track.addonId == 'local_file' ? track.streamURL : null) ??
-          cache.lookup(track);
+          cache.lookup(track) ??
+          player.activeAudioSourceFor(track.id);
 
       if (audioSource == null || audioSource.isEmpty) {
         final res = await addons.getStreamResult(
@@ -1071,7 +1237,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
           _wordSync &&
           _scriptMode != 'original' &&
           !_scriptWordCache.containsKey(_scriptMode)) {
-        setState(() => _exportStatus = 'Transliterating words...');
+        _exportState.value = (
+          progress: _exportState.value.progress,
+          status: 'Transliterating words...',
+        );
         try {
           _scriptWordCache[_scriptMode] =
               await LyricsScriptService.instance.convertWordLists(
@@ -1149,9 +1318,9 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         }
 
         if (mounted) {
+          _exportState.value =
+              (progress: null, status: 'Capturing background frame...');
           setState(() {
-            _exportProgress = null;
-            _exportStatus = 'Capturing background frame...';
             _bleedEdgesForVideo = true;
             _hideLyricsForBgCapture = true;
           });
@@ -1167,7 +1336,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         }
         if (bgBytes == null) return;
 
-        final fgColor = _darkCard ? Colors.white : const Color(0xFF101216);
+        final fgColor = _effectiveTextColor();
         final isMonolith = _style == LyricsCardStyle.monolith;
         final themeBaseStyle =
             mounted ? Theme.of(context).textTheme.bodyMedium : null;
@@ -1179,12 +1348,25 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         // exact colors, Curves.easeOutBack, word-sync Color.lerp), zero VSync wait,
         // zero per-frame re-blurring, and stationary frame reuse.
         final codec = await ui.instantiateImageCodec(bgBytes);
-        final ui.Image bgImage;
+        final int bgWidth;
+        final int bgHeight;
+        final Uint8List? bgRgba;
         try {
-          bgImage = (await codec.getNextFrame()).image;
+          final bgImage = (await codec.getNextFrame()).image;
+          try {
+            bgWidth = bgImage.width;
+            bgHeight = bgImage.height;
+            bgRgba =
+                (await bgImage.toByteData(format: ui.ImageByteFormat.rawRgba))
+                    ?.buffer
+                    .asUint8List();
+          } finally {
+            bgImage.dispose();
+          }
         } finally {
           codec.dispose();
         }
+        if (bgRgba == null) return;
         final totalMs = dur.inMilliseconds.clamp(1500, 120000);
         final frameCount =
             ((totalMs / 1000.0) * fps).round().clamp(fps, fps * 120);
@@ -1203,72 +1385,69 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
           return idx;
         }
 
-        try {
-          await exportAnimatedLyricsVideoImpl(
-            width: bgImage.width,
-            height: bgImage.height,
-            fps: fps,
-            frameCount: frameCount,
-            bitRate: _videoQuality.bitRate,
-            shouldReusePreviousFrame: (useLineMoving && !useWordSync)
-                ? (frameIndex) {
-                    if (frameIndex <= 0) return false;
-                    final curT = start +
-                        Duration(
-                            milliseconds: ((frameIndex * 1000) / fps).round());
-                    final prevT = start +
-                        Duration(
-                            milliseconds:
-                                (((frameIndex - 1) * 1000) / fps).round());
-                    final curIdx = activeLineAt(curT);
-                    final prevIdx = activeLineAt(prevT);
-                    if (curIdx != prevIdx) return false;
-                    if (curIdx == _startIndex) return true;
-                    final sinceMs = (curT - widget.allLyrics[curIdx].timestamp)
-                        .inMilliseconds;
-                    return sinceMs > 460;
-                  }
-                : null,
-            renderFrameRgba: (frameIndex) {
-              final curT = start +
-                  Duration(milliseconds: ((frameIndex * 1000) / fps).round());
-              return _renderOffscreenCardFrameRgba(
-                bgImage: bgImage,
-                curTime: curT,
-                normLeft: normLeft,
-                normTop: normTop,
-                normWidth: normWidth,
-                normHeight: normHeight,
-                fontSizePx: _fontSize * lyricsScale * pixelRatio,
-                fgColor: fgColor,
-                fontFamily: effectiveFont,
-                themeBaseStyle: themeBaseStyle,
-                wordSync: useWordSync,
-                lineMoving: useLineMoving,
-                pixelRatio: pixelRatio,
-              );
-            },
-            audioSource: audioSource,
-            start: start,
-            duration: dur,
-            outputPath: outPath,
-            onProgress: (progress, status) {
-              if (!mounted) return;
-              setState(() {
-                _exportProgress = progress > 0 ? progress : null;
-                _exportStatus = status;
-              });
-            },
-          );
-        } finally {
-          bgImage.dispose();
-        }
+        await exportAnimatedLyricsVideoImpl(
+          width: bgWidth,
+          height: bgHeight,
+          fps: fps,
+          frameCount: frameCount,
+          bitRate: _videoQuality.bitRate,
+          shouldReusePreviousFrame: (useLineMoving && !useWordSync)
+              ? (frameIndex) {
+                  if (frameIndex <= 0) return false;
+                  final curT = start +
+                      Duration(
+                          milliseconds: ((frameIndex * 1000) / fps).round());
+                  final prevT = start +
+                      Duration(
+                          milliseconds:
+                              (((frameIndex - 1) * 1000) / fps).round());
+                  final curIdx = activeLineAt(curT);
+                  final prevIdx = activeLineAt(prevT);
+                  if (curIdx != prevIdx) return false;
+                  if (curIdx == _startIndex) return true;
+                  final sinceMs = (curT - widget.allLyrics[curIdx].timestamp)
+                      .inMilliseconds;
+                  return sinceMs > 460;
+                }
+              : null,
+          renderFrameRgba: (frameIndex) {
+            final curT = start +
+                Duration(milliseconds: ((frameIndex * 1000) / fps).round());
+            return _renderOffscreenCardFrameRgba(
+              bgRgba: bgRgba!,
+              bgWidth: bgWidth,
+              bgHeight: bgHeight,
+              curTime: curT,
+              normLeft: normLeft,
+              normTop: normTop,
+              normWidth: normWidth,
+              normHeight: normHeight,
+              fontSizePx: _fontSize * lyricsScale * pixelRatio,
+              fgColor: fgColor,
+              fontFamily: effectiveFont,
+              themeBaseStyle: themeBaseStyle,
+              wordSync: useWordSync,
+              lineMoving: useLineMoving,
+              pixelRatio: pixelRatio,
+            );
+          },
+          audioSource: audioSource,
+          start: start,
+          duration: dur,
+          outputPath: outPath,
+          onProgress: (progress, status) {
+            if (!mounted) return;
+            _exportState.value = (
+              progress: progress > 0 ? progress : null,
+              status: status,
+            );
+          },
+        );
       } else {
         if (mounted) {
-          setState(() {
-            _exportStatus = 'Rendering card frame...';
-            _bleedEdgesForVideo = true;
-          });
+          _exportState.value =
+              (progress: null, status: 'Rendering card frame...');
+          setState(() => _bleedEdgesForVideo = true);
           await WidgetsBinding.instance.endOfFrame;
         }
 
@@ -1279,10 +1458,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         if (bytes == null) return;
 
         if (mounted) {
-          setState(() {
-            _exportProgress = null;
-            _exportStatus = 'Starting FFmpeg...';
-          });
+          _exportState.value = (progress: null, status: 'Starting FFmpeg...');
         }
 
         await exportLyricsVideoImpl(
@@ -1293,10 +1469,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
           outputPath: outPath,
           onProgress: (progress, status) {
             if (!mounted) return;
-            setState(() {
-              _exportProgress = progress > 0 ? progress : null;
-              _exportStatus = status;
-            });
+            _exportState.value = (
+              progress: progress > 0 ? progress : null,
+              status: status,
+            );
           },
         );
       }
@@ -1331,11 +1507,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
       }
     } finally {
       _animElapsed.value = null;
+      _exportState.value = (progress: null, status: null);
       if (mounted) {
         setState(() {
           _exportingVideo = false;
-          _exportProgress = null;
-          _exportStatus = null;
           _bleedEdgesForVideo = false;
           _hideLyricsForBgCapture = false;
         });
@@ -1448,7 +1623,12 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                             if (!next && _previewingAnim) {
                               _toggleAnimPreview();
                             }
-                            setState(() => _isVideoMode = next);
+                            setState(() {
+                              _isVideoMode = next;
+                              if (!next || !_lineMoving) {
+                                _lineCount = _lineCount.clamp(1, 6);
+                              }
+                            });
                           },
                   ),
                   const SizedBox(height: 14),
@@ -1493,9 +1673,12 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                               child: Slider(
                                 value: _tfFor(_selectedElementId!)
                                     .scale
-                                    .clamp(0.4, 6.0),
+                                    .clamp(
+                                      0.4,
+                                      _selectedElementId == 'cover' ? 12.0 : 6.0,
+                                    ),
                                 min: 0.4,
-                                max: 6.0,
+                                max: _selectedElementId == 'cover' ? 12.0 : 6.0,
                                 onChanged: (v) => setState(
                                   () => _tfFor(_selectedElementId!).scale = v,
                                 ),
@@ -1516,6 +1699,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                                 if (_selectedElementId == 'lyrics') {
                                   _lyricsWidthScale = 1.0;
                                   _lyricsHeightScale = 1.0;
+                                } else if (_selectedElementId == 'cover') {
+                                  _coverCornerRadius = 12.0;
                                 }
                               }),
                             ),
@@ -1528,6 +1713,31 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                             ),
                           ],
                         ),
+                        if (_selectedElementId == 'cover')
+                          Row(
+                            children: [
+                              const SizedBox(
+                                width: 58,
+                                child: Text('Corners',
+                                    style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600)),
+                              ),
+                              Expanded(
+                                child: Slider(
+                                  value: _coverCornerRadius.clamp(0.0, 48.0),
+                                  min: 0.0,
+                                  max: 48.0,
+                                  onChanged: (v) =>
+                                      setState(() => _coverCornerRadius = v),
+                                ),
+                              ),
+                              Text(
+                                '${_coverCornerRadius.round()}',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ],
+                          ),
                         if (_selectedElementId == 'lyrics') ...[
                           Row(
                             children: [
@@ -1643,7 +1853,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                       tooltip: 'More lines',
                       visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.add_circle_outline, size: 19),
-                      onPressed: _lineCount < 6 &&
+                      onPressed: _lineCount <
+                                  ((_isVideoMode && _lineMoving) ? 15 : 6) &&
                               _startIndex + _lineCount < totalLines
                           ? () => setState(() => _lineCount++)
                           : null,
@@ -1862,7 +2073,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                               ],
                             ),
                             selected: _lineMoving,
-                            onSelected: (v) => setState(() => _lineMoving = v),
+                            onSelected: (v) => setState(() {
+                              _lineMoving = v;
+                              if (!v) _lineCount = _lineCount.clamp(1, 6);
+                            }),
                           ),
                       ],
                     ),
@@ -1904,7 +2118,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                               style: const TextStyle(fontSize: 12)),
                         ],
                       ),
-                      if (_style != LyricsCardStyle.monolith)
+                      if (_curvedEdges)
                         Row(
                           children: [
                             const SizedBox(
@@ -1928,6 +2142,37 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                                 style: const TextStyle(fontSize: 12)),
                           ],
                         ),
+                      _buildColorSwatchRow(
+                        label: 'Text Color',
+                        selected: _customTextColor,
+                        defaultColor: _effectiveTextColor(),
+                        presets: const [
+                          Colors.white,
+                          Colors.black,
+                          Color(0xFFF5E6C8),
+                          Color(0xFFFFD54F),
+                          Color(0xFF80DEEA),
+                          Color(0xFFF48FB1),
+                        ],
+                        onChanged: (c) => setState(() => _customTextColor = c),
+                      ),
+                      if (_style == LyricsCardStyle.fullCoverArt)
+                        _buildColorSwatchRow(
+                          label: 'Backfill',
+                          selected: _customBackfillColor,
+                          defaultColor:
+                              _effectiveBackfillColor() ?? Colors.white,
+                          presets: const [
+                            Colors.white,
+                            Colors.black,
+                            Color(0xFFF5E6C8),
+                            Color(0xFFFFEB3B),
+                            Color(0xFFB2DFDB),
+                            Color(0xFF1E222A),
+                          ],
+                          onChanged: (c) =>
+                              setState(() => _customBackfillColor = c),
+                        ),
                       const SizedBox(height: 4),
                       Align(
                         alignment: Alignment.centerLeft,
@@ -1935,6 +2180,16 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
+                            FilterChip(
+                              label: const Text('Curved Edges'),
+                              selected: _curvedEdges,
+                              onSelected: (v) => setState(() {
+                                _curvedEdges = v;
+                                if (v && _cornerRadius == 0) {
+                                  _cornerRadius = 20.0;
+                                }
+                              }),
+                            ),
                             FilterChip(
                               label: const Text('Dark Card'),
                               selected: _darkCard,
@@ -2068,36 +2323,44 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                 const SizedBox(height: 10),
 
                 if (_isVideoMode && _exportingVideo) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _exportStatus ?? 'Encoding MP4...',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
+                  ValueListenableBuilder<({double? progress, String? status})>(
+                    valueListenable: _exportState,
+                    builder: (_, st, __) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                st.status ?? 'Encoding MP4...',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (st.progress != null)
+                              Text(
+                                '${(st.progress! * 100).round()}%',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: st.progress,
+                            minHeight: 6,
                           ),
                         ),
-                      ),
-                      if (_exportProgress != null)
-                        Text(
-                          '${(_exportProgress! * 100).round()}%',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(99),
-                    child: LinearProgressIndicator(
-                      value: _exportProgress,
-                      minHeight: 6,
+                      ],
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -2154,13 +2417,17 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                                       CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Icon(Icons.share_rounded),
-                          label: Text(
-                            _exportingVideo
-                                ? (_exportProgress != null
-                                    ? 'Sharing ${(_exportProgress! * 100).round()}%'
-                                    : 'Preparing...')
-                                : 'Share MP4',
-                          ),
+                          label: _exportingVideo
+                              ? ValueListenableBuilder<
+                                  ({double? progress, String? status})>(
+                                  valueListenable: _exportState,
+                                  builder: (_, st, __) => Text(
+                                    st.progress != null
+                                        ? 'Sharing ${(st.progress! * 100).round()}%'
+                                        : 'Preparing...',
+                                  ),
+                                )
+                              : const Text('Share MP4'),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -2194,10 +2461,15 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
       imageUrl: artUrl,
       enabled: true,
       builder: (context, scheme) {
-        final fg = _darkCard ? Colors.white : const Color(0xFF101216);
-        final muted = fg.withValues(alpha: 0.68);
+        final fg = _effectiveTextColor();
+        final chromeFg = _style == LyricsCardStyle.fullCoverArt
+            ? (_darkCard ? Colors.white : const Color(0xFF101216))
+            : fg;
+        final muted = chromeFg.withValues(alpha: 0.68);
         final isMonolith = _style == LyricsCardStyle.monolith;
-        final radius = isMonolith ? 0.0 : _cornerRadius;
+        final radius = _curvedEdges
+            ? (isMonolith && _cornerRadius == 20.0 ? 0.0 : _cornerRadius)
+            : 0.0;
         final effectiveFont = _fontFamily ?? (isMonolith ? 'LexendDeca' : null);
 
         final BoxDecoration decoration;
@@ -2266,6 +2538,18 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
               border: Border.all(
                 color: (_darkCard ? Colors.white : Colors.black)
                     .withValues(alpha: 0.08),
+              ),
+            );
+          case LyricsCardStyle.fullCoverArt:
+            decoration = BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.08),
+                  Colors.black.withValues(alpha: 0.35),
+                ],
               ),
             );
         }
@@ -2381,7 +2665,70 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         );
 
         final Widget inner;
-        if (_aspect == LyricsCardAspect.story) {
+        final coverRadius = isMonolith ? 0.0 : _coverCornerRadius;
+        if (_style == LyricsCardStyle.fullCoverArt) {
+          final footerBg = _darkCard
+              ? const Color(0xFF141210).withValues(alpha: 0.92)
+              : const Color(0xFFF3F1EE).withValues(alpha: 0.94);
+          inner = Column(
+            mainAxisSize:
+                _aspect.ratio == null ? MainAxisSize.min : MainAxisSize.max,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_aspect.ratio != null)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
+                    child: Align(
+                      alignment: _centered
+                          ? Alignment.center
+                          : Alignment.bottomLeft,
+                      child: lyricsArea,
+                    ),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 56, 20, 20),
+                  child: Align(
+                    alignment: _centered
+                        ? Alignment.center
+                        : Alignment.bottomLeft,
+                    child: lyricsArea,
+                  ),
+                ),
+              Container(
+                color: footerBg,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _wrapEditableElement(
+                        'title',
+                        Text(
+                          '${track.artist}, "${track.title}"',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: effectiveFont,
+                            color: chromeFg,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                        alignment: Alignment.centerLeft,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    watermarkWidget,
+                  ],
+                ),
+              ),
+            ],
+          );
+        } else if (_aspect == LyricsCardAspect.story) {
           // 9:16 Player-like Portrait Layout: Top 1/3+ cover art & title, bottom lyrics
           inner = Padding(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
@@ -2397,8 +2744,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                         _wrapEditableElement(
                           'cover',
                           ClipRRect(
-                            borderRadius:
-                                BorderRadius.circular(isMonolith ? 0 : 14),
+                            borderRadius: BorderRadius.circular(coverRadius),
                             child: AppArtworkImage(
                               imageUrl: artUrl,
                               width: 96,
@@ -2477,8 +2823,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                         _wrapEditableElement(
                           'cover',
                           ClipRRect(
-                            borderRadius:
-                                BorderRadius.circular(isMonolith ? 0 : 12),
+                            borderRadius: BorderRadius.circular(coverRadius),
                             child: AppArtworkImage(
                               imageUrl: artUrl,
                               width: 76,
@@ -2562,8 +2907,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                       _wrapEditableElement(
                         'cover',
                         ClipRRect(
-                          borderRadius:
-                              BorderRadius.circular(isMonolith ? 0 : 10),
+                          borderRadius: BorderRadius.circular(coverRadius),
                           child: AppArtworkImage(
                             imageUrl: artUrl,
                             width: 44,
@@ -2624,6 +2968,14 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         Widget cardBody = Stack(
           fit: _aspect.ratio == null ? StackFit.loose : StackFit.expand,
           children: [
+            if (_style == LyricsCardStyle.fullCoverArt && artUrl.isNotEmpty)
+              Positioned.fill(
+                child: AppArtworkImage(
+                  imageUrl: artUrl,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 1024,
+                ),
+              ),
             if ((_style == LyricsCardStyle.blur ||
                     _style == LyricsCardStyle.glass) &&
                 artUrl.isNotEmpty)
@@ -2763,6 +3115,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
     final baseStyle = TextStyle(
       fontFamily: effectiveFont,
       color: isActiveLine ? fg : fg.withValues(alpha: 0.45),
+      backgroundColor: _effectiveBackfillColor(),
       fontSize: _fontSize,
       height: (1.32 * (0.85 + 0.15 * _lyricsHeightScale)).clamp(1.08, 1.65),
       fontWeight: _extraBold ? FontWeight.w800 : FontWeight.w600,
@@ -2865,52 +3218,54 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
       virtualPos = (activeIdx - 1) + eased;
     }
 
-    final slotHeight = (68.0 * _lyricsHeightScale).clamp(40.0, 122.0);
-    final viewportHeight = (166.0 * _lyricsHeightScale).clamp(100.0, 300.0);
+    final isFullCover = _style == LyricsCardStyle.fullCoverArt;
+    final slotHeight = ((isFullCover ? 58.0 : 68.0) * _lyricsHeightScale)
+        .clamp(38.0, 122.0);
+    final viewportHeight =
+        ((isFullCover ? 210.0 : 166.0) * _lyricsHeightScale).clamp(100.0, 340.0);
     final minIdx = (activeIdx - 2).clamp(0, total - 1);
     final maxIdx = (activeIdx + 2).clamp(0, total - 1);
+
+    final stack = Stack(
+      clipBehavior: isFullCover ? Clip.none : Clip.hardEdge,
+      alignment: _centered ? Alignment.center : Alignment.centerLeft,
+      children: [
+        for (var i = minIdx; i <= maxIdx; i++)
+          () {
+            final delta = i - virtualPos;
+            final dist = delta.abs();
+            final opacity = (1.0 - dist * 0.62).clamp(0.0, 1.0);
+            final scale = (1.0 - dist * 0.11).clamp(0.82, 1.04);
+            final isAct = i == activeIdx;
+            final lineText =
+                i < allTexts.length ? allTexts[i] : widget.allLyrics[i].text;
+            return Transform.translate(
+              offset: Offset(0, delta * slotHeight),
+              child: Transform.scale(
+                scale: scale,
+                alignment: _centered ? Alignment.center : Alignment.centerLeft,
+                child: Opacity(
+                  opacity: opacity,
+                  child: _buildLyricLineText(
+                    lineIndex: i,
+                    displayText:
+                        _showQuotes && isAct ? '“$lineText”' : lineText,
+                    fg: fg,
+                    effectiveFont: effectiveFont,
+                    currentTime: isAnimating ? currentTime : null,
+                    isActiveLine: isAct,
+                  ),
+                ),
+              ),
+            );
+          }(),
+      ],
+    );
 
     return SizedBox(
       height: viewportHeight,
       width: double.infinity,
-      child: ClipRect(
-        child: Stack(
-          alignment: _centered ? Alignment.center : Alignment.centerLeft,
-          children: [
-            for (var i = minIdx; i <= maxIdx; i++)
-              () {
-                final delta = i - virtualPos;
-                final dist = delta.abs();
-                final opacity = (1.0 - dist * 0.62).clamp(0.0, 1.0);
-                final scale = (1.0 - dist * 0.11).clamp(0.82, 1.04);
-                final isAct = i == activeIdx;
-                final lineText = i < allTexts.length
-                    ? allTexts[i]
-                    : widget.allLyrics[i].text;
-                return Transform.translate(
-                  offset: Offset(0, delta * slotHeight),
-                  child: Transform.scale(
-                    scale: scale,
-                    alignment:
-                        _centered ? Alignment.center : Alignment.centerLeft,
-                    child: Opacity(
-                      opacity: opacity,
-                      child: _buildLyricLineText(
-                        lineIndex: i,
-                        displayText:
-                            _showQuotes && isAct ? '“$lineText”' : lineText,
-                        fg: fg,
-                        effectiveFont: effectiveFont,
-                        currentTime: isAnimating ? currentTime : null,
-                        isActiveLine: isAct,
-                      ),
-                    ),
-                  ),
-                );
-              }(),
-          ],
-        ),
-      ),
+      child: isFullCover ? stack : ClipRect(child: stack),
     );
   }
 

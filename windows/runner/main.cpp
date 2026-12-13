@@ -169,8 +169,9 @@ bool HasPreviousIntelDriverCrash() {
   bool found = false;
   while (fgetws(buf, 1024, f) != nullptr) {
     std::wstring line(buf);
-    if (line.find(L"igd10umt") != std::wstring::npos ||
-        line.find(L"igxelpicd") != std::wstring::npos) {
+    if (line.find(L"igd10") != std::wstring::npos ||
+        line.find(L"igxelpicd") != std::wstring::npos ||
+        line.find(L"igdumdim") != std::wstring::npos) {
       found = true;
       break;
     }
@@ -202,10 +203,12 @@ bool HasIntelArcIntegratedGpu() {
       DXGI_ADAPTER_DESC1 desc = {};
       if (SUCCEEDED(adapter->GetDesc1(&desc))) {
         std::wstring name(desc.Description);
-        // Intel Arc Xe2 / Lunar Lake integrated GPUs (e.g. Arc 140V / 130V)
-        // crash in igd10umt64xe.DLL under ANGLE D3D11.
+        // Intel integrated GPUs (Arc / UHD / Iris) can crash in igd10iumd64.dll
+        // or igd10umt64xe.DLL under ANGLE D3D11.
         if (desc.VendorId == 0x8086 &&
             (name.find(L"Arc") != std::wstring::npos ||
+             name.find(L"UHD") != std::wstring::npos ||
+             name.find(L"Iris") != std::wstring::npos ||
              name.find(L"140V") != std::wstring::npos ||
              name.find(L"130V") != std::wstring::npos)) {
           match = true;
@@ -251,6 +254,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     // ANGLE_DEFAULT_PLATFORM=warp to use Microsoft's D3D11 WARP software
     // rasterizer instead of crashing inside Intel's igd10umt64xe.DLL.
     ::SetEnvironmentVariableW(L"ANGLE_DEFAULT_PLATFORM", L"warp");
+    std::printf("[BeatBoss] ANGLE_DEFAULT_PLATFORM=warp\n");
   }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));

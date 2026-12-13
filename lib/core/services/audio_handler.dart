@@ -135,6 +135,17 @@ class AppAudioHandler {
     _pcmSub = null;
   }
 
+  String? get activeAudioSource {
+    final srUrl = _currentStreamResult?.url.trim();
+    if (srUrl != null &&
+        srUrl.isNotEmpty &&
+        !srUrl.startsWith('<MPD') &&
+        !srUrl.startsWith('<?xml')) {
+      return srUrl;
+    }
+    return _currentSourcePath;
+  }
+
   Stream<PlaybackSnapshot> get playbackStream => _playbackController.stream;
   Stream<CurrentTrackEvent> get currentTrackStream =>
       _currentTrackController.stream;
@@ -154,7 +165,7 @@ class AppAudioHandler {
   Timer? _crossfadeTimer;
   bool _isCrossfading = false;
   bool _isPreparingCrossfade = false;
-  double _userVolume = 0.8;
+  double _userVolume = (PlatformHelper.isAndroid || PlatformHelper.isIOS) ? 1.0 : 0.8;
 
   Player? _gaplessPlayer;
   String? _gaplessTrackId;

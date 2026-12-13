@@ -1011,7 +1011,7 @@ class _LyricRowState extends State<_LyricRow>
   }
 }
 
-class _LyricsQuickBar extends StatelessWidget {
+class _LyricsQuickBar extends StatefulWidget {
   final bool isDark;
   final VoidCallback? onClose;
   final bool scriptLoading;
@@ -1023,6 +1023,13 @@ class _LyricsQuickBar extends StatelessWidget {
     this.scriptLoading = false,
     this.onShareCard,
   });
+
+  @override
+  State<_LyricsQuickBar> createState() => _LyricsQuickBarState();
+}
+
+class _LyricsQuickBarState extends State<_LyricsQuickBar> {
+  bool _expanded = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1040,8 +1047,11 @@ class _LyricsQuickBar extends StatelessWidget {
                 .map((a) => addonService.displayNameFor(a))
                 .firstOrNull ??
             'Auto');
-    final fg = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.72);
-    final bg = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06);
+    final fg =
+        (widget.isDark ? Colors.white : Colors.black).withValues(alpha: 0.72);
+    final bg =
+        (widget.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06);
+    final primary = Theme.of(context).colorScheme.primary;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 10, 4),
@@ -1053,88 +1063,236 @@ class _LyricsQuickBar extends StatelessWidget {
               fontFamily: settings.uiStyle == AppUiStyle.mornye
                   ? 'Google Sans Flex'
                   : null,
-              color: isDark ? Colors.white : Colors.black,
+              color: widget.isDark ? Colors.white : Colors.black,
               fontSize: 16,
               fontWeight: FontWeight.bold,
             ),
           ),
-          const Spacer(),
-          if (lyricsAddons.isNotEmpty) ...[
-            _OverlayDropdownPill<String>(
-              tooltip: 'Lyrics provider',
-              label: selectedLabel,
-              isActive: selectedProviderId != null,
-              isDark: isDark,
-              fg: fg,
-              bg: bg,
-              selectedValue: selectedProviderId ?? '__auto__',
-              items: [
-                (value: '__auto__', label: 'Auto (Priority)'),
-                for (final addon in lyricsAddons)
-                  (value: addon.id, label: addonService.displayNameFor(addon)),
-              ],
-              onSelected: (val) => player
-                  .reloadLyricsWithProvider(val == '__auto__' ? null : val),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_expanded) ...[
+                      Flexible(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (lyricsAddons.isNotEmpty) ...[
+                                _OverlayDropdownPill<String>(
+                                  tooltip: 'Lyrics provider',
+                                  label: selectedLabel,
+                                  isActive: selectedProviderId != null,
+                                  isDark: widget.isDark,
+                                  fg: fg,
+                                  bg: bg,
+                                  selectedValue:
+                                      selectedProviderId ?? '__auto__',
+                                  items: [
+                                    (value: '__auto__', label: 'Auto (Priority)'),
+                                    for (final addon in lyricsAddons)
+                                      (
+                                        value: addon.id,
+                                        label: addonService.displayNameFor(addon),
+                                      ),
+                                  ],
+                                  onSelected: (val) =>
+                                      player.reloadLyricsWithProvider(
+                                          val == '__auto__' ? null : val),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              // Transliteration dropdown (Original / Romanised / Devanagari)
+                              _OverlayDropdownPill<String>(
+                                tooltip: 'Transliteration',
+                                label: LyricsScriptService.shortLabelFor(
+                                    settings.lyricsScriptMode),
+                                isActive:
+                                    settings.lyricsScriptMode != 'original',
+                                isDark: widget.isDark,
+                                fg: fg,
+                                bg: bg,
+                                loading: widget.scriptLoading,
+                                selectedValue: settings.lyricsScriptMode,
+                                items: [
+                                  for (final m in LyricsScriptService.modes)
+                                    (value: m.id, label: m.label),
+                                ],
+                                onSelected: settings.setLyricsScriptMode,
+                              ),
+                              if (settings.lyricsScriptMode != 'original') ...[
+                                const SizedBox(width: 6),
+                                Tooltip(
+                                  message: settings.lyricsDualScript
+                                      ? 'Side-by-side original + transliteration: On'
+                                      : 'Side-by-side original + transliteration: Off',
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: () => settings.setLyricsDualScript(
+                                        !settings.lyricsDualScript),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 9, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: settings.lyricsDualScript
+                                            ? primary.withValues(alpha: 0.18)
+                                            : bg,
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.view_agenda_outlined,
+                                            size: 14,
+                                            color: settings.lyricsDualScript
+                                                ? primary
+                                                : fg,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Dual',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: settings.lyricsDualScript
+                                                  ? primary
+                                                  : fg,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(width: 6),
+                              // Word-sync icon toggle
+                              Tooltip(
+                                message: settings.wordSyncedLyrics
+                                    ? 'Word-synced lyrics: On'
+                                    : 'Word-synced lyrics: Off',
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(20),
+                                  onTap: () => settings.setWordSyncedLyrics(
+                                      !settings.wordSyncedLyrics),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: settings.wordSyncedLyrics
+                                          ? primary.withValues(alpha: 0.18)
+                                          : bg,
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Icon(
+                                      settings.uiStyle == AppUiStyle.aurora
+                                          ? Broken.subtitle
+                                          : settings.uiStyle == AppUiStyle.mornye
+                                              ? CupertinoIcons.captions_bubble
+                                              : Icons.subtitles_rounded,
+                                      size: 16,
+                                      color: settings.wordSyncedLyrics
+                                          ? primary
+                                          : fg,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    // Stylised arrow toggle
+                    Tooltip(
+                      message:
+                          _expanded ? 'Hide lyrics options' : 'Lyrics options',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => setState(() => _expanded = !_expanded),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: _expanded
+                                ? primary.withValues(alpha: 0.16)
+                                : bg,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: _expanded
+                                  ? primary.withValues(alpha: 0.35)
+                                  : (widget.isDark
+                                          ? Colors.white
+                                          : Colors.black)
+                                      .withValues(alpha: 0.10),
+                            ),
+                          ),
+                          child: AnimatedRotation(
+                            turns: _expanded ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            child: Icon(
+                              Icons.keyboard_double_arrow_left_rounded,
+                              size: 16,
+                              color: _expanded ? primary : fg,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(width: 6),
-          ],
-          // Transliteration dropdown (Original / Romanised / Devanagari)
-          _OverlayDropdownPill<String>(
-            tooltip: 'Transliteration',
-            label: LyricsScriptService.shortLabelFor(settings.lyricsScriptMode),
-            isActive: settings.lyricsScriptMode != 'original',
-            isDark: isDark,
-            fg: fg,
-            bg: bg,
-            loading: scriptLoading,
-            selectedValue: settings.lyricsScriptMode,
-            items: [
-              for (final m in LyricsScriptService.modes)
-                (value: m.id, label: m.label),
-            ],
-            onSelected: settings.setLyricsScriptMode,
           ),
-          if (settings.lyricsScriptMode != 'original') ...[
+          if (widget.onShareCard != null) ...[
             const SizedBox(width: 6),
             Tooltip(
-              message: settings.lyricsDualScript
-                  ? 'Side-by-side original + transliteration: On'
-                  : 'Side-by-side original + transliteration: Off',
+              message: 'Share Lyrics Card',
               child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () =>
-                    settings.setLyricsDualScript(!settings.lyricsDualScript),
+                onTap: widget.onShareCard,
+                borderRadius: BorderRadius.circular(18),
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                   decoration: BoxDecoration(
-                    color: settings.lyricsDualScript
-                        ? Theme.of(context)
-                            .colorScheme
-                            .primary
-                            .withValues(alpha: 0.18)
-                        : bg,
-                    borderRadius: BorderRadius.circular(20),
+                    color: Theme.of(context)
+                        .colorScheme
+                        .primary
+                        .withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withValues(alpha: 0.35),
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.view_agenda_outlined,
-                        size: 14,
-                        color: settings.lyricsDualScript
-                            ? Theme.of(context).colorScheme.primary
-                            : fg,
+                        Icons.ios_share_rounded,
+                        size: 13.5,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        'Dual',
+                        'Card',
                         style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: settings.lyricsDualScript
-                              ? Theme.of(context).colorScheme.primary
-                              : fg,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                       ),
                     ],
@@ -1143,61 +1301,7 @@ class _LyricsQuickBar extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(width: 6),
-          // Word-sync icon toggle
-          Tooltip(
-            message: settings.wordSyncedLyrics
-                ? 'Word-synced lyrics: On'
-                : 'Word-synced lyrics: Off',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () =>
-                  settings.setWordSyncedLyrics(!settings.wordSyncedLyrics),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: settings.wordSyncedLyrics
-                      ? Theme.of(context)
-                          .colorScheme
-                          .primary
-                          .withValues(alpha: 0.18)
-                      : bg,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Icon(
-                  settings.uiStyle == AppUiStyle.aurora
-                      ? Broken.subtitle
-                      : settings.uiStyle == AppUiStyle.mornye
-                          ? CupertinoIcons.captions_bubble
-                          : Icons.subtitles_rounded,
-                  size: 16,
-                  color: settings.wordSyncedLyrics
-                      ? Theme.of(context).colorScheme.primary
-                      : fg,
-                ),
-              ),
-            ),
-          ),
-          if (onShareCard != null) ...[
-            const SizedBox(width: 6),
-            Tooltip(
-              message: 'Lyrics Card',
-              child: InkWell(
-                onTap: onShareCard,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Icon(Icons.style_outlined, size: 16, color: fg),
-                ),
-              ),
-            ),
-          ],
-          if (onClose != null) ...[
+          if (widget.onClose != null) ...[
             const SizedBox(width: 6),
             IconButton(
               icon: Icon(
@@ -1207,7 +1311,7 @@ class _LyricsQuickBar extends StatelessWidget {
                   size: 20),
               color: fg,
               tooltip: 'Close Lyrics (Esc)',
-              onPressed: onClose,
+              onPressed: widget.onClose,
             ),
           ],
         ],

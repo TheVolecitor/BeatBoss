@@ -18,6 +18,19 @@ AppUiStyle uiStyleFromString(String? raw) {
 
 class AppTheme {
   // BeatBoss Color Palette
+  static const PageTransitionsTheme _fluidPageTransitions =
+      PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+      TargetPlatform.windows: _FluidFadeSlideTransitionsBuilder(),
+      TargetPlatform.linux: _FluidFadeSlideTransitionsBuilder(),
+    },
+  );
+
+  static ThemeData _withFluidTransitions(ThemeData theme) =>
+      theme.copyWith(pageTransitionsTheme: _fluidPageTransitions);
   static Color accentColor = const Color(0xFF1DB954);
   static Color get primaryGreen => accentColor;
   static AppUiStyle uiStyle = AppUiStyle.beatboss;
@@ -98,32 +111,32 @@ class AppTheme {
     AppUiStyle uiStyle = AppUiStyle.beatboss,
   }) {
     if (uiStyle == AppUiStyle.aurora) {
-      return AuroraTheme.buildTheme(
+      return _withFluidTransitions(AuroraTheme.buildTheme(
         isDark: true,
         accent: primaryGreen,
         fontFamily: fontFamily,
-      );
+      ));
     }
     if (uiStyle == AppUiStyle.mornye) {
-      return MornyeTheme.buildTheme(
+      return _withFluidTransitions(MornyeTheme.buildTheme(
         isDark: true,
         accent: primaryGreen,
         fontFamily: fontFamily,
-      );
+      ));
     }
     if (uiStyle == AppUiStyle.monolith) {
-      return MonolithTheme.buildTheme(
+      return _withFluidTransitions(MonolithTheme.buildTheme(
         isDark: true,
         accent: primaryGreen,
         fontFamily: fontFamily,
-      );
+      ));
     }
     if (uiStyle == AppUiStyle.liquid) {
-      return LiquidGlassTheme.buildTheme(
+      return _withFluidTransitions(LiquidGlassTheme.buildTheme(
         isDark: true,
         accent: primaryGreen,
         fontFamily: fontFamily,
-      );
+      ));
     }
     final family = (fontFamily != null && fontFamily.trim().isNotEmpty)
         ? fontFamily.trim()
@@ -235,6 +248,7 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         behavior: SnackBarBehavior.floating,
       ),
+      pageTransitionsTheme: _fluidPageTransitions,
     );
   }
 
@@ -245,32 +259,32 @@ class AppTheme {
     AppUiStyle uiStyle = AppUiStyle.beatboss,
   }) {
     if (uiStyle == AppUiStyle.aurora) {
-      return AuroraTheme.buildTheme(
+      return _withFluidTransitions(AuroraTheme.buildTheme(
         isDark: false,
         accent: primaryGreen,
         fontFamily: fontFamily,
-      );
+      ));
     }
     if (uiStyle == AppUiStyle.mornye) {
-      return MornyeTheme.buildTheme(
+      return _withFluidTransitions(MornyeTheme.buildTheme(
         isDark: false,
         accent: primaryGreen,
         fontFamily: fontFamily,
-      );
+      ));
     }
     if (uiStyle == AppUiStyle.monolith) {
-      return MonolithTheme.buildTheme(
+      return _withFluidTransitions(MonolithTheme.buildTheme(
         isDark: false,
         accent: primaryGreen,
         fontFamily: fontFamily,
-      );
+      ));
     }
     if (uiStyle == AppUiStyle.liquid) {
-      return LiquidGlassTheme.buildTheme(
+      return _withFluidTransitions(LiquidGlassTheme.buildTheme(
         isDark: false,
         accent: primaryGreen,
         fontFamily: fontFamily,
-      );
+      ));
     }
     final family = (fontFamily != null && fontFamily.trim().isNotEmpty)
         ? fontFamily.trim()
@@ -382,6 +396,36 @@ class AppTheme {
         contentTextStyle: TextStyle(color: Colors.black, fontFamily: family),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         behavior: SnackBarBehavior.floating,
+      ),
+      pageTransitionsTheme: _fluidPageTransitions,
+    );
+  }
+}
+
+class _FluidFadeSlideTransitionsBuilder extends PageTransitionsBuilder {
+  const _FluidFadeSlideTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0.035, 0.0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
       ),
     );
   }
