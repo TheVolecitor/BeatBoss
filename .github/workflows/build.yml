@@ -1,0 +1,322 @@
+name: BeatBoss Unified Release Build
+
+on:
+  push:
+    tags:
+      - '*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag / version (leave empty to use pubspec.yaml version)'
+        required: false
+        default: ''
+      publish_release:
+        description: 'Publish artifacts to GitHub Release'
+        type: boolean
+        required: false
+        default: true
+      prerelease:
+        description: 'Mark GitHub Release as prerelease'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    name: Resolve Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      should_release: ${{ steps.ver.outputs.should_release }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            VER="${TAG#v}"
+            SHOULD_REL="true"
+          elif [ -n "${{ github.event.inputs.version }}" ]; then
+            TAG="${{ github.event.inputs.version }}"
+            VER="${TAG#v}"
+            SHOULD_REL="${{ github.event.inputs.publish_release }}"
+          else
+            VER=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+            TAG="$VER"
+            SHOULD_REL="${{ github.event.inputs.publish_release }}"
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "should_release=$SHOULD_REL" >> "$GITHUB_OUTPUT"
+          PRERELEASE="${{ github.event.inputs.prerelease || 'false' }}"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=$VER tag=$TAG should_release=$SHOULD_REL prerelease=$PRERELEASE"
+
+  windows:
+    name: Windows x64 Installer
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Inno Setup 6
+        shell: powershell
+        run: choco install innosetup -y
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build Windows Release
+        run: flutter build windows --release
+
+      - name: Build Custom Installer
+        shell: powershell
+        run: |
+          $ver = "${{ needs.meta.outputs.version }}"
+          # Update version in beatboss.iss and build_custom_installer.ps1 dynamically if needed
+          & ".\windows\custom_installer\build_custom_installer.ps1"
+          $built = Get-ChildItem "installer\BeatBossSetup-win64-*.exe" | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path "out" | Out-Null
+          Copy-Item $built.FullName "out\BeatBoss-win64-$ver.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: out/BeatBoss-win64-*.exe
+          retention-days: 7
+
+  android:
+    name: Android APKs
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build Split & Universal APKs
+        run: |
+          flutter build apk --release --split-per-abi
+          flutter build apk --release
+
+      - name: Prepare Release APKs
+        run: |
+          VER="${{ needs.meta.outputs.version }}"
+          mkdir -p out
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "out/BeatBoss-Android-arm64-v8a-${VER}.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "out/BeatBoss-Android-armeabi-v7a-${VER}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "out/BeatBoss-AndroidUniversal-${VER}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-android
+          path: out/*.apk
+          retention-days: 7
+
+  linux:
+    name: Linux AppImage
+    needs: meta
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libwebkit2gtk-4.1-dev \
+            libsecret-1-dev libmpv-dev libayatana-appindicator3-dev \
+            libasound2-dev libdbus-1-dev appstream libfuse2
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build AppImage
+        run: |
+          chmod +x build_appimage.sh
+          ./build_appimage.sh
+          VER="${{ needs.meta.outputs.version }}"
+          mkdir -p out
+          IMG=$(ls -1 *-x86_64.AppImage | head -n 1)
+          mv "$IMG" "out/BeatBoss-linux-${VER}.AppImage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: out/*.AppImage
+          retention-days: 7
+
+  macos:
+    name: macOS App
+    needs: meta
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Enable macOS Desktop & use CocoaPods
+        run: |
+          flutter config --enable-macos-desktop
+          flutter config --no-enable-swift-package-manager
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Prepare audiotags macOS library
+        run: |
+          PODSPECS=$(find "${PUB_CACHE:-$HOME/.pub-cache}" /Users/runner/.pub-cache -path "*/audiotags-*/macos/audiotags.podspec" 2>/dev/null | sort -u)
+          for PODSPEC in $PODSPECS; do
+            AUDIOTAGS_MACOS_DIR=$(dirname "$PODSPEC")
+            sed -i '' 's/if \[ ! -f macos.zip \]/if [ ! -f libaudiotags.a ]/' "$PODSPEC"
+            rm -rf "$AUDIOTAGS_MACOS_DIR/Libs"
+            mkdir -p "$AUDIOTAGS_MACOS_DIR/Libs"
+            TMP_DIR=$(mktemp -d)
+            curl -fL "https://github.com/erikas-taroza/audiotags/releases/download/v1.4.5/macos.zip" -o "$TMP_DIR/macos.zip"
+            unzip -q -o "$TMP_DIR/macos.zip" -d "$AUDIOTAGS_MACOS_DIR/Libs"
+            rm -rf "$TMP_DIR"
+            bash "$GITHUB_WORKSPACE/scripts/patch_audiotags_ios.sh" "$AUDIOTAGS_MACOS_DIR"
+          done
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd macos
+          rm -rf Pods Podfile.lock build
+          pod install --repo-update
+
+      - name: Build & Package macOS App
+        run: |
+          flutter build macos --release
+          VER="${{ needs.meta.outputs.version }}"
+          mkdir -p out
+          cd build/macos/Build/Products/Release/
+          zip -r "$GITHUB_WORKSPACE/out/BeatBoss-macOS-${VER}.zip" *.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: out/*.zip
+          retention-days: 7
+
+  ios:
+    name: iOS Unsigned IPA
+    needs: meta
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Disable Swift Package Manager (use CocoaPods)
+        run: flutter config --no-enable-swift-package-manager
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Prepare audiotags iOS xcframework
+        run: |
+          PODSPECS=$(find "${PUB_CACHE:-$HOME/.pub-cache}" /Users/runner/.pub-cache -path "*/audiotags-*/ios/audiotags.podspec" 2>/dev/null | sort -u)
+          for PODSPEC in $PODSPECS; do
+            AUDIOTAGS_IOS_DIR=$(dirname "$PODSPEC")
+            sed -i '' 's/if \[ ! -d ios.zip \]d/if [ ! -d "audiotags.xcframework" ]/' "$PODSPEC"
+            rm -rf "$AUDIOTAGS_IOS_DIR/Frameworks"
+            mkdir -p "$AUDIOTAGS_IOS_DIR/Frameworks"
+            TMP_DIR=$(mktemp -d)
+            curl -fL "https://github.com/erikas-taroza/audiotags/releases/download/v1.4.5/ios.zip" -o "$TMP_DIR/ios.zip"
+            unzip -q -o "$TMP_DIR/ios.zip" -d "$TMP_DIR/extracted"
+            if [ -d "$TMP_DIR/extracted/audiotags.xcframework" ]; then
+              cp -R "$TMP_DIR/extracted/audiotags.xcframework" "$AUDIOTAGS_IOS_DIR/Frameworks/"
+            else
+              mkdir -p "$AUDIOTAGS_IOS_DIR/Frameworks/audiotags.xcframework"
+              cp -R "$TMP_DIR/extracted/"* "$AUDIOTAGS_IOS_DIR/Frameworks/audiotags.xcframework/"
+            fi
+            cp "$TMP_DIR/ios.zip" "$AUDIOTAGS_IOS_DIR/Frameworks/ios.zip"
+            rm -rf "$TMP_DIR"
+            bash "$GITHUB_WORKSPACE/scripts/patch_audiotags_ios.sh" "$AUDIOTAGS_IOS_DIR"
+          done
+
+      - name: Install CocoaPods dependencies
+        run: |
+          cd ios
+          rm -rf Pods Podfile.lock build
+          pod install --repo-update
+
+      - name: Build & Package Unsigned IPA
+        run: |
+          flutter build ios --release --no-codesign
+          VER="${{ needs.meta.outputs.version }}"
+          mkdir -p Payload out
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -r "out/BeatBoss-iOS-Unsigned-${VER}.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-ios
+          path: out/*.ipa
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: [meta, windows, android, linux, macos, ios]
+    if: needs.meta.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or Update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ needs.meta.outputs.tag }}"
+          PRERELEASE="${{ needs.meta.outputs.prerelease }}"
+          EXTRA_FLAGS=""
+          if [ "$PRERELEASE" = "true" ]; then
+            EXTRA_FLAGS="--prerelease"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            if [ "$PRERELEASE" = "true" ]; then
+              gh release edit "$TAG" --prerelease
+            fi
+          else
+            gh release create "$TAG" release-assets/* --title "BeatBoss $TAG" --generate-notes $EXTRA_FLAGS
+          fi
+

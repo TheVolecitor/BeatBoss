@@ -115,6 +115,37 @@ class LoudnormEffect extends AudioEffect {
   });
 }
 
+class RawAudioEffect extends AudioEffect {
+  final String entry;
+  const RawAudioEffect(this.entry, {super.enabled = true});
+}
+
+class AlimiterEffect extends AudioEffect {
+  final double limit;
+  const AlimiterEffect({super.enabled = true, this.limit = 1.0});
+}
+
+class ExtrastereoEffect extends AudioEffect {
+  final double m;
+  final bool c;
+  const ExtrastereoEffect({super.enabled = true, this.m = 2.5, this.c = true});
+}
+
+class CrossfeedEffect extends AudioEffect {
+  final double strength;
+  const CrossfeedEffect({super.enabled = true, this.strength = 0.2});
+}
+
+class TrebleEffect extends AudioEffect {
+  final double frequency;
+  final double gain;
+  const TrebleEffect({
+    super.enabled = true,
+    this.frequency = 3000.0,
+    this.gain = 0.0,
+  });
+}
+
 sealed class MediaSessionArtwork {
   const MediaSessionArtwork();
   static const MediaSessionArtwork embedded = _EmbeddedArtwork();

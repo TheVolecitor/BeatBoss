@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_windows/webview_windows.dart' as win_wv;
 
@@ -90,6 +91,10 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
           },
           close: function() {
             var payload = { action: 'close' };
+            $postExpr;
+          },
+          openExternal: function(url) {
+            var payload = { action: 'openExternal', url: String(url || '') };
             $postExpr;
           }
         };
@@ -192,8 +197,14 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
     _ready = true;
   }
 
-  void _handleBridgeMessage(dynamic msg) {
+  void _handleBridgeMessage(dynamic raw) {
     if (_completed || !mounted) return;
+    dynamic msg = raw;
+    if (msg is String) {
+      try {
+        msg = jsonDecode(msg);
+      } catch (_) {}
+    }
     if (msg is Map) {
       final action = msg['action']?.toString();
       if (action == 'save') {
@@ -202,6 +213,13 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
       } else if (action == 'close') {
         _completed = true;
         Navigator.of(context).pop(null);
+      } else if (action == 'openExternal') {
+        final rawUrl = msg['url']?.toString() ?? '';
+        final uri = Uri.tryParse(rawUrl);
+        if (uri != null &&
+            (uri.scheme == 'https' || uri.scheme == 'http')) {
+          launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
       }
     }
   }

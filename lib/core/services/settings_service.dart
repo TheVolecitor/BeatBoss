@@ -11,6 +11,7 @@ import '../models/models.dart';
 import '../models/addon_models.dart';
 import '../theme/app_theme.dart';
 import 'stream_cache/cache_models.dart';
+import 'hrir_service.dart';
 import 'local_folder_service.dart';
 
 /// Settings service - matches original Python Settings class
@@ -90,6 +91,17 @@ class SettingsService extends ChangeNotifier {
   static const String _keyEqualizerEnabled = 'equalizer_enabled';
   static const String _keyEqualizerPreset = 'equalizer_preset';
   static const String _keyEqualizerBands = 'equalizer_bands';
+  static const String _keyHrirEnabled = 'hrir_enabled';
+  static const String _keyHrirSpatialOnly = 'hrir_spatial_only';
+  static const String _keyHrirPath = 'hrir_path';
+  static const String _keyHrirName = 'hrir_name';
+  static const String _keyHrirChannels = 'hrir_channels';
+  static const String _keyHrirSampleRate = 'hrir_sample_rate';
+  static const String _keyHrirGainDb = 'hrir_gain_db';
+  static const String _keyHrirSpatialAutoLoudnorm = 'hrir_spatial_auto_loudnorm';
+  static const String _keyHrirSpatialBoostDb = 'hrir_spatial_boost_db';
+  static const String _keyHrirWidth = 'hrir_width';
+  static const String _keyHrirCrossfeed = 'hrir_crossfeed';
 
   // Podcast skip intervals
   static const String _keyPodcastForwardSeconds = 'podcast_forward_seconds';
@@ -126,6 +138,15 @@ class SettingsService extends ChangeNotifier {
     AppTheme.accentColor = Color(accentColorValue);
     AppTheme.uiStyle = uiStyle;
     await _loadSavedCustomFonts();
+    if (!kIsWeb && (hrirPath == null || hrirPath!.isEmpty)) {
+      final def = await HrirService.instance.ensureDefaultHrir();
+      if (def != null) {
+        await _box.put(_keyHrirPath, def.path);
+        await _box.put(_keyHrirName, def.name);
+        await _box.put(_keyHrirChannels, def.channels);
+        await _box.put(_keyHrirSampleRate, def.sampleRate);
+      }
+    }
     notifyListeners();
   }
 
@@ -135,6 +156,15 @@ class SettingsService extends ChangeNotifier {
     AppTheme.accentColor = Color(accentColorValue);
     AppTheme.uiStyle = uiStyle;
     await _loadSavedCustomFonts();
+    if (!kIsWeb && (hrirPath == null || hrirPath!.isEmpty)) {
+      final def = await HrirService.instance.ensureDefaultHrir();
+      if (def != null) {
+        await _box.put(_keyHrirPath, def.path);
+        await _box.put(_keyHrirName, def.name);
+        await _box.put(_keyHrirChannels, def.channels);
+        await _box.put(_keyHrirSampleRate, def.sampleRate);
+      }
+    }
     notifyListeners();
   }
 
@@ -1044,6 +1074,94 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setBitPerfectMode(bool value) async {
     await _box.put(_keyBitPerfectMode, value);
+    notifyListeners();
+  }
+
+  bool get hrirEnabled =>
+      (_box.get(_keyHrirEnabled, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setHrirEnabled(bool value) async {
+    await _box.put(_keyHrirEnabled, value);
+    notifyListeners();
+  }
+
+  bool get hrirSpatialOnly =>
+      (_box.get(_keyHrirSpatialOnly, defaultValue: false) as bool?) ?? false;
+
+  Future<void> setHrirSpatialOnly(bool value) async {
+    await _box.put(_keyHrirSpatialOnly, value);
+    notifyListeners();
+  }
+
+  String? get hrirPath => _box.get(_keyHrirPath) as String?;
+  String? get hrirName => _box.get(_keyHrirName) as String?;
+  int get hrirChannels =>
+      (_box.get(_keyHrirChannels, defaultValue: 14) as int?) ?? 14;
+  int get hrirSampleRate =>
+      (_box.get(_keyHrirSampleRate, defaultValue: 48000) as int?) ?? 48000;
+  double get hrirGainDb =>
+      (_box.get(_keyHrirGainDb, defaultValue: 5.0) as num?)?.toDouble() ?? 5.0;
+
+  Future<void> setHrirGainDb(double value) async {
+    await _box.put(_keyHrirGainDb, value.clamp(0.0, 15.0));
+    notifyListeners();
+  }
+
+  bool get hrirSpatialAutoLoudnorm =>
+      (_box.get(_keyHrirSpatialAutoLoudnorm, defaultValue: true) as bool?) ??
+      true;
+
+  Future<void> setHrirSpatialAutoLoudnorm(bool value) async {
+    await _box.put(_keyHrirSpatialAutoLoudnorm, value);
+    notifyListeners();
+  }
+
+  double get hrirSpatialBoostDb =>
+      (_box.get(_keyHrirSpatialBoostDb, defaultValue: 4.0) as num?)
+          ?.toDouble() ??
+      4.0;
+
+  Future<void> setHrirSpatialBoostDb(double value) async {
+    await _box.put(_keyHrirSpatialBoostDb, value.clamp(0.0, 12.0));
+    notifyListeners();
+  }
+
+  double get hrirWidth =>
+      (_box.get(_keyHrirWidth, defaultValue: 1.25) as num?)?.toDouble() ?? 1.25;
+
+  Future<void> setHrirWidth(double value) async {
+    await _box.put(_keyHrirWidth, value.clamp(1.0, 2.0));
+    notifyListeners();
+  }
+
+  double get hrirCrossfeed =>
+      (_box.get(_keyHrirCrossfeed, defaultValue: 0.0) as num?)?.toDouble() ??
+      0.0;
+
+  Future<void> setHrirCrossfeed(double value) async {
+    await _box.put(_keyHrirCrossfeed, value.clamp(0.0, 0.7));
+    notifyListeners();
+  }
+
+  Future<void> setHrirProfile({
+    required String path,
+    required String name,
+    required int channels,
+    required int sampleRate,
+  }) async {
+    await _box.put(_keyHrirPath, path);
+    await _box.put(_keyHrirName, name);
+    await _box.put(_keyHrirChannels, channels);
+    await _box.put(_keyHrirSampleRate, sampleRate);
+    notifyListeners();
+  }
+
+  Future<void> clearHrirProfile() async {
+    await _box.put(_keyHrirEnabled, false);
+    await _box.delete(_keyHrirPath);
+    await _box.delete(_keyHrirName);
+    await _box.delete(_keyHrirChannels);
+    await _box.delete(_keyHrirSampleRate);
     notifyListeners();
   }
 

@@ -186,6 +186,12 @@ Return a cover image URL string (or `{ url: "..." }`), or `null`.
 ### Cloud Library Methods *(resource: `library`)*
 - `getLibraries(settings)` → `[{ id, name, trackCount }]`
 - `getLibraryTracks(libraryId, limit, settings)` → `[Track, ...]`
+- `createLibrary(name, settings)` → `boolean`
+- `updateLibrary(libraryId, name, settings)` → `boolean`
+- `deleteLibrary(libraryId, settings)` → `boolean`
+- `addTrackToLibrary(libraryId, track, settings)` → `boolean`
+- `addTracksToLibrary(libraryId, tracks, settings)` → `boolean`
+- `removeTrackFromLibrary(libraryId, trackId, settings)` → `boolean`
 
 ---
 
@@ -237,16 +243,24 @@ Read the user's configured values from `manifest.json` `settings`:
 const settings = await beatboss.settings.getAll();
 ```
 
-### `beatboss.crypto`
-Synchronous cryptographic & encoding helpers implemented natively in Dart:
+### `beatboss.crypto` & `beatboss.platform`
+Synchronous cryptographic, compression, and platform helpers implemented natively in Dart:
 
 ```js
-const hexSha = beatboss.crypto.sha256("hello");
+const hexSha256 = beatboss.crypto.sha256("hello");
+const hexSha1 = beatboss.crypto.sha1("hello");
 const hexMd5 = beatboss.crypto.md5("hello");
 const hmacHex = beatboss.crypto.hmacSha256("secret", "message");
+const hmacSha1Hex = beatboss.crypto.hmacSha1("secret", "message");
 const hmacB64 = beatboss.crypto.hmacSha256Base64("secret", "message");
 const b64 = beatboss.crypto.base64Encode("user:pass");
 const decoded = beatboss.crypto.base64Decode(b64);
+const gzB64 = beatboss.crypto.gzipCompress(JSON.stringify(data));
+const rawJson = beatboss.crypto.gzipDecompress(gzB64);
+const randHex = beatboss.crypto.randomBytes(16);
+
+// Platform info:
+// beatboss.platform = { os: "android"|"windows"|"linux"|"macos"|"ios", isMobile: bool, isDesktop: bool }
 ```
 
 ### `beatboss.log(...)`
@@ -290,6 +304,7 @@ BeatBoss injects `window.beatbossWebView` into the page:
 - `window.beatbossWebView.initialValue`: the currently saved setting value
 - `window.beatbossWebView.save(value)`: saves a string or JSON-serializable object to `settings[field.key]` and closes the WebView
 - `window.beatbossWebView.close()`: closes without saving
+- `window.beatbossWebView.openExternal(url)`: opens an `http`/`https` URL in the user's system browser (e.g. Chrome for Google OAuth)
 
 ```js
 // In index.js

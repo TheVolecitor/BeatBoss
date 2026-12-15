@@ -195,9 +195,9 @@ class JsPluginHandler extends UserAddonHandler {
 
   @override
   Future<List<MusicLibrary>> getLibraries() async {
-    if (!manifest.supportsLibrary) return const [];
+    if (!manifest.supportsLibrary) return [];
     final res = await _call('getLibraries');
-    if (res is! List) return const [];
+    if (res is! List) return [];
     return res
         .whereType<Map>()
         .map((m) => MusicLibrary.fromJson(Map<String, dynamic>.from(m)))
@@ -206,9 +206,9 @@ class JsPluginHandler extends UserAddonHandler {
 
   @override
   Future<List<Track>> getLibraryTracks(String libraryId, {int? limit}) async {
-    if (!manifest.supportsLibrary) return const [];
+    if (!manifest.supportsLibrary) return [];
     final res = await _call('getLibraryTracks', [libraryId, limit]);
-    if (res is! List) return const [];
+    if (res is! List) return [];
     return res
         .whereType<Map>()
         .map((m) => AddonTrack.fromJson(
@@ -216,6 +216,49 @@ class JsPluginHandler extends UserAddonHandler {
               addonId: manifest.id,
             ).toTrack())
         .toList();
+  }
+
+  bool _truthy(dynamic res) {
+    if (res is bool) return res;
+    if (res is Map) return res['ok'] == true || res['success'] == true;
+    return false;
+  }
+
+  @override
+  Future<bool> createLibrary(String name) async {
+    if (!manifest.supportsLibrary) return false;
+    return _truthy(await _call('createLibrary', [name]));
+  }
+
+  @override
+  Future<bool> updateLibrary(String libraryId, {required String name}) async {
+    if (!manifest.supportsLibrary) return false;
+    return _truthy(await _call('updateLibrary', [libraryId, name]));
+  }
+
+  @override
+  Future<bool> deleteLibrary(String libraryId) async {
+    if (!manifest.supportsLibrary) return false;
+    return _truthy(await _call('deleteLibrary', [libraryId]));
+  }
+
+  @override
+  Future<bool> addTracksToLibrary(String libraryId, List<Track> tracks) async {
+    if (!manifest.supportsLibrary) return false;
+    final payload = tracks.map((t) => t.toJson()).toList();
+    return _truthy(await _call('addTracksToLibrary', [libraryId, payload]));
+  }
+
+  @override
+  Future<bool> addTrackToLibrary(String libraryId, Track track) async {
+    if (!manifest.supportsLibrary) return false;
+    return _truthy(await _call('addTrackToLibrary', [libraryId, track.toJson()]));
+  }
+
+  @override
+  Future<bool> removeTrackFromLibrary(String libraryId, String trackId) async {
+    if (!manifest.supportsLibrary) return false;
+    return _truthy(await _call('removeTrackFromLibrary', [libraryId, trackId]));
   }
 
   Future<String?> getSettingsHtml(String fieldKey) async {

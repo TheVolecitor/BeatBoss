@@ -21,7 +21,7 @@ Write-Host "1. Compiling Inno Setup payload (beatboss.iss)..."
 & $IsccPath "beatboss.iss"
 if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
 
-Write-Host "2. Compiling custom BeatBossSetup-win64-2.0.6.exe..."
+Write-Host "2. Compiling custom BeatBossSetup-win64-2.0.7.exe..."
 New-Item -ItemType Directory -Force -Path "installer" | Out-Null
 
 # Locate MSVC vcvars64.bat
@@ -45,7 +45,7 @@ if (-not $vcvars) {
 if (-not $vcvars) { throw "Visual Studio C++ tools (vcvars64.bat) not found" }
 
 $resOut = Join-Path $PSScriptRoot "installer.res"
-$exeOut = Join-Path $root "installer\BeatBossSetup-win64-2.0.6.exe"
+$exeOut = Join-Path $root "installer\BeatBossSetup-win64-2.0.7.exe"
 
 cmd /c "`"$vcvars`" && rc /nologo /DHAS_INNO_PAYLOAD /fo `"$resOut`" `"$PSScriptRoot\installer.rc`" && cl /nologo /utf-8 /O2 /EHsc /Fe:`"$exeOut`" `"$PSScriptRoot\main.cpp`" `"$resOut`" /link /SUBSYSTEM:WINDOWS"
 if ($LASTEXITCODE -ne 0) { throw "MSVC build failed" }

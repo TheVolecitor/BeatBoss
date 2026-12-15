@@ -1,7 +1,7 @@
 name: beatboss
 description: BeatBoss Music Player - A beautiful music streaming and download app.
 publish_to: 'none'
-version: 2.0.6
+version: 2.0.7
 
 environment:
   sdk: '>=3.1.0 <4.0.0'
@@ -82,6 +82,11 @@ dependency_overrides:
   # video_player_avfoundation 2.12.5 requires a newer Swift/Xcode SDK (`isolation:` param)
   # than GitHub Actions macos-15's default Xcode.
   video_player_avfoundation: 2.12.0
+  # Custom libmpv-r28 build with headphone, afir, amovie, pan, aresample, aformat
+  mpv_audio_kit:
+    git:
+      url: https://github.com/TheVolecitor/mpv_audio_kit.git
+      ref: r28-0.5.3
 
 dev_dependencies:
   flutter_test:
@@ -115,6 +120,7 @@ flutter:
     - assets/tray_icon.png
     - assets/tray_icon.ico
     - assets/yt_music_icon.png
+    - assets/hrir/oal_dflt.wav
   fonts:
     - family: LexendDeca
       fonts:

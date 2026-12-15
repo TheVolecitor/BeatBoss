@@ -54,7 +54,7 @@ class AppUpdateInfo {
 }
 
 class UpdateService extends ChangeNotifier {
-  static const String currentVersion = '2.0.6';
+  static const String currentVersion = '2.0.7';
   static const String manifestUrl =
       'https://beatboss.thevolecitor.qzz.io/version.js';
 

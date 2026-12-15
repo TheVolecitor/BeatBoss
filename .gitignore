@@ -52,3 +52,5 @@ serve_web.bat
 devtools_options.yaml
 .agents/
 sample_js_plugin_repo/
+gdrive-cloudlibrary-plugin-beatboss/
+.wrangler/

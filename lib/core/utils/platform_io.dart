@@ -56,6 +56,40 @@ class PlatformHelper {
   static String getEnv(String key, {String fallback = ''}) =>
       Platform.environment[key] ?? fallback;
 
+  /// Fallback Linux file picker using `zenity` or `kdialog` with
+  /// `APPIMAGE_ORIG_LD_LIBRARY_PATH` restored so AppImage libs don't break
+  /// system dialogs. Returns empty string if user cancelled, null if unavailable.
+  static Future<String?> pickLinuxFile(String title) async {
+    if (!Platform.isLinux) return null;
+    final env = Map<String, String>.from(Platform.environment);
+    final origLd = env['APPIMAGE_ORIG_LD_LIBRARY_PATH'];
+    if (origLd != null) {
+      if (origLd.isEmpty) {
+        env.remove('LD_LIBRARY_PATH');
+      } else {
+        env['LD_LIBRARY_PATH'] = origLd;
+      }
+    }
+    for (final cmd in [
+      ['zenity', '--file-selection', '--title=$title'],
+      ['kdialog', '--getopenfilename', '.', '*.bbdat|BeatBoss Backup'],
+    ]) {
+      try {
+        final proc = await Process.run(
+          cmd.first,
+          cmd.sublist(1),
+          environment: env,
+        );
+        if (proc.exitCode == 0) {
+          final out = proc.stdout.toString().trim();
+          if (out.isNotEmpty) return out;
+        }
+        if (proc.exitCode == 1) return ''; // cancelled
+      } catch (_) {}
+    }
+    return null;
+  }
+
   /// Returns file size in bytes, 0 if not found
   static int fileSize(String path) {
     try {

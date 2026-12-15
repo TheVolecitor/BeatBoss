@@ -35,6 +35,8 @@ class PlatformHelper {
   /// Always returns fallback on web — no environment variables
   static String getEnv(String key, {String fallback = ''}) => fallback;
 
+  static Future<String?> pickLinuxFile(String title) async => null;
+
   /// Always 0 on web — no local files
   static int fileSize(String path) => 0;
 

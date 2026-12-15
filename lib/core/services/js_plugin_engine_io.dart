@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform, gzip;
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart' as crypto_pkg;
 import 'package:dio/dio.dart';
@@ -73,9 +75,12 @@ class JsPluginEngine {
           });
         }
         final responseType = opts['responseType']?.toString();
+        final reqData = opts['bodyBase64'] is String
+            ? base64Decode(opts['bodyBase64'].toString())
+            : opts['body'];
         final res = await _dio.request<dynamic>(
           url,
-          data: opts['body'],
+          data: reqData,
           options: Options(
             method: method,
             headers: headers.isEmpty ? null : headers,
@@ -144,11 +149,17 @@ class JsPluginEngine {
       switch (op) {
         case 'sha256':
           return crypto_pkg.sha256.convert(utf8.encode(input)).toString();
+        case 'sha1':
+          return crypto_pkg.sha1.convert(utf8.encode(input)).toString();
         case 'md5':
           return crypto_pkg.md5.convert(utf8.encode(input)).toString();
         case 'hmacSha256':
           final key = opts['key']?.toString() ?? '';
           final hmac = crypto_pkg.Hmac(crypto_pkg.sha256, utf8.encode(key));
+          return hmac.convert(utf8.encode(input)).toString();
+        case 'hmacSha1':
+          final key = opts['key']?.toString() ?? '';
+          final hmac = crypto_pkg.Hmac(crypto_pkg.sha1, utf8.encode(key));
           return hmac.convert(utf8.encode(input)).toString();
         case 'hmacSha256Base64':
           final key = opts['key']?.toString() ?? '';
@@ -158,6 +169,16 @@ class JsPluginEngine {
           return base64Encode(utf8.encode(input));
         case 'base64Decode':
           return utf8.decode(base64Decode(input), allowMalformed: true);
+        case 'gzipCompress':
+          return base64Encode(gzip.encode(utf8.encode(input)));
+        case 'gzipDecompress':
+          return utf8.decode(gzip.decode(base64Decode(input)),
+              allowMalformed: true);
+        case 'randomBytes':
+          final n = (int.tryParse(input) ?? 16).clamp(1, 256);
+          final rng = math.Random.secure();
+          final bytes = List<int>.generate(n, (_) => rng.nextInt(256));
+          return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
         default:
           return '';
       }
@@ -212,11 +233,17 @@ class JsPluginEngine {
           sha256: function(input) {
             return sendMessage('bb_crypto', JSON.stringify({ op: 'sha256', input: String(input) }));
           },
+          sha1: function(input) {
+            return sendMessage('bb_crypto', JSON.stringify({ op: 'sha1', input: String(input) }));
+          },
           md5: function(input) {
             return sendMessage('bb_crypto', JSON.stringify({ op: 'md5', input: String(input) }));
           },
           hmacSha256: function(key, input) {
             return sendMessage('bb_crypto', JSON.stringify({ op: 'hmacSha256', key: String(key), input: String(input) }));
+          },
+          hmacSha1: function(key, input) {
+            return sendMessage('bb_crypto', JSON.stringify({ op: 'hmacSha1', key: String(key), input: String(input) }));
           },
           hmacSha256Base64: function(key, input) {
             return sendMessage('bb_crypto', JSON.stringify({ op: 'hmacSha256Base64', key: String(key), input: String(input) }));
@@ -226,7 +253,21 @@ class JsPluginEngine {
           },
           base64Decode: function(input) {
             return sendMessage('bb_crypto', JSON.stringify({ op: 'base64Decode', input: String(input) }));
+          },
+          gzipCompress: function(input) {
+            return sendMessage('bb_crypto', JSON.stringify({ op: 'gzipCompress', input: String(input) }));
+          },
+          gzipDecompress: function(input) {
+            return sendMessage('bb_crypto', JSON.stringify({ op: 'gzipDecompress', input: String(input) }));
+          },
+          randomBytes: function(len) {
+            return sendMessage('bb_crypto', JSON.stringify({ op: 'randomBytes', input: String(len || 16) }));
           }
+        },
+        platform: {
+          os: ${jsonEncode(Platform.operatingSystem)},
+          isMobile: ${Platform.isAndroid || Platform.isIOS},
+          isDesktop: ${Platform.isWindows || Platform.isLinux || Platform.isMacOS}
         },
         log: function() {
           var parts = Array.prototype.slice.call(arguments).map(function(a) {

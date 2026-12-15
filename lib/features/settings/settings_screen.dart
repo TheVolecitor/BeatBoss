@@ -17,6 +17,7 @@ import '../../core/services/backup_service.dart';
 import '../../core/services/discord_auth_service.dart';
 import '../../core/services/download_manager_service.dart';
 import '../../core/services/history_service.dart';
+import '../../core/services/hrir_service.dart';
 import '../../core/services/last_fm_service.dart';
 import '../../core/services/listenbrainz_service.dart';
 import '../../core/services/local_library_service.dart';
@@ -994,45 +995,58 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
           title: s.themeAndColors,
           isDark: isDark,
           children: [
-            ListTile(
-              leading: const Icon(Icons.dashboard_customize_outlined),
-              title: Text(s.uiTheme),
-              trailing: DropdownButton<AppUiStyle>(
-                value: settings.uiStyle,
-                underline: const SizedBox.shrink(),
-                borderRadius: BorderRadius.circular(12),
-                items: [
-                  DropdownMenuItem(
-                    value: AppUiStyle.beatboss,
-                    child: Text(s.uiThemeBeatboss),
-                  ),
-                  DropdownMenuItem(
-                    value: AppUiStyle.aurora,
-                    child: Text(s.uiThemeAurora),
-                  ),
-                  DropdownMenuItem(
-                    value: AppUiStyle.mornye,
-                    child: Text(s.uiThemeMornye),
-                  ),
-                  DropdownMenuItem(
-                    value: AppUiStyle.monolith,
-                    child: Text(s.uiThemeMonolith),
-                  ),
-                  DropdownMenuItem(
-                    value: AppUiStyle.liquid,
-                    child: Text(s.uiThemeLiquid),
-                  ),
-                ],
-                onChanged: (style) {
-                  if (style != null) {
-                    settings.setUiStyle(style);
-                    if (style == AppUiStyle.monolith) {
-                      settings.setAccentColor(
-                          MonolithTheme.defaultAccent.toARGB32());
-                    }
+            _buildResponsiveDropdownTile<AppUiStyle>(
+              context: context,
+              isDark: isDark,
+              icon: Icons.dashboard_customize_outlined,
+              title: s.uiTheme,
+              subtitle: switch (settings.uiStyle) {
+                AppUiStyle.beatboss => s.uiThemeBeatboss,
+                AppUiStyle.aurora => s.uiThemeAurora,
+                AppUiStyle.mornye => s.uiThemeMornye,
+                AppUiStyle.monolith => s.uiThemeMonolith,
+                AppUiStyle.liquid => s.uiThemeLiquid,
+              },
+              value: settings.uiStyle,
+              dropdownColor: isDark ? const Color(0xFF282828) : Colors.white,
+              selectedLabels: [
+                s.uiThemeBeatboss,
+                s.uiThemeAurora,
+                s.uiThemeMornye,
+                s.uiThemeMonolith,
+                s.uiThemeLiquid,
+              ],
+              items: [
+                DropdownMenuItem(
+                  value: AppUiStyle.beatboss,
+                  child: Text(s.uiThemeBeatboss),
+                ),
+                DropdownMenuItem(
+                  value: AppUiStyle.aurora,
+                  child: Text(s.uiThemeAurora),
+                ),
+                DropdownMenuItem(
+                  value: AppUiStyle.mornye,
+                  child: Text(s.uiThemeMornye),
+                ),
+                DropdownMenuItem(
+                  value: AppUiStyle.monolith,
+                  child: Text(s.uiThemeMonolith),
+                ),
+                DropdownMenuItem(
+                  value: AppUiStyle.liquid,
+                  child: Text(s.uiThemeLiquid),
+                ),
+              ],
+              onChanged: (style) {
+                if (style != null) {
+                  settings.setUiStyle(style);
+                  if (style == AppUiStyle.monolith) {
+                    settings.setAccentColor(
+                        MonolithTheme.defaultAccent.toARGB32());
                   }
-                },
-              ),
+                }
+              },
             ),
             ListTile(
               leading: const Icon(Icons.dark_mode_outlined),
@@ -1151,27 +1165,31 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                 ),
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.language_rounded),
-              title: Text(AppStrings.of(context).languageSettingTitle),
-              subtitle: Text(AppStrings.of(context).languageSettingSubtitle),
-              trailing: DropdownButton<String>(
-                value: AppStrings.supportedLanguages
-                        .any((l) => l.code == settings.localeCode)
-                    ? settings.localeCode
-                    : 'en',
-                underline: const SizedBox.shrink(),
-                items: [
-                  for (final lang in AppStrings.supportedLanguages)
-                    DropdownMenuItem(
-                      value: lang.code,
-                      child: Text(lang.displayLabel),
-                    ),
-                ],
-                onChanged: (code) {
-                  if (code != null) settings.setLocaleCode(code);
-                },
-              ),
+            _buildResponsiveDropdownTile<String>(
+              context: context,
+              isDark: isDark,
+              icon: Icons.language_rounded,
+              title: AppStrings.of(context).languageSettingTitle,
+              subtitle: AppStrings.of(context).languageSettingSubtitle,
+              value: AppStrings.supportedLanguages
+                      .any((l) => l.code == settings.localeCode)
+                  ? settings.localeCode
+                  : 'en',
+              dropdownColor: isDark ? const Color(0xFF282828) : Colors.white,
+              selectedLabels: [
+                for (final lang in AppStrings.supportedLanguages)
+                  lang.displayLabel,
+              ],
+              items: [
+                for (final lang in AppStrings.supportedLanguages)
+                  DropdownMenuItem(
+                    value: lang.code,
+                    child: Text(lang.displayLabel),
+                  ),
+              ],
+              onChanged: (code) {
+                if (code != null) settings.setLocaleCode(code);
+              },
             ),
           ],
         ),
@@ -1865,8 +1883,7 @@ class _GeneralSettingsPage extends StatelessWidget {
                               : s.offLabel),
                 ),
                 trailing: IgnorePointer(
-                  ignoring:
-                      settings.bitPerfectMode || settings.smartCrossfade,
+                  ignoring: settings.bitPerfectMode || settings.smartCrossfade,
                   child: _buildStepper(
                     currentValue: settings.crossfadeDuration,
                     step: 1,
@@ -1901,6 +1918,21 @@ class _GeneralSettingsPage extends StatelessWidget {
                 onChanged: (val) => settings.setPodcastForwardSeconds(val),
               ),
             ),
+            if (!kIsWeb)
+              _SettingsNavRow(
+                icon: Icons.surround_sound_outlined,
+                title: 'Binaural Convolver (HRIR)',
+                subtitle: settings.bitPerfectMode
+                    ? s.bypassedBitPerfect
+                    : (settings.hrirEnabled
+                        ? '${s.onLabel} · ${settings.hrirName ?? 'oal_dflt.wav'}'
+                        : s.offLabel),
+                isDark: isDark,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const _HrirSettingsPage()),
+                ),
+              ),
           ],
         ),
         if (!kIsWeb) ...[
@@ -2263,14 +2295,13 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                         child: Text(p.displayName),
                       ),
                 ],
-                onChanged:
-                    settings.recSourceEnabled && settings.autoplaySimilar
-                        ? (id) {
-                            if (id != null) {
-                              settings.setAutoplayProviderId(id);
-                            }
-                          }
-                        : null,
+                onChanged: settings.recSourceEnabled && settings.autoplaySimilar
+                    ? (id) {
+                        if (id != null) {
+                          settings.setAutoplayProviderId(id);
+                        }
+                      }
+                    : null,
               ),
               _buildResponsiveDropdownTile<String>(
                 context: context,
@@ -2419,8 +2450,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                     : 'bar',
                 items: [
                   DropdownMenuItem(value: 'bar', child: Text(s.progressBar)),
-                  DropdownMenuItem(
-                      value: 'elapsed', child: Text(s.basicTimer)),
+                  DropdownMenuItem(value: 'elapsed', child: Text(s.basicTimer)),
                   DropdownMenuItem(value: 'off', child: Text(s.offLabel)),
                 ],
                 onChanged: settings.discordRpcEnabled
@@ -2594,8 +2624,9 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
       );
       if (outPath == null && !kIsWeb) return;
       if (!isMobileOrWeb && outPath != null) {
-        final finalPath =
-            outPath.toLowerCase().endsWith('.bbdat') ? outPath : '$outPath.bbdat';
+        final finalPath = outPath.toLowerCase().endsWith('.bbdat')
+            ? outPath
+            : '$outPath.bbdat';
         await PlatformHelper.writeBytesFile(finalPath, bytes);
       }
       if (context.mounted) {
@@ -2612,18 +2643,67 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
     }
   }
 
-  Future<void> _showImportBbdatDialog(BuildContext context) async {
+  Future<({Uint8List? bytes, String? path})?> _pickBbdatBackup(
+      BuildContext context) async {
     try {
       final res = await FilePicker.platform.pickFiles(
         type: FileType.any,
         withData: true,
       );
       final picked = res?.files.singleOrNull;
-      if (picked == null || !context.mounted) return;
-      Uint8List? bytes = picked.bytes;
-      if (bytes == null && picked.path != null) {
+      if (picked != null) {
+        return (bytes: picked.bytes, path: picked.path);
+      }
+    } catch (_) {
+      if (!PlatformHelper.isLinux) rethrow;
+    }
+
+    if (PlatformHelper.isLinux) {
+      final linuxPicked =
+          await PlatformHelper.pickLinuxFile('Import BeatBoss Backup');
+      if (linuxPicked != null) {
+        if (linuxPicked.isEmpty) return null; // cancelled
+        return (bytes: null, path: linuxPicked);
+      }
+    }
+
+    if (!context.mounted) return null;
+    final ctrl = TextEditingController();
+    final manualPath = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Import Backup (.bbdat)'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Path to .bbdat file',
+            hintText: '/home/user/Downloads/beatboss_backup.bbdat',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Open'),
+          ),
+        ],
+      ),
+    );
+    if (manualPath == null || manualPath.isEmpty) return null;
+    return (bytes: null, path: manualPath);
+  }
+
+  Future<void> _showImportBbdatDialog(BuildContext context) async {
+    try {
+      final chosen = await _pickBbdatBackup(context);
+      if (chosen == null || !context.mounted) return;
+      Uint8List? bytes = chosen.bytes;
+      if (bytes == null && chosen.path != null) {
         bytes = Uint8List.fromList(
-            await PlatformHelper.readBytesFile(picked.path!));
+            await PlatformHelper.readBytesFile(chosen.path!));
       }
       if (bytes == null || bytes.isEmpty) {
         throw Exception('Could not read backup file');
@@ -3906,6 +3986,336 @@ class _EqualizerSettingsPage extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+// ========== BINAURAL CONVOLVER (HRIR) SUBPAGE ==========
+
+class _HrirSettingsPage extends StatefulWidget {
+  const _HrirSettingsPage();
+
+  @override
+  State<_HrirSettingsPage> createState() => _HrirSettingsPageState();
+}
+
+class _HrirSettingsPageState extends State<_HrirSettingsPage> {
+  List<HrirInfo> _installed = const [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshInstalled();
+  }
+
+  Future<void> _refreshInstalled() async {
+    final list = await HrirService.instance.listInstalledHrirs();
+    if (!mounted) return;
+    setState(() {
+      _installed = list;
+      _loading = false;
+    });
+  }
+
+  Future<void> _importWav(SettingsService settings) async {
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['wav'],
+    );
+    final file = picked?.files.firstOrNull;
+    final path = file?.path;
+    if (path == null) return;
+    try {
+      final info = await HrirService.instance.importHrirFile(
+        path,
+        fileName: file?.name,
+      );
+      await settings.setHrirProfile(
+        path: info.path,
+        name: info.name,
+        channels: info.channels,
+        sampleRate: info.sampleRate,
+      );
+      await _refreshInstalled();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Loaded ${info.name} (${info.channels}ch, ${info.sampleRate} Hz)',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('HRIR import failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteHrir(SettingsService settings, HrirInfo item) async {
+    final wasActive = settings.hrirPath == item.path;
+    await HrirService.instance.removeHrirFile(item.path);
+    await _refreshInstalled();
+    if (wasActive) {
+      final fallback = _installed.firstOrNull;
+      if (fallback != null) {
+        await settings.setHrirProfile(
+          path: fallback.path,
+          name: fallback.name,
+          channels: fallback.channels,
+          sampleRate: fallback.sampleRate,
+        );
+      } else {
+        await settings.clearHrirProfile();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    final isDark = settings.isDarkMode;
+    final active = settings.hrirEnabled && !settings.bitPerfectMode;
+
+    return _SettingsPageScaffold(
+      title: 'Binaural Convolver (HRIR)',
+      children: [
+        if (settings.bitPerfectMode)
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.amber.withValues(alpha: 0.35)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline, color: Colors.amber, size: 20),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Bit-Perfect Mode is active, so Binaural Convolver DSP is bypassed until Bit-Perfect Mode is turned off.',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        _SettingsSection(
+          title: 'Convolver',
+          isDark: isDark,
+          children: [
+            ListTile(
+              enabled: !settings.bitPerfectMode && settings.hrirPath != null,
+              leading: const Icon(Icons.surround_sound_outlined),
+              title: const Text('Enable Binaural Convolver'),
+              subtitle: Text(
+                active
+                    ? 'Active · ${settings.hrirName ?? 'oal_dflt.wav'}'
+                    : 'Bypassed',
+              ),
+              trailing: _ThemedSwitch(
+                value: settings.hrirEnabled && !settings.bitPerfectMode,
+                onChanged:
+                    (!settings.bitPerfectMode && settings.hrirPath != null)
+                        ? (val) => settings.setHrirEnabled(val)
+                        : null,
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            ListTile(
+              enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+              leading: const Icon(Icons.spatial_audio_off_outlined),
+              title: const Text('Only for Spatial Audio'),
+              subtitle: const Text(
+                'Apply only to multichannel tracks (skip stereo)',
+              ),
+              trailing: _ThemedSwitch(
+                value: settings.hrirSpatialOnly,
+                onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                    ? (val) => settings.setHrirSpatialOnly(val)
+                    : null,
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            ListTile(
+              enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+              leading: const Icon(Icons.volume_up_outlined),
+              title: const Text('Makeup Gain'),
+              subtitle: Slider(
+                value: settings.hrirGainDb.clamp(0.0, 15.0),
+                min: 0.0,
+                max: 15.0,
+                divisions: 30,
+                label: '+${settings.hrirGainDb.toStringAsFixed(1)} dB',
+                activeColor: AppTheme.primaryGreen,
+                onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                    ? (val) => settings.setHrirGainDb(val)
+                    : null,
+              ),
+              trailing: Text(
+                '+${settings.hrirGainDb.toStringAsFixed(1)} dB',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            ListTile(
+              enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+              leading: const Icon(Icons.graphic_eq_rounded),
+              title: const Text('Auto Loudness Normalizer (Spatial)'),
+              subtitle: const Text(
+                'Normalize spatial tracks automatically when HRIR is active',
+              ),
+              trailing: _ThemedSwitch(
+                value: settings.hrirSpatialAutoLoudnorm,
+                onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                    ? (val) => settings.setHrirSpatialAutoLoudnorm(val)
+                    : null,
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            if (!settings.hrirSpatialAutoLoudnorm)
+              ListTile(
+                enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+                leading: const Icon(Icons.graphic_eq_outlined),
+                title: const Text('Spatial Extra Gain'),
+                subtitle: Slider(
+                  value: settings.hrirSpatialBoostDb.clamp(0.0, 12.0),
+                  min: 0.0,
+                  max: 12.0,
+                  divisions: 24,
+                  label:
+                      '+${settings.hrirSpatialBoostDb.toStringAsFixed(1)} dB',
+                  activeColor: AppTheme.primaryGreen,
+                  onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                      ? (val) => settings.setHrirSpatialBoostDb(val)
+                      : null,
+                ),
+                trailing: Text(
+                  '+${settings.hrirSpatialBoostDb.toStringAsFixed(1)} dB',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ListTile(
+              enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+              leading: const Icon(Icons.width_wide_outlined),
+              title: const Text('Soundstage Width'),
+              subtitle: Slider(
+                value: settings.hrirWidth.clamp(1.0, 2.0),
+                min: 1.0,
+                max: 2.0,
+                divisions: 20,
+                label: '${settings.hrirWidth.toStringAsFixed(2)}x',
+                activeColor: AppTheme.primaryGreen,
+                onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                    ? (val) => settings.setHrirWidth(val)
+                    : null,
+              ),
+              trailing: Text(
+                '${settings.hrirWidth.toStringAsFixed(2)}x',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            ListTile(
+              enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+              leading: const Icon(Icons.headphones_outlined),
+              title: const Text('Crossfeed'),
+              subtitle: Slider(
+                value: settings.hrirCrossfeed.clamp(0.0, 0.7),
+                min: 0.0,
+                max: 0.7,
+                divisions: 14,
+                label: '${(settings.hrirCrossfeed * 100).round()}%',
+                activeColor: AppTheme.primaryGreen,
+                onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                    ? (val) => settings.setHrirCrossfeed(val)
+                    : null,
+              ),
+              trailing: Text(
+                '${(settings.hrirCrossfeed * 100).round()}%',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        _SettingsSection(
+          title: 'Installed HRIRs',
+          isDark: isDark,
+          children: [
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              )
+            else if (_installed.isEmpty)
+              const ListTile(
+                title: Text('No HRIR files found'),
+                subtitle: Text('Import a 48 kHz .wav HRIR below'),
+              )
+            else
+              for (final item in _installed)
+                ListTile(
+                  leading: Icon(
+                    settings.hrirPath == item.path
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                    color: settings.hrirPath == item.path
+                        ? AppTheme.primaryGreen
+                        : null,
+                  ),
+                  title: Text(item.name),
+                  subtitle: Text(
+                    '${item.channels}ch · ${(item.sampleRate / 1000).toStringAsFixed(item.sampleRate % 1000 == 0 ? 0 : 1)} kHz',
+                  ),
+                  trailing: item.name == 'oal_dflt.wav'
+                      ? const Text(
+                          'Default',
+                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                        )
+                      : IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          tooltip: 'Remove HRIR',
+                          onPressed: () => _deleteHrir(settings, item),
+                        ),
+                  onTap: () => settings.setHrirProfile(
+                    path: item.path,
+                    name: item.name,
+                    channels: item.channels,
+                    sampleRate: item.sampleRate,
+                  ),
+                ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        _SettingsSection(
+          title: 'Add HRIR',
+          isDark: isDark,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.upload_file_outlined),
+              title: const Text('Import HRIR'),
+              subtitle: const Text('Load a local .wav impulse file'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _importWav(settings),
+            ),
+            ListTile(
+              leading: const Icon(Icons.open_in_new),
+              title: const Text('Get HRIR Packs'),
+              subtitle: const Text('Browse & download HRIR .wav packs'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => launchUrl(
+                Uri.parse(HrirService.airtableUrl),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

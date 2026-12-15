@@ -18,6 +18,7 @@ import 'dash_service_stub.dart'
     if (dart.library.js_interop) 'dash_service_web.dart';
 import 'dash_stream_audio_source.dart';
 import 'download_manager_service.dart';
+import 'hrir_service.dart';
 import 'queue_model.dart';
 import 'settings_service.dart';
 import 'stream_cache_service.dart';
@@ -431,6 +432,38 @@ class AppAudioHandler {
     }
   }
 
+  bool _lastHrirActive = false;
+
+  bool _isSpatialAudioParams(AudioParams? params) {
+    if (params == null) return false;
+    if ((params.channelCount ?? 0) > 2) return true;
+    final codec =
+        '${params.codec ?? ''} ${params.codecName ?? ''}'.toLowerCase();
+    return codec.contains('eac3') ||
+        codec.contains('ec-3') ||
+        codec.contains('ac3') ||
+        codec.contains('ac-3') ||
+        codec.contains('dts') ||
+        codec.contains('truehd');
+  }
+
+  bool _isCurrentTrackSpatial() {
+    final sr = _currentStreamResult;
+    if (sr != null) {
+      if (sr.qualityTier == StreamQualityTier.atmos) return true;
+      final c = sr.codec?.toLowerCase() ?? '';
+      if (c.contains('eac3') ||
+          c.contains('ec-3') ||
+          c.contains('ac3') ||
+          c.contains('ac-3') ||
+          c.contains('dts') ||
+          c.contains('truehd')) {
+        return true;
+      }
+    }
+    return _isSpatialAudioParams(_playerInstance?.state.audioParams);
+  }
+
   Future<void> _applyAudioOptionsTo(Player p) async {
     final bitPerfect = _settingsService.bitPerfectMode;
     final driver = _settingsService.audioDriver;
@@ -450,6 +483,7 @@ class AppAudioHandler {
     if (bitPerfect) {
       // Bypass all DSP/EQ in bit-perfect mode and cancel any active crossfade.
       _cancelCrossfade();
+      _lastHrirActive = false;
       try {
         await p.setAudioEffects(const []);
       } catch (e) {
@@ -458,8 +492,49 @@ class AppAudioHandler {
       return;
     }
 
+    String? hrirFilter;
+    final hrirPath = _settingsService.hrirPath;
+    final isSpatial = _isCurrentTrackSpatial();
+    final shouldApplyHrir = _settingsService.hrirEnabled &&
+        hrirPath != null &&
+        hrirPath.isNotEmpty &&
+        (!_settingsService.hrirSpatialOnly || isSpatial);
+    final autoLoudnormForSpatial = shouldApplyHrir &&
+        isSpatial &&
+        _settingsService.hrirSpatialAutoLoudnorm;
+    if (shouldApplyHrir) {
+      // When auto-loudnorm is active, keep headphone pre-gain at 0 dB so it
+      // doesn't clip into loudnorm/alimiter on Android.
+      final effectiveGain = autoLoudnormForSpatial
+          ? 0.0
+          : _settingsService.hrirGainDb +
+              (isSpatial && !_settingsService.hrirSpatialAutoLoudnorm
+                  ? _settingsService.hrirSpatialBoostDb
+                  : 0.0);
+      hrirFilter = HrirService.instance.buildLavfiHeadphoneFilter(
+        path: hrirPath,
+        channels: _settingsService.hrirChannels,
+        sampleRate: _settingsService.hrirSampleRate,
+        gainDb: effectiveGain,
+      );
+    }
+    _lastHrirActive = hrirFilter != null;
+
     final effects = <AudioEffect>[
-      if (_settingsService.loudnessNormalization)
+      if (hrirFilter != null) ...[
+        RawAudioEffect(hrirFilter),
+        // Subtle high-shelf air (+2.5 dB @ 6.5 kHz) to counter HRTF muffling.
+        const TrebleEffect(enabled: true, frequency: 6500.0, gain: 2.5),
+        if (_settingsService.hrirWidth > 1.01)
+          ExtrastereoEffect(enabled: true, m: _settingsService.hrirWidth),
+        if (_settingsService.hrirCrossfeed > 0.01)
+          CrossfeedEffect(
+            enabled: true,
+            strength: _settingsService.hrirCrossfeed,
+          ),
+        const AlimiterEffect(enabled: true, limit: 0.95),
+      ],
+      if (_settingsService.loudnessNormalization || autoLoudnormForSpatial)
         const LoudnormEffect(enabled: true, i: -14.0, lra: 11.0, tp: -1.5),
       if (_settingsService.equalizerEnabled) ...[
         for (int i = 0; i < SettingsService.equalizerFrequencies.length; i++)
@@ -567,6 +642,15 @@ class AppAudioHandler {
 
     _subscriptions.add(p.stream.audioParams.listen((params) {
       _updateLocalQualityFromAudioParams(params);
+      if (_settingsService.hrirEnabled &&
+          _settingsService.hrirSpatialOnly &&
+          !_settingsService.bitPerfectMode) {
+        final shouldBeActive =
+            _isSpatialAudioParams(params) || _isCurrentTrackSpatial();
+        if (shouldBeActive != _lastHrirActive) {
+          unawaited(_applyAudioOptionsTo(p));
+        }
+      }
     }));
 
     _subscriptions.add(p.stream.mediaSessionCommands.listen((cmd) {
@@ -1511,6 +1595,10 @@ class AppAudioHandler {
       _stopPositionPolling();
 
       if (requestId != _lastRequestId) return;
+
+      if (_settingsService.hrirEnabled && !_settingsService.bitPerfectMode) {
+        await _applyAudioOptionsTo(_player);
+      }
 
       final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
       final decKey = _currentStreamResult?.decryptionKey?.trim();
