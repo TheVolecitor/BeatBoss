@@ -1612,7 +1612,9 @@ class AppAudioHandler {
           ? null
           : <String, String>{
               'User-Agent': 'BeatBoss/1.0 (Flutter)',
-              if (extraHeaders != null) ...extraHeaders,
+              if (extraHeaders != null)
+                for (final e in extraHeaders.entries)
+                  e.key: e.value.replaceAll(RegExp(r'[\r\n,\x00]'), ''),
             };
       await _player.open(
         Media(

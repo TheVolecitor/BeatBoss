@@ -645,7 +645,10 @@ class _LyricsListState extends State<LyricsList> {
             bottom: 16,
             child: Material(
               elevation: 8,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(
+                  context.read<SettingsService>().uiStyle == AppUiStyle.monolith
+                      ? 0
+                      : 20),
               color: widget.isDark
                   ? const Color(0xFF1E2028)
                   : const Color(0xFFFFFFFF),
@@ -980,7 +983,8 @@ class _LyricRowState extends State<_LyricRow>
                       .colorScheme
                       .primary
                       .withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(
+                      uiStyle == AppUiStyle.monolith ? 0 : 14),
                   border: Border.all(
                     color: Theme.of(context)
                         .colorScheme
@@ -1047,6 +1051,9 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
                 .map((a) => addonService.displayNameFor(a))
                 .firstOrNull ??
             'Auto');
+    final isMonolith = settings.uiStyle == AppUiStyle.monolith;
+    final pillRadius = BorderRadius.circular(isMonolith ? 0 : 20);
+    final actionRadius = BorderRadius.circular(isMonolith ? 0 : 18);
     final fg =
         (widget.isDark ? Colors.white : Colors.black).withValues(alpha: 0.72);
     final bg =
@@ -1135,7 +1142,7 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
                                       ? 'Side-by-side original + transliteration: On'
                                       : 'Side-by-side original + transliteration: Off',
                                   child: InkWell(
-                                    borderRadius: BorderRadius.circular(20),
+                                    borderRadius: pillRadius,
                                     onTap: () => settings.setLyricsDualScript(
                                         !settings.lyricsDualScript),
                                     child: Container(
@@ -1145,7 +1152,7 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
                                         color: settings.lyricsDualScript
                                             ? primary.withValues(alpha: 0.18)
                                             : bg,
-                                        borderRadius: BorderRadius.circular(20),
+                                        borderRadius: pillRadius,
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -1181,7 +1188,7 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
                                     ? 'Word-synced lyrics: On'
                                     : 'Word-synced lyrics: Off',
                                 child: InkWell(
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: pillRadius,
                                   onTap: () => settings.setWordSyncedLyrics(
                                       !settings.wordSyncedLyrics),
                                   child: Container(
@@ -1191,7 +1198,7 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
                                       color: settings.wordSyncedLyrics
                                           ? primary.withValues(alpha: 0.18)
                                           : bg,
-                                      borderRadius: BorderRadius.circular(20),
+                                      borderRadius: pillRadius,
                                     ),
                                     child: Icon(
                                       settings.uiStyle == AppUiStyle.aurora
@@ -1218,7 +1225,7 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
                       message:
                           _expanded ? 'Hide lyrics options' : 'Lyrics options',
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: actionRadius,
                         onTap: () => setState(() => _expanded = !_expanded),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -1227,7 +1234,7 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
                             color: _expanded
                                 ? primary.withValues(alpha: 0.16)
                                 : bg,
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: actionRadius,
                             border: Border.all(
                               color: _expanded
                                   ? primary.withValues(alpha: 0.35)
@@ -1261,7 +1268,7 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
               message: 'Share Lyrics Card',
               child: InkWell(
                 onTap: widget.onShareCard,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: actionRadius,
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -1270,7 +1277,7 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
                         .colorScheme
                         .primary
                         .withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: actionRadius,
                     border: Border.all(
                       color: Theme.of(context)
                           .colorScheme
@@ -1395,7 +1402,10 @@ class _OverlayDropdownPillState<T> extends State<_OverlayDropdownPill<T>> {
             child: Material(
               elevation: 10,
               color: menuBg,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(
+                  context.read<SettingsService>().uiStyle == AppUiStyle.monolith
+                      ? 0
+                      : 14),
               clipBehavior: Clip.antiAlias,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1458,10 +1468,13 @@ class _OverlayDropdownPillState<T> extends State<_OverlayDropdownPill<T>> {
   @override
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
+    final isMonolith =
+        context.watch<SettingsService>().uiStyle == AppUiStyle.monolith;
+    final chipRadius = BorderRadius.circular(isMonolith ? 0 : 20);
     return Tooltip(
       message: widget.tooltip,
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: chipRadius,
         onTap: _openMenu,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1469,7 +1482,7 @@ class _OverlayDropdownPillState<T> extends State<_OverlayDropdownPill<T>> {
             color: widget.isActive
                 ? primary.withValues(alpha: 0.16)
                 : widget.bg,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: chipRadius,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

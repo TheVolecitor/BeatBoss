@@ -38,6 +38,7 @@ import 'styles/liquid_players.dart';
 import 'styles/monolith_players.dart';
 import 'styles/mornye_players.dart';
 import 'visualizer_screen.dart';
+import '../settings/settings_screen.dart' show HrirSettingsPage;
 import 'widgets/artwork_swipe_deck.dart';
 
 /// Player Bar - bottom player controls matching original exactly
@@ -1335,6 +1336,11 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                 openCastOutputSwitcher(context);
                               } else if (value == 'sleep_timer') {
                                 showSleepTimerSheet(context);
+                              } else if (value == 'binaural') {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                      builder: (_) => const HrirSettingsPage()),
+                                );
                               } else if (value.startsWith('seekbar:')) {
                                 settings.setSeekbarStyle(
                                     value.substring('seekbar:'.length));
@@ -1426,6 +1432,18 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                   ],
                                 ),
                               ),
+                              if (!kIsWeb)
+                                const PopupMenuItem(
+                                  value: 'binaural',
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.surround_sound_outlined,
+                                          size: 18),
+                                      SizedBox(width: 10),
+                                      Text('Immersive 3D Audio'),
+                                    ],
+                                  ),
+                                ),
                               const PopupMenuDivider(),
                               PopupMenuItem(
                                 enabled: false,

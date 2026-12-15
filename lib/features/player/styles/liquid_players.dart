@@ -34,6 +34,7 @@ import '../widgets/artwork_swipe_deck.dart';
 import '../now_playing_actions.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import '../visualizer_screen.dart';
+import '../../settings/settings_screen.dart' show HrirSettingsPage;
 
 String _fmt(Duration d) {
   final m = d.inMinutes;
@@ -1812,6 +1813,14 @@ class _LiquidPlayerMenuButton extends StatelessWidget {
           icon: const Icon(CupertinoIcons.moon_zzz),
           onTap: () => showSleepTimerSheet(context),
         ),
+        if (!kIsWeb)
+          GlassMenuItem(
+            title: 'Immersive 3D Audio',
+            icon: const Icon(Icons.surround_sound_outlined),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const HrirSettingsPage()),
+            ),
+          ),
       ],
     );
   }

@@ -1297,75 +1297,200 @@ class YtMusicInnerTube {
     return found;
   }
 
+  static const String _directWebUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0';
+
   static const List<Map<String, dynamic>> _directPlayerClients = [
     {
-      'clientName': 'ANDROID_VR',
-      'clientVersion': '1.60.19',
-      'clientId': '28',
-      'apiKey': 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
+      'name': 'VISIONOS',
+      'version': '1.04',
+      'id': '101',
+      'origin': 'https://www.youtube.com',
+      'ownVisitorId': true,
       'userAgent':
-          'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+          'com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)',
       'clientContext': {
-        'clientName': 'ANDROID_VR',
-        'clientVersion': '1.60.19',
-        'deviceMake': 'Oculus',
-        'deviceModel': 'Quest 3',
-        'osName': 'Android',
-        'osVersion': '12L',
-        'androidSdkVersion': '32',
+        'clientName': 'VISIONOS',
+        'clientVersion': '1.04',
+        'gl': 'US',
+        'hl': 'en',
+        'clientScreen': 'WATCH',
+        'utcOffsetMinutes': 0,
+        'platform': 'MOBILE',
+        'osName': 'visionOS',
+        'osVersion': '26.6.0.23O770',
+        'deviceMake': 'Apple',
+        'deviceModel': 'RealityDevice17,1',
       },
     },
     {
-      'clientName': 'IOS',
-      'clientVersion': '19.45.4',
-      'clientId': '5',
-      'apiKey': 'AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc',
+      'name': 'IOS',
+      'version': '21.03.3',
+      'id': '5',
+      'origin': 'https://music.youtube.com',
+      'ownVisitorId': false,
       'userAgent':
-          'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)',
+          'com.google.ios.youtube/21.03.3 (iPad7,6; U; CPU iPadOS 17_7_10 like Mac OS X; en-US)',
       'clientContext': {
         'clientName': 'IOS',
-        'clientVersion': '19.45.4',
+        'clientVersion': '21.03.3',
+        'gl': 'US',
+        'hl': 'en',
+        'osName': 'iPadOS',
+        'osVersion': '17.7.10.21H450',
         'deviceMake': 'Apple',
-        'platform': 'MOBILE',
-        'osName': 'iPhone',
-        'osVersion': '18.1.0.22B83',
-        'deviceModel': 'iPhone16,2',
+        'deviceModel': 'iPad7,6',
       },
     },
   ];
 
-  /// Resolves direct audio-only `adaptiveFormats` via a single InnerTube
-  /// `/player` POST per client (avoiding watch HTML and `base.js` downloads).
+  String? _sharedVisitorData;
+  final Map<String, String> _ownVisitorIds = {};
+
+  Future<String?> _ensureSharedVisitorData() async {
+    if (_sharedVisitorData != null) return _sharedVisitorData;
+    try {
+      final resp = await _client
+          .get(
+            Uri.parse('https://music.youtube.com/sw.js_data'),
+            headers: const {'User-Agent': _directWebUa},
+          )
+          .timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 200 && resp.body.length > 5) {
+        final decoded = jsonDecode(resp.body.substring(5));
+        if (decoded is List && decoded.isNotEmpty) {
+          final first = decoded[0];
+          if (first is List && first.length > 2 && first[2] is List) {
+            for (final item in first[2] as List) {
+              if (item is String &&
+                  (item.startsWith('Cgt') || item.startsWith('Cgs'))) {
+                _sharedVisitorData = item;
+                return item;
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String?> _visitorForClient(Map<String, dynamic> cfg) async {
+    if (cfg['ownVisitorId'] != true) {
+      return _ensureSharedVisitorData();
+    }
+    final name = cfg['name'] as String;
+    if (_ownVisitorIds.containsKey(name)) return _ownVisitorIds[name];
+    try {
+      final resp = await _postDirectPlayer(
+        cfg,
+        'visitor_id',
+        {'context': {'client': Map<String, dynamic>.from(cfg['clientContext'] as Map)}},
+        visitorData: null,
+      );
+      final v = resp?['responseContext']?['visitorData']?.toString();
+      if (v != null && v.isNotEmpty) {
+        _ownVisitorIds[name] = v;
+        return v;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> _postDirectPlayer(
+    Map<String, dynamic> cfg,
+    String endpoint,
+    Map<String, dynamic> body, {
+    required String? visitorData,
+  }) async {
+    final clientCtx = Map<String, dynamic>.from(cfg['clientContext'] as Map);
+    if (visitorData != null && visitorData.isNotEmpty) {
+      clientCtx['visitorData'] = visitorData;
+    }
+    final payload = {...body, 'context': {'client': clientCtx}};
+    final headers = <String, String>{
+      'User-Agent': cfg['userAgent'] as String,
+      'X-Youtube-Client-Name': cfg['id'] as String,
+      'X-Youtube-Client-Version': cfg['version'] as String,
+      'Content-Type': 'application/json',
+      if (visitorData != null && visitorData.isNotEmpty)
+        'X-Goog-Visitor-Id': visitorData,
+    };
+    final resp = await _client
+        .post(
+          Uri.parse('${cfg['origin']}/youtubei/v1/$endpoint?prettyPrint=false'),
+          headers: headers,
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 6));
+    if (resp.statusCode != 200) return null;
+    final decoded = jsonDecode(resp.body);
+    return decoded is Map<String, dynamic> ? decoded : null;
+  }
+
+  Future<bool> _servesWholeSong(
+    String url,
+    String userAgent,
+    int? contentLength,
+  ) async {
+    final sizeKnown = contentLength != null && contentLength > 1;
+    final byte = sizeKnown ? contentLength - 1 : 2 * 1024 * 1024;
+    try {
+      final resp = await _client
+          .get(
+            Uri.parse(url),
+            headers: {
+              'User-Agent': userAgent,
+              'Range': 'bytes=$byte-$byte',
+            },
+          )
+          .timeout(const Duration(seconds: 6));
+      return (resp.statusCode >= 200 && resp.statusCode < 300) ||
+          (!sizeKnown && resp.statusCode == 416);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Direct InnerTube stream resolution (`VISIONOS` -> `IOS`) with
+  /// `visitorData` minting, bot-check retry, and tail `Range` verification.
   Future<({List<Map<String, dynamic>> formats, String userAgent})?>
       fetchDirectAudioStreams(String videoId) async {
     if (kIsWeb) return null;
     for (final cfg in _directPlayerClients) {
       try {
         final ua = cfg['userAgent'] as String;
-        final resp = await _client
-            .post(
-              Uri.parse(
-                  'https://www.youtube.com/youtubei/v1/player?key=${cfg['apiKey']}&prettyPrint=false'),
-              headers: {
-                'User-Agent': ua,
-                'X-Youtube-Client-Name': cfg['clientId'] as String,
-                'X-Youtube-Client-Version': cfg['clientVersion'] as String,
-                'Content-Type': 'application/json',
-              },
-              body: jsonEncode({
-                'videoId': videoId,
-                'context': {'client': cfg['clientContext']},
-                'contentCheckOk': true,
-                'racyCheckOk': true,
-              }),
-            )
-            .timeout(const Duration(seconds: 5));
-        if (resp.statusCode != 200) continue;
-        final data = jsonDecode(resp.body);
-        if (data is! Map<String, dynamic>) continue;
-        final status = data['playabilityStatus']?['status']?.toString();
-        if (status != null && status != 'OK') continue;
-        final adaptive = data['streamingData']?['adaptiveFormats'];
+        var visitor = await _visitorForClient(cfg);
+        var data = await _postDirectPlayer(
+          cfg,
+          'player',
+          {'videoId': videoId, 'contentCheckOk': true, 'racyCheckOk': true},
+          visitorData: visitor,
+        );
+        var status = data?['playabilityStatus']?['status']?.toString();
+        var reason =
+            data?['playabilityStatus']?['reason']?.toString().toLowerCase() ?? '';
+        if (status != 'OK' &&
+            (reason.contains('not a bot') ||
+                reason.contains('login_required') ||
+                status == 'LOGIN_REQUIRED')) {
+          if (cfg['ownVisitorId'] == true) {
+            _ownVisitorIds.remove(cfg['name']);
+          } else {
+            _sharedVisitorData = null;
+          }
+          visitor = await _visitorForClient(cfg);
+          data = await _postDirectPlayer(
+            cfg,
+            'player',
+            {'videoId': videoId, 'contentCheckOk': true, 'racyCheckOk': true},
+            visitorData: visitor,
+          );
+          status = data?['playabilityStatus']?['status']?.toString();
+        }
+        if (status != 'OK') continue;
+
+        final adaptive = data?['streamingData']?['adaptiveFormats'];
         if (adaptive is! List) continue;
         final audioFormats = <Map<String, dynamic>>[];
         for (final item in adaptive) {
@@ -1376,11 +1501,18 @@ class YtMusicInnerTube {
             audioFormats.add(item);
           }
         }
-        if (audioFormats.isNotEmpty) {
-          return (formats: audioFormats, userAgent: ua);
-        }
+        if (audioFormats.isEmpty) continue;
+
+        final sample = audioFormats.first;
+        final sampleUrl = sample['url']?.toString() ?? '';
+        final sampleLen =
+            int.tryParse(sample['contentLength']?.toString() ?? '');
+        final ok = await _servesWholeSong(sampleUrl, ua, sampleLen);
+        if (!ok) continue;
+
+        return (formats: audioFormats, userAgent: ua);
       } catch (e) {
-        print('[YtMusicInnerTube] Direct player ${cfg['clientName']} failed: $e');
+        print('[YtMusicInnerTube] Direct ${cfg['name']} failed: $e');
       }
     }
     return null;

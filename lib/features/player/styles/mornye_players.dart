@@ -31,6 +31,7 @@ import '../now_playing_actions.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import '../player_seekbar.dart';
 import '../visualizer_screen.dart';
+import '../../settings/settings_screen.dart' show HrirSettingsPage;
 
 String? _mornyePlayingAddonName(
     BuildContext context, AudioPlayerService player, Track track) {
@@ -744,6 +745,11 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                             openCastOutputSwitcher(context);
                           } else if (value == 'sleep_timer') {
                             showSleepTimerSheet(context);
+                          } else if (value == 'binaural') {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) => const HrirSettingsPage()),
+                            );
                           }
                         },
                         itemBuilder: (ctx) {
@@ -781,6 +787,18 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                                 ],
                               ),
                             ),
+                            if (!kIsWeb)
+                              const PopupMenuItem(
+                                value: 'binaural',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.surround_sound_outlined,
+                                        size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Immersive 3D Audio'),
+                                  ],
+                                ),
+                              ),
                             PopupMenuItem(
                               value: 'radio',
                               child: Row(
@@ -1335,6 +1353,12 @@ class _MornyeDesktopFullscreenPlayerState
                                       openCastOutputSwitcher(context);
                                     } else if (value == 'sleep_timer') {
                                       showSleepTimerSheet(context);
+                                    } else if (value == 'binaural') {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                            builder: (_) =>
+                                                const HrirSettingsPage()),
+                                      );
                                     }
                                   },
                                   itemBuilder: (ctx) {
@@ -1377,6 +1401,20 @@ class _MornyeDesktopFullscreenPlayerState
                                           ],
                                         ),
                                       ),
+                                      if (!kIsWeb)
+                                        const PopupMenuItem(
+                                          value: 'binaural',
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                  Icons
+                                                      .surround_sound_outlined,
+                                                  size: 18),
+                                              SizedBox(width: 10),
+                                              Text('Immersive 3D Audio'),
+                                            ],
+                                          ),
+                                        ),
                                       if (canDownloadTrack(ctx, track))
                                         PopupMenuItem(
                                           value: 'download',

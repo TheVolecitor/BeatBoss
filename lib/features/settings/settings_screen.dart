@@ -1815,6 +1815,19 @@ class _GeneralSettingsPage extends StatelessWidget {
           title: s.playbackSection,
           isDark: isDark,
           children: [
+            if (!kIsWeb)
+              _SettingsNavRow(
+                icon: Icons.surround_sound_outlined,
+                title: 'Immersive 3D Audio',
+                subtitle: settings.bitPerfectMode
+                    ? s.bypassedBitPerfect
+                    : 'Binaural Convolver · ${settings.hrirEnabled ? '${s.onLabel} (${settings.hrirName ?? 'oal_dflt.wav'})' : s.offLabel}',
+                isDark: isDark,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HrirSettingsPage()),
+                ),
+              ),
             ListTile(
               leading: const Icon(Icons.bolt),
               title: Text(s.instantTrackSwitching),
@@ -1918,21 +1931,6 @@ class _GeneralSettingsPage extends StatelessWidget {
                 onChanged: (val) => settings.setPodcastForwardSeconds(val),
               ),
             ),
-            if (!kIsWeb)
-              _SettingsNavRow(
-                icon: Icons.surround_sound_outlined,
-                title: 'Binaural Convolver (HRIR)',
-                subtitle: settings.bitPerfectMode
-                    ? s.bypassedBitPerfect
-                    : (settings.hrirEnabled
-                        ? '${s.onLabel} · ${settings.hrirName ?? 'oal_dflt.wav'}'
-                        : s.offLabel),
-                isDark: isDark,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const _HrirSettingsPage()),
-                ),
-              ),
           ],
         ),
         if (!kIsWeb) ...[
@@ -3992,14 +3990,14 @@ class _EqualizerSettingsPage extends StatelessWidget {
 
 // ========== BINAURAL CONVOLVER (HRIR) SUBPAGE ==========
 
-class _HrirSettingsPage extends StatefulWidget {
-  const _HrirSettingsPage();
+class HrirSettingsPage extends StatefulWidget {
+  const HrirSettingsPage({super.key});
 
   @override
-  State<_HrirSettingsPage> createState() => _HrirSettingsPageState();
+  State<HrirSettingsPage> createState() => _HrirSettingsPageState();
 }
 
-class _HrirSettingsPageState extends State<_HrirSettingsPage> {
+class _HrirSettingsPageState extends State<HrirSettingsPage> {
   List<HrirInfo> _installed = const [];
   bool _loading = true;
 

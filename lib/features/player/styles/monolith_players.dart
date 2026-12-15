@@ -15,6 +15,7 @@ import '../../../core/services/settings_service.dart';
 import '../../../core/services/web_pip.dart';
 import '../../../core/theme/monolith_theme.dart';
 import '../../lyrics/lyrics_screen.dart';
+import '../../settings/settings_screen.dart' show HrirSettingsPage;
 import '../../queue/queue_list.dart';
 import '../../queue/queue_screen.dart';
 import '../../queue/queue_widgets.dart';
@@ -2168,6 +2169,11 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
           case 'sleep_timer':
             showSleepTimerSheet(context);
             break;
+          case 'binaural':
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const HrirSettingsPage()),
+            );
+            break;
         }
       },
       itemBuilder: (ctx) {
@@ -2263,6 +2269,17 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
               ],
             ),
           ),
+          if (!kIsWeb)
+            const PopupMenuItem(
+              value: 'binaural',
+              child: Row(
+                children: [
+                  Icon(Icons.surround_sound_outlined, size: 18),
+                  SizedBox(width: 10),
+                  Text('Immersive 3D Audio'),
+                ],
+              ),
+            ),
         ];
       },
     );

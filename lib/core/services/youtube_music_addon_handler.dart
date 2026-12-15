@@ -177,11 +177,34 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
   }
 
   static final _ytIdRe = RegExp(r'^[0-9A-Za-z_-]{11}$');
-  static const Map<String, String> _clientUserAgents = {
-    'VISION_OS':
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
-    'WEB_MUSIC': 'Mozilla/5.0',
-  };
+
+  /// Returns the YouTube Music video ID when [track] belongs to YTM, or when a
+  /// track without non-YTM artwork is actively streaming via (or resolved from) YTM.
+  static String? resolveVideoId(
+    Track track, {
+    String? providerAddonId,
+    String? resolvedAddonTrackId,
+  }) {
+    final isNativeYtm = track.addonId == addonId;
+    if (!isNativeYtm) {
+      final existingCover = track.albumCover?.trim() ?? '';
+      final hasNonYtmCover = existingCover.isNotEmpty &&
+          !existingCover.contains('i.ytimg.com') &&
+          !existingCover.contains('lh3.googleusercontent.com') &&
+          !existingCover.contains('yt3.ggpht.com') &&
+          !existingCover.contains('lh3.ggpht.com') &&
+          !existingCover.contains('yt3.googleusercontent.com');
+      if (hasNonYtmCover) return null;
+      final allowViaImported = track.addonId == 'imported';
+      if (providerAddonId != addonId && !allowViaImported) return null;
+    }
+    final candidate =
+        (resolvedAddonTrackId != null && resolvedAddonTrackId.isNotEmpty)
+            ? resolvedAddonTrackId
+            : (isNativeYtm ? track.id : track.addonTrackId);
+    if (candidate == null || !_ytIdRe.hasMatch(candidate)) return null;
+    return candidate;
+  }
 
   final Map<String, AddonStreamResult> _streamCache = {};
 
@@ -235,44 +258,24 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
     if (url.isEmpty) return null;
     final mime = selected['mimeType']?.toString() ?? '';
     final isOpus = mime.contains('webm') || mime.contains('opus');
-    final kbps = bitrateOf(selected) ~/ 1000;
+    final avgOrPeak = (selected['averageBitrate'] as num?)?.toInt() ??
+        bitrateOf(selected);
+    final rawKbps = avgOrPeak ~/ 1000;
+    const standardTiers = [48, 64, 96, 128, 160, 192, 256, 320];
+    final snappedKbps = rawKbps > 0
+        ? standardTiers.reduce(
+            (a, b) => (a - rawKbps).abs() <= (b - rawKbps).abs() ? a : b,
+          )
+        : 0;
     return AddonStreamResult(
       url: url,
       format: isOpus ? 'opus' : 'm4a',
-      quality: kbps > 0 ? '${kbps}kbps' : (isOpus ? 'Opus' : 'AAC'),
+      quality: snappedKbps > 0 ? '${snappedKbps}kbps' : (isOpus ? 'Opus' : 'AAC'),
       codec: isOpus ? 'opus' : 'aac',
       container: isOpus ? 'ogg' : 'mp4',
       manifest: 'none',
       headers: {'User-Agent': userAgent},
     );
-  }
-
-  /// Returns the YouTube Music video ID when [track] belongs to YTM, or when a
-  /// track without non-YTM artwork is actively streaming via (or resolved from) YTM.
-  static String? resolveVideoId(
-    Track track, {
-    String? providerAddonId,
-    String? resolvedAddonTrackId,
-  }) {
-    final isNativeYtm = track.addonId == addonId;
-    if (!isNativeYtm) {
-      final existingCover = track.albumCover?.trim() ?? '';
-      final hasNonYtmCover = existingCover.isNotEmpty &&
-          !existingCover.contains('i.ytimg.com') &&
-          !existingCover.contains('lh3.googleusercontent.com') &&
-          !existingCover.contains('yt3.ggpht.com') &&
-          !existingCover.contains('lh3.ggpht.com') &&
-          !existingCover.contains('yt3.googleusercontent.com');
-      if (hasNonYtmCover) return null;
-      final allowViaImported = track.addonId == 'imported';
-      if (providerAddonId != addonId && !allowViaImported) return null;
-    }
-    final candidate =
-        (resolvedAddonTrackId != null && resolvedAddonTrackId.isNotEmpty)
-            ? resolvedAddonTrackId
-            : (isNativeYtm ? track.id : track.addonTrackId);
-    if (candidate == null || !_ytIdRe.hasMatch(candidate)) return null;
-    return candidate;
   }
 
   @override
@@ -289,23 +292,23 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
       return cached;
     }
 
-    // Fast path: single InnerTube /player POST (no watch HTML or base.js fetch).
+    // Primary: direct InnerTube resolution (VISIONOS -> IOS + tail Range check).
     final direct = await _ytm.fetchDirectAudioStreams(trackId);
     if (direct != null) {
-      final result = _selectFromDirectFormats(
+      final res = _selectFromDirectFormats(
         direct.formats,
         userAgent: direct.userAgent,
         preferOpus: preferOpus,
         qualityPref: qualityPref,
       );
-      if (result != null) {
-        _streamCache[cacheKey] = result;
-        return result;
+      if (res != null) {
+        _streamCache[cacheKey] = res;
+        return res;
       }
     }
 
-    // Fallback to darttubefix if direct InnerTube yielded no unencrypted URLs.
-    for (final client in const ['VISION_OS', 'WEB_MUSIC']) {
+    // Fallback: older darttubefix client loop.
+    for (final client in const ['ANDROID_VR', 'IOS', 'VISION_OS', 'WEB_MUSIC']) {
       try {
         final yt = YouTube(
           'https://music.youtube.com/watch?v=$trackId',
@@ -339,18 +342,16 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
 
         final isOpus = selected.mimeType.contains('webm') ||
             selected.mimeType.contains('opus');
-        final ua = _clientUserAgents[client];
-        final result = AddonStreamResult(
+        final res = AddonStreamResult(
           url: selected.url,
           format: isOpus ? 'opus' : 'm4a',
           quality: selected.abr ?? (isOpus ? 'Opus' : 'AAC'),
           codec: isOpus ? 'opus' : 'aac',
           container: isOpus ? 'ogg' : 'mp4',
           manifest: 'none',
-          headers: ua != null ? {'User-Agent': ua} : null,
         );
-        _streamCache[cacheKey] = result;
-        return result;
+        _streamCache[cacheKey] = res;
+        return res;
       } catch (e) {
         print('[YouTubeMusicAddon] Client $client failed for $trackId: $e');
       }
