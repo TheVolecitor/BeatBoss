@@ -1,9 +1,19 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val isFdroidBuild: Boolean = (project.findProperty("dart-defines") as? String)
+    ?.split(",")
+    ?.any { encoded ->
+        runCatching {
+            String(Base64.getDecoder().decode(encoded), Charsets.UTF_8) == "FDROID=true"
+        }.getOrDefault(false)
+    } == true
 
 android {
     namespace = "com.example.beatboss"
@@ -31,6 +41,13 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    if (isFdroidBuild) {
+        sourceSets {
+            getByName("release").manifest.srcFile("src/fdroid/AndroidManifest.xml")
+            getByName("debug").manifest.srcFile("src/fdroid/AndroidManifest.xml")
         }
     }
 }

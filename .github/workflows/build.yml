@@ -135,6 +135,15 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Restore Android Signing Keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          fi
+
       - name: Build Split & Universal APKs
         run: |
           flutter build apk --release --split-per-abi

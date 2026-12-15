@@ -392,7 +392,8 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ),
                   if (!kIsWeb) ...[
-                    Builder(
+                    if (!UpdateService.isFdroid)
+                      Builder(
                       builder: (context) {
                         final updater = context.watch<UpdateService>();
                         final available = updater.availableUpdate;

@@ -184,8 +184,8 @@ bool ExtractAssetsTo(const std::wstring& outPath) {
 
 void ShowLicenseDialog(HWND parent) {
   HRSRC res = ::FindResourceW(nullptr, MAKEINTRESOURCEW(101), RT_RCDATA);
-  std::wstring msg = L"BeatBoss is licensed under CC BY-NC 4.0.\n"
-                     L"https://creativecommons.org/licenses/by-nc/4.0/";
+  std::wstring msg = L"BeatBoss is licensed under the GNU Affero General Public License v3.0 (AGPLv3).\n"
+                     L"https://www.gnu.org/licenses/agpl-3.0.html";
   if (res) {
     HGLOBAL loaded = ::LoadResource(nullptr, res);
     DWORD size = ::SizeofResource(nullptr, res);
@@ -198,7 +198,7 @@ void ShowLicenseDialog(HWND parent) {
       }
     }
   }
-  ::MessageBoxW(parent, msg.c_str(), L"BeatBoss License (CC BY-NC 4.0)",
+  ::MessageBoxW(parent, msg.c_str(), L"BeatBoss License (AGPLv3)",
                 MB_OK | MB_ICONINFORMATION);
 }
 
@@ -487,7 +487,7 @@ void Render(HDC hdc) {
                  L".bbdat & .bbplugin");
 
     DrawCheckbox(g, smallFont, LicenseCheckRect(), g_state.licenseAccepted,
-                 L"Accept CC BY-NC 4.0 License");
+                 L"Accept AGPLv3 License");
 
     SolidBrush linkBrush(g_state.hoverLicenseLink ? Color(255, 110, 238, 155)
                                                 : Color(255, 74, 222, 128));

@@ -1,7 +1,7 @@
 #include <windows.h>
 
 IDI_APPICON ICON "..\\runner\\resources\\app_icon.ico"
-101 RCDATA "..\\installer\\LICENSE_CC_BY_NC_4.0.txt"
+101 RCDATA "..\\installer\\LICENSE_AGPLv3.txt"
 103 RCDATA "..\\..\\assets\\icon.png"
 104 RCDATA "fonts\\Outfit-Regular.ttf"
 105 RCDATA "fonts\\Outfit-Bold.ttf"

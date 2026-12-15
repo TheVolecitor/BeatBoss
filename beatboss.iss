@@ -21,7 +21,7 @@ OutputDir=installer
 OutputBaseFilename=BeatBoss-win64-{#MyAppVersion}
 SetupIconFile=windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-LicenseFile=windows\installer\LICENSE_CC_BY_NC_4.0.txt
+LicenseFile=windows\installer\LICENSE_AGPLv3.txt
 WizardImageFile=windows\installer\wizard_sidebar.bmp
 WizardSmallImageFile=windows\installer\wizard_small.bmp
 WizardStyle=modern
@@ -38,9 +38,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Messages]
 SetupWindowTitle={#MyAppName} {#MyAppVersion} Setup
 WelcomeLabel1=Welcome to {#MyAppName}
-WelcomeLabel2=You are about to install {#MyAppName} {#MyAppVersion} — a fast, modular music player with libmpv audio, themes, plugins, and lyrics card exports.%n%nClick Next to review the CC BY-NC 4.0 license and customize your setup.
-LicenseLabel=License Agreement (CC BY-NC 4.0)
-LicenseLabel3=Please read the Creative Commons Attribution-NonCommercial 4.0 license below before continuing.
+WelcomeLabel2=You are about to install {#MyAppName} {#MyAppVersion} — a fast, modular music player with libmpv audio, themes, plugins, and lyrics card exports.%n%nClick Next to review the GNU AGPLv3 license and customize your setup.
+LicenseLabel=License Agreement (AGPLv3)
+LicenseLabel3=Please read the GNU Affero General Public License v3.0 (AGPLv3) below before continuing.
 FinishedHeadingLabel={#MyAppName} is Ready
 FinishedLabel=Setup has finished installing {#MyAppName} {#MyAppVersion} on your computer. Launch it now to start listening.
 

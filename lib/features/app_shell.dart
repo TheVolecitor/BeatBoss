@@ -80,6 +80,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _checkForUpdatesOnStartup() async {
+    if (UpdateService.isFdroid) return;
     await Future<void>.delayed(const Duration(seconds: 2));
     if (!mounted) return;
     final updateService = context.read<UpdateService>();

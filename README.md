@@ -8,7 +8,7 @@
 <p>
   <a href="https://github.com/TheVolecitor/BeatBoss/releases"><img src="https://img.shields.io/github/v/release/TheVolecitor/BeatBoss?style=for-the-badge&color=1DB954&label=Release" alt="Latest Release" /></a>
   <a href="https://github.com/TheVolecitor/BeatBoss/stargazers"><img src="https://img.shields.io/github/stars/TheVolecitor/BeatBoss?style=for-the-badge&color=2b2d30&label=Stars" alt="GitHub Stars" /></a>
-  <a href="#license"><img src="https://img.shields.io/badge/License-CC%20BY--NC%204.0-2b2d30?style=for-the-badge" alt="License: CC BY-NC 4.0" /></a>
+  <a href="#license"><img src="https://img.shields.io/badge/License-AGPLv3-2b2d30?style=for-the-badge" alt="License: AGPLv3" /></a>
 </p>
 <p>
   <img src="https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter" />
@@ -177,7 +177,7 @@ Read [ADDONS.md](ADDONS.md) for server-side HTTP addons or [PLUGINS.md](PLUGINS.
 
 ## License
 
-Licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). You are free to use, edit, and share the code for non-commercial purposes as long as proper credit is given.
+Licensed under the [GNU Affero General Public License v3.0 (AGPLv3)](LICENSE). You are free to use, modify, and redistribute the software under the terms of the AGPLv3.
 
 ## Disclaimer
 

@@ -54,6 +54,7 @@ class AppUpdateInfo {
 }
 
 class UpdateService extends ChangeNotifier {
+  static const bool isFdroid = bool.fromEnvironment('FDROID', defaultValue: false);
   static const String currentVersion = '2.0.7';
   static const String manifestUrl =
       'https://beatboss.thevolecitor.qzz.io/version.js';
@@ -140,7 +141,7 @@ class UpdateService extends ChangeNotifier {
     bool force = false,
     bool silent = true,
   }) async {
-    if (kIsWeb) return null;
+    if (kIsWeb || isFdroid) return null;
     if (!force && _startupChecked) return _availableUpdate;
     if (!force) _startupChecked = true;
 
