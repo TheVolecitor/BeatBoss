@@ -329,12 +329,12 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then
             EXTRA_FLAGS="--prerelease"
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber -R "${{ github.repository }}"
             if [ "$PRERELEASE" = "true" ]; then
-              gh release edit "$TAG" --prerelease
+              gh release edit "$TAG" --prerelease -R "${{ github.repository }}"
             fi
           else
-            gh release create "$TAG" release-assets/* --title "BeatBoss $TAG" --generate-notes $EXTRA_FLAGS
+            gh release create "$TAG" release-assets/* --title "BeatBoss $TAG" --generate-notes $EXTRA_FLAGS -R "${{ github.repository }}"
           fi
 
