@@ -443,7 +443,6 @@ class _SmoothScrollBehavior extends MaterialScrollBehavior {
 
   @override
   Set<PointerDeviceKind> get dragDevices => const {
-        PointerDeviceKind.mouse,
         PointerDeviceKind.touch,
         PointerDeviceKind.stylus,
         PointerDeviceKind.trackpad,

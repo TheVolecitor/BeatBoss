@@ -196,6 +196,7 @@ class AudioPlayerService with ChangeNotifier {
         _listenBrainzService = listenBrainzService,
         _discordRpcService = discordRpcService,
         _settingsService = settingsService {
+    _volume = _handler.volume;
     _lastDiscordPrefsKey = _discordPrefsSignature();
     _settingsService?.addListener(_onSettingsChanged);
     _init();
@@ -796,7 +797,7 @@ class AudioPlayerService with ChangeNotifier {
       if (next.inSeconds <= 10) {
         _preSleepFadeVolume ??= _volume;
         final faded = _preSleepFadeVolume! * (next.inSeconds / 10.0);
-        unawaited(_handler.setVolume(faded.clamp(0.0, 1.0)));
+        unawaited(_handler.setVolume(faded.clamp(0.0, 1.0), persist: false));
       }
       notifyListeners();
     });

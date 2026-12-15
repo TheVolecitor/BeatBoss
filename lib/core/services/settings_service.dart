@@ -118,6 +118,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyDiscordShowAddonName = 'discord_show_addon_name';
   static const String _keyDiscordTimerMode = 'discord_timer_mode';
   static const String _keyDiscordShowAlbum = 'discord_show_album';
+  static const String _keyPlayerVolume = 'player_volume';
   static const String _keyDiscordShowCoverArt = 'discord_show_cover_art';
   static const String _keyDiscordShowPauseState = 'discord_show_pause_state';
   static const String _keyDiscordClearOnPause = 'discord_clear_on_pause';
@@ -1428,6 +1429,16 @@ class SettingsService extends ChangeNotifier {
   Future<void> setLibrarySectionOrder(List<String> order) async {
     await _box.put(_keyLibrarySectionOrder, order);
     notifyListeners();
+  }
+
+  double get playerVolume {
+    final raw = _box.get(_keyPlayerVolume);
+    if (raw is num) return raw.toDouble().clamp(0.0, 1.0);
+    return (PlatformHelper.isAndroid || PlatformHelper.isIOS) ? 1.0 : 0.8;
+  }
+
+  Future<void> setPlayerVolume(double volume) async {
+    await _box.put(_keyPlayerVolume, volume.clamp(0.0, 1.0));
   }
 }
 

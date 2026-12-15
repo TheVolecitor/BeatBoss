@@ -177,6 +177,75 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
   }
 
   static final _ytIdRe = RegExp(r'^[0-9A-Za-z_-]{11}$');
+  static const Map<String, String> _clientUserAgents = {
+    'VISION_OS':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+    'WEB_MUSIC': 'Mozilla/5.0',
+  };
+
+  final Map<String, AddonStreamResult> _streamCache = {};
+
+  bool _isCacheValid(AddonStreamResult cached) {
+    final exp = Uri.tryParse(cached.url)?.queryParameters['expire'];
+    if (exp == null) return false;
+    final expSec = int.tryParse(exp);
+    if (expSec == null) return false;
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    return expSec - nowSec > 120;
+  }
+
+  AddonStreamResult? _selectFromDirectFormats(
+    List<Map<String, dynamic>> formats, {
+    required String userAgent,
+    required bool preferOpus,
+    required String qualityPref,
+  }) {
+    int bitrateOf(Map<String, dynamic> f) =>
+        (f['bitrate'] as num?)?.toInt() ??
+        (f['averageBitrate'] as num?)?.toInt() ??
+        0;
+
+    List<Map<String, dynamic>> byMime(String token) => formats
+        .where((f) => (f['mimeType']?.toString() ?? '').contains(token))
+        .toList()
+      ..sort((a, b) => bitrateOf(a).compareTo(bitrateOf(b)));
+
+    Map<String, dynamic>? selected;
+    if (preferOpus) {
+      final opusList = byMime('webm');
+      if (opusList.isNotEmpty) selected = opusList.last;
+    }
+    if (selected == null) {
+      final mp4List = byMime('mp4');
+      if (mp4List.isNotEmpty) selected = mp4List.last;
+    }
+    if (qualityPref == 'medium' && formats.isNotEmpty) {
+      final sorted = List<Map<String, dynamic>>.from(formats)
+        ..sort((a, b) => bitrateOf(a).compareTo(bitrateOf(b)));
+      selected = sorted.firstWhere(
+        (f) => bitrateOf(f) >= 96000,
+        orElse: () => sorted.last,
+      );
+    }
+    selected ??= (List<Map<String, dynamic>>.from(formats)
+          ..sort((a, b) => bitrateOf(a).compareTo(bitrateOf(b))))
+        .last;
+
+    final url = selected['url']?.toString() ?? '';
+    if (url.isEmpty) return null;
+    final mime = selected['mimeType']?.toString() ?? '';
+    final isOpus = mime.contains('webm') || mime.contains('opus');
+    final kbps = bitrateOf(selected) ~/ 1000;
+    return AddonStreamResult(
+      url: url,
+      format: isOpus ? 'opus' : 'm4a',
+      quality: kbps > 0 ? '${kbps}kbps' : (isOpus ? 'Opus' : 'AAC'),
+      codec: isOpus ? 'opus' : 'aac',
+      container: isOpus ? 'ogg' : 'mp4',
+      manifest: 'none',
+      headers: {'User-Agent': userAgent},
+    );
+  }
 
   /// Returns the YouTube Music video ID when [track] belongs to YTM, or when a
   /// track without non-YTM artwork is actively streaming via (or resolved from) YTM.
@@ -213,9 +282,30 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
     final preferOpus =
         stored['preferOpus'] == true || stored['preferOpus']?.toString() == 'true';
     final qualityPref = stored['audioQuality']?.toString() ?? 'best';
+    final cacheKey = '$trackId|$qualityPref|$preferOpus';
 
-    // Try clients known to yield direct non-SABR audio-only streams.
-    for (final client in const ['ANDROID_VR', 'IOS', 'VISION_OS', 'WEB_MUSIC']) {
+    final cached = _streamCache[cacheKey];
+    if (cached != null && _isCacheValid(cached)) {
+      return cached;
+    }
+
+    // Fast path: single InnerTube /player POST (no watch HTML or base.js fetch).
+    final direct = await _ytm.fetchDirectAudioStreams(trackId);
+    if (direct != null) {
+      final result = _selectFromDirectFormats(
+        direct.formats,
+        userAgent: direct.userAgent,
+        preferOpus: preferOpus,
+        qualityPref: qualityPref,
+      );
+      if (result != null) {
+        _streamCache[cacheKey] = result;
+        return result;
+      }
+    }
+
+    // Fallback to darttubefix if direct InnerTube yielded no unencrypted URLs.
+    for (final client in const ['VISION_OS', 'WEB_MUSIC']) {
       try {
         final yt = YouTube(
           'https://music.youtube.com/watch?v=$trackId',
@@ -249,14 +339,18 @@ class YouTubeMusicAddonHandler extends UserAddonHandler {
 
         final isOpus = selected.mimeType.contains('webm') ||
             selected.mimeType.contains('opus');
-        return AddonStreamResult(
+        final ua = _clientUserAgents[client];
+        final result = AddonStreamResult(
           url: selected.url,
           format: isOpus ? 'opus' : 'm4a',
           quality: selected.abr ?? (isOpus ? 'Opus' : 'AAC'),
           codec: isOpus ? 'opus' : 'aac',
           container: isOpus ? 'ogg' : 'mp4',
           manifest: 'none',
+          headers: ua != null ? {'User-Agent': ua} : null,
         );
+        _streamCache[cacheKey] = result;
+        return result;
       } catch (e) {
         print('[YouTubeMusicAddon] Client $client failed for $trackId: $e');
       }

@@ -167,6 +167,7 @@ class AppAudioHandler {
   bool _isCrossfading = false;
   bool _isPreparingCrossfade = false;
   double _userVolume = (PlatformHelper.isAndroid || PlatformHelper.isIOS) ? 1.0 : 0.8;
+  double get volume => _userVolume;
 
   Player? _gaplessPlayer;
   String? _gaplessTrackId;
@@ -380,6 +381,7 @@ class AppAudioHandler {
         _addonService = addonService,
         _settingsService = settingsService,
         _streamCache = streamCache {
+    _userVolume = _settingsService.playerVolume;
     _settingsService.addListener(_onSettingsChanged);
     _homeWidget.setCommandHandler((cmd) {
       switch (cmd) {
@@ -1035,8 +1037,11 @@ class AppAudioHandler {
     await seek(target);
   }
 
-  Future<void> setVolume(double volume) async {
+  Future<void> setVolume(double volume, {bool persist = true}) async {
     _userVolume = volume.clamp(0.0, 1.0);
+    if (persist) {
+      unawaited(_settingsService.setPlayerVolume(_userVolume));
+    }
     if (!_isCrossfading && _playerInstance != null) {
       await _player.setVolume((_userVolume * 100.0).clamp(0.0, 100.0));
     }

@@ -1296,5 +1296,94 @@ class YtMusicInnerTube {
     walk(node);
     return found;
   }
+
+  static const List<Map<String, dynamic>> _directPlayerClients = [
+    {
+      'clientName': 'ANDROID_VR',
+      'clientVersion': '1.60.19',
+      'clientId': '28',
+      'apiKey': 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8',
+      'userAgent':
+          'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+      'clientContext': {
+        'clientName': 'ANDROID_VR',
+        'clientVersion': '1.60.19',
+        'deviceMake': 'Oculus',
+        'deviceModel': 'Quest 3',
+        'osName': 'Android',
+        'osVersion': '12L',
+        'androidSdkVersion': '32',
+      },
+    },
+    {
+      'clientName': 'IOS',
+      'clientVersion': '19.45.4',
+      'clientId': '5',
+      'apiKey': 'AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc',
+      'userAgent':
+          'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)',
+      'clientContext': {
+        'clientName': 'IOS',
+        'clientVersion': '19.45.4',
+        'deviceMake': 'Apple',
+        'platform': 'MOBILE',
+        'osName': 'iPhone',
+        'osVersion': '18.1.0.22B83',
+        'deviceModel': 'iPhone16,2',
+      },
+    },
+  ];
+
+  /// Resolves direct audio-only `adaptiveFormats` via a single InnerTube
+  /// `/player` POST per client (avoiding watch HTML and `base.js` downloads).
+  Future<({List<Map<String, dynamic>> formats, String userAgent})?>
+      fetchDirectAudioStreams(String videoId) async {
+    if (kIsWeb) return null;
+    for (final cfg in _directPlayerClients) {
+      try {
+        final ua = cfg['userAgent'] as String;
+        final resp = await _client
+            .post(
+              Uri.parse(
+                  'https://www.youtube.com/youtubei/v1/player?key=${cfg['apiKey']}&prettyPrint=false'),
+              headers: {
+                'User-Agent': ua,
+                'X-Youtube-Client-Name': cfg['clientId'] as String,
+                'X-Youtube-Client-Version': cfg['clientVersion'] as String,
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({
+                'videoId': videoId,
+                'context': {'client': cfg['clientContext']},
+                'contentCheckOk': true,
+                'racyCheckOk': true,
+              }),
+            )
+            .timeout(const Duration(seconds: 5));
+        if (resp.statusCode != 200) continue;
+        final data = jsonDecode(resp.body);
+        if (data is! Map<String, dynamic>) continue;
+        final status = data['playabilityStatus']?['status']?.toString();
+        if (status != null && status != 'OK') continue;
+        final adaptive = data['streamingData']?['adaptiveFormats'];
+        if (adaptive is! List) continue;
+        final audioFormats = <Map<String, dynamic>>[];
+        for (final item in adaptive) {
+          if (item is! Map<String, dynamic>) continue;
+          final mime = item['mimeType']?.toString() ?? '';
+          final url = item['url']?.toString() ?? '';
+          if (mime.startsWith('audio/') && url.isNotEmpty) {
+            audioFormats.add(item);
+          }
+        }
+        if (audioFormats.isNotEmpty) {
+          return (formats: audioFormats, userAgent: ua);
+        }
+      } catch (e) {
+        print('[YtMusicInnerTube] Direct player ${cfg['clientName']} failed: $e');
+      }
+    }
+    return null;
+  }
 }
 
