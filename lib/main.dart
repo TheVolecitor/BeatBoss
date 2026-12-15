@@ -73,6 +73,7 @@ void main() async {
 
     // Initialize mpv_audio_kit (required before creating any Player)
     if (!kIsWeb) {
+      PlatformHelper.registerLinuxFilePicker();
       PlatformHelper.ensureMpvConfig();
       MpvAudioKit.ensureInitialized();
     }

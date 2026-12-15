@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
+import 'linux_file_picker.dart';
 
 /// Native (dart:io) platform helpers — only compiled on native targets.
 class PlatformHelper {
@@ -55,6 +57,12 @@ class PlatformHelper {
   /// Read an environment variable, returns [fallback] if not set
   static String getEnv(String key, {String fallback = ''}) =>
       Platform.environment[key] ?? fallback;
+
+  static void registerLinuxFilePicker() {
+    if (Platform.isLinux) {
+      FilePicker.platform = LinuxFileSelectorPicker();
+    }
+  }
 
   /// Fallback Linux file picker using `zenity` or `kdialog` with
   /// `APPIMAGE_ORIG_LD_LIBRARY_PATH` restored so AppImage libs don't break
