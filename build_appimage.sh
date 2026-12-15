@@ -8,10 +8,7 @@ BUNDLE_DIR="build/linux/x64/release/bundle"
 
 [ -f "$ICON_SRC" ] || { echo "Error: $ICON_SRC not found."; exit 1; }
 
-# Ensure libmpv and tray indicator dev libs are installed in the build environment
-if ! ldconfig -p 2>/dev/null | grep -q "libmpv"; then
-  sudo apt-get update && sudo apt-get install -y libmpv-dev
-fi
+# Ensure tray indicator dev libs are installed in the build environment
 if ! pkg-config --exists ayatana-appindicator3-0.1 2>/dev/null && ! pkg-config --exists appindicator3-0.1 2>/dev/null; then
   sudo apt-get update && sudo apt-get install -y libayatana-appindicator3-dev
 fi
@@ -64,15 +61,15 @@ copy_non_system_deps() {
   done
 }
 
-# 3. Bundle libmpv and libayatana-appindicator3 shared libraries + non-system deps
-find /usr/lib -name "libmpv.so*" -exec cp -L {} AppDir/usr/bin/lib/ \; 2>/dev/null || true
-MPV_SO=$(find AppDir/usr/bin/lib -name "libmpv.so*" -type f | head -n 1 || true)
-[ -n "$MPV_SO" ] || { echo "Error: libmpv.so* not found after installing libmpv-dev."; exit 1; }
-copy_non_system_deps "$MPV_SO"
-
+# 3. Bundle libayatana-appindicator3 and recursively collect non-system deps
+# for the executable and all bundled plugin/native-asset .so files.
 find /usr/lib -name "libayatana-appindicator3.so*" -exec cp -L {} AppDir/usr/bin/lib/ \; 2>/dev/null || true
-for ind_so in AppDir/usr/bin/lib/libayatana-appindicator3.so*; do
-  copy_non_system_deps "$ind_so"
+
+copy_non_system_deps "AppDir/usr/bin/${APP_NAME}"
+for _pass in 1 2 3; do
+  for so_file in AppDir/usr/bin/lib/*.so*; do
+    copy_non_system_deps "$so_file"
+  done
 done
 
 # 4. Create .desktop file
@@ -98,19 +95,20 @@ exec "\$SELF_DIR/usr/bin/${APP_NAME}" "\$@"
 EOR
 chmod +x AppDir/AppRun
 
-# 6. Fetch appimagetool & pack AppImage
-if [ ! -f appimagetool-x86_64.AppImage ]; then
+# 6. Fetch appimagetool (in /tmp so it doesn't collide with output) & pack AppImage
+APPIMAGETOOL="/tmp/appimagetool-x86_64.AppImage"
+if [ ! -f "$APPIMAGETOOL" ]; then
   if command -v wget >/dev/null 2>&1; then
-    wget -q "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+    wget -q -O "$APPIMAGETOOL" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
   else
-    curl -fsSL -o appimagetool-x86_64.AppImage "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+    curl -fsSL -o "$APPIMAGETOOL" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
   fi
-  chmod +x appimagetool-x86_64.AppImage
+  chmod +x "$APPIMAGETOOL"
 fi
 
 rm -rf squashfs-root
-./appimagetool-x86_64.AppImage --appimage-extract >/dev/null
+"$APPIMAGETOOL" --appimage-extract >/dev/null
 ARCH=x86_64 ./squashfs-root/AppRun AppDir "${APP_NAME}-x86_64.AppImage"
 rm -rf squashfs-root
 
-echo "Done! Built ${APP_NAME}-x86_64.AppImage with bundled libmpv and libayatana-appindicator3"
+echo "Done! Built ${APP_NAME}-x86_64.AppImage"
