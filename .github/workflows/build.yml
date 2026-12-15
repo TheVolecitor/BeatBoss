@@ -78,6 +78,24 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Pre-extract audiotags Windows binary
+        shell: powershell
+        run: |
+          $pubCache = if ($env:PUB_CACHE) { $env:PUB_CACHE } else { "$env:LOCALAPPDATA\Pub\Cache" }
+          $dirs = Get-ChildItem -Path "$pubCache\hosted" -Directory -Recurse -Filter "audiotags-*" -ErrorAction SilentlyContinue
+          foreach ($d in $dirs) {
+            $winDir = Join-Path $d.FullName "windows"
+            if (Test-Path $winDir) {
+              $dll = Join-Path $winDir "audiotags.dll"
+              if (-not (Test-Path $dll)) {
+                $ver = ($d.Name -replace '^audiotags-', '').Split('+')[0]
+                $tgz = Join-Path $winDir "windows.tar.gz"
+                Invoke-WebRequest -Uri "https://github.com/erikas-taroza/audiotags/releases/download/v$ver/windows.tar.gz" -OutFile $tgz
+                tar -xzf $tgz -C $winDir
+              }
+            }
+          }
+
       - name: Build Windows Release
         run: flutter build windows --release
 
