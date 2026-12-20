@@ -186,9 +186,19 @@ If a track does not provide a `streamURL` in the search results, the app will ca
   "url": "https://server.com/stream.mp3",
   "format": "mp3",
   "quality": "320kbps",
-  "expiresAt": 1672531200
+  "expiresAt": 1672531200,
+  "headers": {
+    "Referer": "https://server.com/",
+    "Authorization": "Bearer example_token"
+  },
+  "decryptionKey": "optional_hex_key"
 }
 ```
+
+### Optional Stream Fields
+- `headers`: (Optional, Object) Custom HTTP request headers (`Map<String, String>`) sent when opening and caching the stream.
+  - Header values have CR, LF, `,`, and NUL characters stripped for `libmpv` compatibility.
+- `decryptionKey`: (Optional, String; alias: `decryption_key`) Passed to the demuxer as `demuxerLavfOptions: { "decryption_key": ... }` for encrypted streams.
 
 ---
 
