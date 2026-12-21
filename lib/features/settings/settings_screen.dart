@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/l10n/app_strings.dart';
@@ -32,6 +33,7 @@ import '../../core/theme/liquid_theme.dart';
 import '../../core/theme/monolith_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../player/widgets/sleep_timer_sheet.dart';
+import '../shared/qr_scanner_dialog.dart';
 import 'discord_login_screen.dart';
 import '../../core/utils/device_spec.dart';
 import '../../core/utils/platform_helper.dart';
@@ -3017,21 +3019,43 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
                 style: TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: codeCtrl,
-                textCapitalization: TextCapitalization.characters,
-                maxLength: 12,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 3,
-                ),
-                decoration: const InputDecoration(
-                  hintText: 'ABC123',
-                  counterText: '',
-                  border: OutlineInputBorder(),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: codeCtrl,
+                      textCapitalization: TextCapitalization.characters,
+                      maxLength: 12,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 3,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: 'ABC123',
+                        counterText: '',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  if (!kIsWeb &&
+                      (PlatformHelper.isAndroid ||
+                          PlatformHelper.isIOS ||
+                          PlatformHelper.isMacOS)) ...[
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      tooltip: 'Scan QR code',
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                      onPressed: () async {
+                        final scanned = await showPairingQrScanner(ctx);
+                        if (scanned != null && scanned.isNotEmpty) {
+                          codeCtrl.text = scanned;
+                        }
+                      },
+                    ),
+                  ],
+                ],
               ),
               const SizedBox(height: 8),
               CheckboxListTile(
@@ -3139,39 +3163,107 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
           dialogSetState = setState;
-          return AlertDialog(
-            title: const Text('Receive over Internet'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'On your other device, open Settings → Backup & Restore → Send over Internet (or visit beatboss-tv-sync.pages.dev) and enter:',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13),
-                ),
-                const SizedBox(height: 16),
-                SelectableText(
-                  code,
-                  style: const TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 6,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(status, style: const TextStyle(fontSize: 12.5)),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  dialogOpen = false;
-                  TvSyncService.instance.cancelWaiting();
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Cancel'),
+          final isMonolith =
+              context.read<SettingsService>().uiStyle == AppUiStyle.monolith;
+          final radius = isMonolith ? 0.0 : 18.0;
+          final theme = Theme.of(ctx);
+          final scheme = theme.colorScheme;
+          return Dialog(
+            backgroundColor: theme.dialogTheme.backgroundColor ?? theme.cardColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(radius),
+              side: BorderSide(
+                color: theme.dividerColor.withValues(alpha: 0.35),
               ),
-            ],
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isMonolith
+                                ? 'RECEIVE OVER INTERNET'
+                                : 'Receive over Internet',
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: isMonolith ? 1.0 : 0,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Scan the QR code with BeatBoss (Send over Internet) or open beatboss-tv-sync.pages.dev and enter:',
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.45,
+                              color: scheme.onSurface.withValues(alpha: 0.72),
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          Text(
+                            'PAIRING CODE',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.4,
+                              color: scheme.onSurface.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          SelectableText(
+                            code,
+                            style: TextStyle(
+                              fontSize: 38,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 5,
+                              color: scheme.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            status,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: scheme.onSurface.withValues(alpha: 0.65),
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          TextButton(
+                            onPressed: () {
+                              dialogOpen = false;
+                              TvSyncService.instance.cancelWaiting();
+                              Navigator.pop(ctx);
+                            },
+                            child: const Text('Cancel'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 28),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(isMonolith ? 0 : 14),
+                      ),
+                      child: QrImageView(
+                        data: 'https://beatboss-tv-sync.pages.dev?code=$code',
+                        version: QrVersions.auto,
+                        size: 204,
+                        backgroundColor: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           );
         },
       ),

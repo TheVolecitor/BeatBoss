@@ -78,6 +78,8 @@ dependencies:
   flutter_js: ^0.8.7
   archive: ^3.6.1
   voice_search: ^1.1.0
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^6.0.6
   # metadata_god: ^1.1.0
 
 dependency_overrides:

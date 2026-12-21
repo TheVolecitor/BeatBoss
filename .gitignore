@@ -32,7 +32,6 @@ lib/core/services/spotify_service.dart
 /dist/
 /installers/
 *.exe
-*.iss
 *.msi
 *.apk
 *.aab
