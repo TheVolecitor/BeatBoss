@@ -847,6 +847,7 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
   void initState() {
     super.initState();
     if (DeviceSpec.isTv) {
+      HardwareKeyboard.instance.addHandler(_onHardwareKey);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (!_focusTopEntry() && Navigator.canPop(context)) {
@@ -858,27 +859,106 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
 
   @override
   void dispose() {
+    if (DeviceSpec.isTv) {
+      HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    }
     _bodyScope.dispose();
     _backFocusNode.dispose();
     super.dispose();
   }
 
-  List<FocusNode> _sortedBodyCandidates() {
+  bool _onHardwareKey(KeyEvent event) {
+    if (!mounted || !DeviceSpec.isTv) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+
+    final key = event.logicalKey;
+    final isDown = key == LogicalKeyboardKey.arrowDown;
+    final isUp = key == LogicalKeyboardKey.arrowUp;
+    final isBack =
+        key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack;
+    if (!isDown && !isUp && !isBack) return false;
+
+    if (event is KeyUpEvent) {
+      // Swallow KeyUp for Up/Down on sliders so they never tick +1/-1.
+      final p = FocusManager.instance.primaryFocus;
+      final ctx = p?.context;
+      final isSlider = ctx != null &&
+          (ctx.widget is Slider ||
+              ctx.findAncestorWidgetOfExactType<Slider>() != null);
+      return isSlider && (isUp || isDown);
+    }
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+
+    if (isBack) {
+      if (Navigator.canPop(context)) {
+        Navigator.of(context).maybePop();
+        return true;
+      }
+      return false;
+    }
+
+    return _stepVertical(isDown: isDown);
+  }
+
+  bool _stepVertical({required bool isDown}) {
+    final primary = FocusManager.instance.primaryFocus;
+    final candidates = _orderedBodyCandidates();
+    final insideBody = primary != null &&
+        (primary == _bodyScope || primary.ancestors.contains(_bodyScope));
+
+    if (!insideBody) {
+      if (isDown && candidates.isNotEmpty) {
+        _focusNodeAndScroll(candidates.first);
+        return true;
+      }
+      return false;
+    }
+
+    if (candidates.isEmpty) return false;
+
+    final idx = candidates.indexWhere(
+      (n) => n == primary || primary.ancestors.contains(n),
+    );
+    if (idx == -1) {
+      if (isDown) {
+        _focusNodeAndScroll(candidates.first);
+      } else if (Navigator.canPop(context)) {
+        _backFocusNode.requestFocus();
+      } else {
+        _focusNodeAndScroll(candidates.first);
+      }
+      return true;
+    }
+
+    if (isDown) {
+      if (idx + 1 < candidates.length) {
+        _focusNodeAndScroll(candidates[idx + 1]);
+      }
+      return true;
+    }
+
+    // isUp
+    if (idx > 0) {
+      _focusNodeAndScroll(candidates[idx - 1]);
+      return true;
+    }
+    if (Navigator.canPop(context)) {
+      _backFocusNode.requestFocus();
+      return true;
+    }
+    return false;
+  }
+
+  /// Strict widget-tree order (zero geometry sorting, zero dancing/looping).
+  List<FocusNode> _orderedBodyCandidates() {
     final raw = _bodyScope.traversalDescendants
-        .where(
-            (n) => n.canRequestFocus && n is! FocusScopeNode && !n.rect.isEmpty)
+        .where((n) => n.canRequestFocus && n is! FocusScopeNode)
         .toList();
-    // Deduplicate nested nodes (keep outermost node when one contains another).
+    // Deduplicate nested nodes: keep outermost node when one contains another.
     final rawSet = raw.toSet();
-    final candidates = raw
+    return raw
         .where((n) => !n.ancestors.any((a) => rawSet.contains(a)))
         .toList();
-    candidates.sort((a, b) {
-      final dy = a.rect.center.dy.compareTo(b.rect.center.dy);
-      if (dy.abs() > 24) return dy;
-      return a.rect.left.compareTo(b.rect.left);
-    });
-    return candidates;
   }
 
   void _focusNodeAndScroll(FocusNode target) {
@@ -890,7 +970,7 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
           Scrollable.ensureVisible(
             ctx,
             alignment: 0.35,
-            duration: const Duration(milliseconds: 160),
+            duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
           );
         }
@@ -899,89 +979,13 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
   }
 
   bool _focusTopEntry() {
-    final candidates = _sortedBodyCandidates();
+    final candidates = _orderedBodyCandidates();
     if (candidates.isEmpty) return false;
     candidates.first.requestFocus();
     return true;
   }
 
   KeyEventResult _handleTvKey(FocusNode node, KeyEvent event) {
-    if (!DeviceSpec.isTv ||
-        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
-      return KeyEventResult.ignored;
-    }
-    // Never intercept keys when a dropdown/dialog route is open above this page.
-    if (ModalRoute.of(context)?.isCurrent != true) {
-      return KeyEventResult.ignored;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.escape ||
-        event.logicalKey == LogicalKeyboardKey.goBack) {
-      if (Navigator.canPop(context)) {
-        Navigator.of(context).maybePop();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-    final isDown = event.logicalKey == LogicalKeyboardKey.arrowDown;
-    final isUp = event.logicalKey == LogicalKeyboardKey.arrowUp;
-    if (!isDown && !isUp) return KeyEventResult.ignored;
-
-    final primary = FocusManager.instance.primaryFocus;
-    final candidates = _sortedBodyCandidates();
-    final insideBody = primary != null &&
-        (primary == _bodyScope || primary.ancestors.contains(_bodyScope));
-
-    if (!insideBody) {
-      if (isDown && candidates.isNotEmpty) {
-        candidates.first.requestFocus();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-
-    if (candidates.isEmpty) return KeyEventResult.ignored;
-
-    // Build vertical rows (nodes sharing roughly the same center Y coordinate).
-    final rows = <List<FocusNode>>[];
-    for (final c in candidates) {
-      if (rows.isEmpty ||
-          (c.rect.center.dy - rows.last.first.rect.center.dy).abs() > 24) {
-        rows.add([c]);
-      } else {
-        rows.last.add(c);
-      }
-    }
-
-    final currentRowIdx = rows.indexWhere(
-      (r) => r.any(
-        (n) => n == primary || (primary != null && primary.ancestors.contains(n)),
-      ),
-    );
-    if (currentRowIdx == -1) {
-      if (isDown) {
-        _focusNodeAndScroll(rows.first.first);
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-
-    if (isDown) {
-      if (currentRowIdx + 1 < rows.length) {
-        _focusNodeAndScroll(rows[currentRowIdx + 1].first);
-      }
-      return KeyEventResult.handled;
-    }
-
-    if (isUp) {
-      if (currentRowIdx > 0) {
-        _focusNodeAndScroll(rows[currentRowIdx - 1].first);
-        return KeyEventResult.handled;
-      }
-      if (Navigator.canPop(context)) {
-        _backFocusNode.requestFocus();
-        return KeyEventResult.handled;
-      }
-    }
     return KeyEventResult.ignored;
   }
 
@@ -1212,56 +1216,21 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
           title: s.themeAndColors,
           isDark: isDark,
           children: [
-            _buildResponsiveDropdownTile<AppUiStyle>(
-              context: context,
+            _ThemeStylePickerGrid(
+              selected: settings.uiStyle,
               isDark: isDark,
-              icon: Icons.dashboard_customize_outlined,
-              title: s.uiTheme,
-              subtitle: switch (settings.uiStyle) {
-                AppUiStyle.beatboss => s.uiThemeBeatboss,
-                AppUiStyle.aurora => s.uiThemeAurora,
-                AppUiStyle.mornye => s.uiThemeMornye,
-                AppUiStyle.monolith => s.uiThemeMonolith,
-                AppUiStyle.liquid => s.uiThemeLiquid,
+              labels: {
+                AppUiStyle.beatboss: s.uiThemeBeatboss,
+                AppUiStyle.aurora: s.uiThemeAurora,
+                AppUiStyle.mornye: s.uiThemeMornye,
+                AppUiStyle.monolith: s.uiThemeMonolith,
+                AppUiStyle.liquid: s.uiThemeLiquid,
               },
-              value: settings.uiStyle,
-              dropdownColor: isDark ? const Color(0xFF282828) : Colors.white,
-              selectedLabels: [
-                s.uiThemeBeatboss,
-                s.uiThemeAurora,
-                s.uiThemeMornye,
-                s.uiThemeMonolith,
-                s.uiThemeLiquid,
-              ],
-              items: [
-                DropdownMenuItem(
-                  value: AppUiStyle.beatboss,
-                  child: Text(s.uiThemeBeatboss),
-                ),
-                DropdownMenuItem(
-                  value: AppUiStyle.aurora,
-                  child: Text(s.uiThemeAurora),
-                ),
-                DropdownMenuItem(
-                  value: AppUiStyle.mornye,
-                  child: Text(s.uiThemeMornye),
-                ),
-                DropdownMenuItem(
-                  value: AppUiStyle.monolith,
-                  child: Text(s.uiThemeMonolith),
-                ),
-                DropdownMenuItem(
-                  value: AppUiStyle.liquid,
-                  child: Text(s.uiThemeLiquid),
-                ),
-              ],
-              onChanged: (style) {
-                if (style != null) {
-                  settings.setUiStyle(style);
-                  if (style == AppUiStyle.monolith) {
-                    settings.setAccentColor(
-                        MonolithTheme.defaultAccent.toARGB32());
-                  }
+              onSelect: (style) {
+                settings.setUiStyle(style);
+                if (style == AppUiStyle.monolith) {
+                  settings.setAccentColor(
+                      MonolithTheme.defaultAccent.toARGB32());
                 }
               },
             ),
@@ -4921,6 +4890,365 @@ class _HrirSettingsPageState extends State<HrirSettingsPage> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Visual silhouette picker replacing the UI Theme dropdown across desktop, TV,
+/// and mobile portrait layouts (zero image assets, pure geometric wireframes).
+class _ThemeStylePickerGrid extends StatelessWidget {
+  final AppUiStyle selected;
+  final bool isDark;
+  final Map<AppUiStyle, String> labels;
+  final ValueChanged<AppUiStyle> onSelect;
+
+  const _ThemeStylePickerGrid({
+    required this.selected,
+    required this.isDark,
+    required this.labels,
+    required this.onSelect,
+  });
+
+  Widget _silhouette(AppUiStyle style, bool isLandscape) {
+    final isMonolith = style == AppUiStyle.monolith;
+    final isAurora = style == AppUiStyle.aurora;
+    final isMornye = style == AppUiStyle.mornye;
+    final isLiquid = style == AppUiStyle.liquid;
+
+    final Color bg = switch (style) {
+      AppUiStyle.monolith => isDark ? const Color(0xFF050505) : const Color(0xFFF6F6F6),
+      AppUiStyle.aurora => isDark ? const Color(0xFF141824) : const Color(0xFFEEF1F8),
+      AppUiStyle.mornye => isDark ? const Color(0xFF141416) : const Color(0xFFF7F7F8),
+      AppUiStyle.liquid => isDark ? const Color(0xFF111622) : const Color(0xFFEAF0F7),
+      AppUiStyle.beatboss => isDark ? const Color(0xFF121212) : const Color(0xFFF3F3F3),
+    };
+    final Color surface = switch (style) {
+      AppUiStyle.monolith => isDark ? const Color(0xFF141414) : Colors.white,
+      AppUiStyle.aurora => isDark ? const Color(0xFF23293B) : Colors.white,
+      AppUiStyle.mornye => isDark ? const Color(0xFF222226) : Colors.white,
+      AppUiStyle.liquid => isDark
+          ? Colors.white.withValues(alpha: 0.14)
+          : Colors.white.withValues(alpha: 0.78),
+      AppUiStyle.beatboss => isDark ? const Color(0xFF212121) : Colors.white,
+    };
+    final Color accent = switch (style) {
+      AppUiStyle.monolith => const Color(0xFFE53935),
+      AppUiStyle.aurora => const Color(0xFF7C8CFF),
+      AppUiStyle.mornye => isDark ? const Color(0xFFD0D4DC) : const Color(0xFF3A3D45),
+      AppUiStyle.liquid => const Color(0xFF64B5F6),
+      AppUiStyle.beatboss => const Color(0xFF1DB954),
+    };
+    final double r = isMonolith ? 0 : (isAurora ? 6 : (isLiquid ? 7 : 4));
+    final Border? wireBorder = isMonolith
+        ? Border.all(
+            color: isDark ? const Color(0xFF2E2E2E) : const Color(0xFFCCCCCC),
+            width: 0.8,
+          )
+        : (isLiquid || isMornye
+            ? Border.all(
+                color: (isDark ? Colors.white : Colors.black)
+                    .withValues(alpha: isLiquid ? 0.25 : 0.12),
+                width: 0.6,
+              )
+            : null);
+
+    Widget block({double? h, double? w, Color? color, double? radius}) =>
+        Container(
+          height: h,
+          width: w,
+          decoration: BoxDecoration(
+            color: color ?? surface,
+            borderRadius: BorderRadius.circular(radius ?? r),
+            border: wireBorder,
+          ),
+        );
+
+    final inner = isLandscape
+        ? (DeviceSpec.isTv
+            // TV silhouette: top pill deck + content blocks + RHS mini-player
+            ? Column(
+                children: [
+                  Row(
+                    children: [
+                      block(h: 7, w: 14, color: accent),
+                      const Spacer(),
+                      Container(
+                        height: 8,
+                        width: 48,
+                        decoration: BoxDecoration(
+                          color: surface,
+                          borderRadius: BorderRadius.circular(isMonolith ? 0 : 8),
+                          border: wireBorder,
+                        ),
+                      ),
+                      const Spacer(),
+                      const SizedBox(width: 14),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Expanded(child: block()),
+                                    const SizedBox(width: 4),
+                                    Expanded(child: block()),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              block(h: 9),
+                              const SizedBox(height: 4),
+                              block(h: 9),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          flex: 1,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: surface,
+                              borderRadius: BorderRadius.circular(r),
+                              border: wireBorder,
+                            ),
+                            padding: const EdgeInsets.all(3),
+                            child: Column(
+                              children: [
+                                Expanded(child: block(color: accent.withValues(alpha: 0.35))),
+                                const SizedBox(height: 3),
+                                block(h: 4, color: accent),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            // Desktop silhouette: left sidebar + content grid + bottom bar
+            : Column(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 18,
+                          decoration: BoxDecoration(
+                            color: surface,
+                            borderRadius: BorderRadius.circular(r),
+                            border: wireBorder,
+                          ),
+                          padding: const EdgeInsets.all(3),
+                          child: Column(
+                            children: [
+                              block(h: 5, color: accent),
+                              const SizedBox(height: 4),
+                              block(h: 4),
+                              const SizedBox(height: 3),
+                              block(h: 4),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Expanded(child: block()),
+                                    const SizedBox(width: 4),
+                                    Expanded(child: block()),
+                                    const SizedBox(width: 4),
+                                    Expanded(child: block()),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              block(h: 8),
+                              const SizedBox(height: 4),
+                              block(h: 8),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  block(h: 8, color: accent.withValues(alpha: 0.35)),
+                ],
+              ))
+        // Mobile portrait silhouette: header + cards + bottom dock
+        : Column(
+            children: [
+              Row(
+                children: [
+                  block(h: 6, w: 28, color: accent),
+                  const Spacer(),
+                  block(h: 6, w: 6, radius: isMonolith ? 0 : 99),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(child: block()),
+                    const SizedBox(width: 4),
+                    Expanded(child: block()),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              block(h: 9),
+              const SizedBox(height: 4),
+              block(h: 9),
+              const SizedBox(height: 6),
+              Container(
+                height: 10,
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(isMonolith ? 0 : 99),
+                  border: wireBorder,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(width: 6, height: 4, color: accent),
+                    Container(width: 6, height: 4, color: bg),
+                    Container(width: 6, height: 4, color: bg),
+                  ],
+                ),
+              ),
+            ],
+          );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(isMonolith ? 0 : 10),
+        gradient: isLiquid
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  accent.withValues(alpha: isDark ? 0.28 : 0.24),
+                  bg,
+                ],
+              )
+            : null,
+      ),
+      padding: const EdgeInsets.all(7),
+      child: inner,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = DeviceSpec.isTv || constraints.maxWidth >= 560;
+          final styles = AppUiStyle.values;
+          final cols = isWide ? 5 : 2;
+          const gap = 10.0;
+          final cardW =
+              ((constraints.maxWidth - gap * (cols - 1)) / cols).floorToDouble();
+
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final style in styles)
+                SizedBox(
+                  width: cardW,
+                  child: TvFocusable(
+                    radius: style == AppUiStyle.monolith ? 0 : 12,
+                    showBorder: true,
+                    onActivate: () => onSelect(style),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        canRequestFocus: false,
+                        borderRadius: BorderRadius.circular(
+                          style == AppUiStyle.monolith ? 0 : 12,
+                        ),
+                        onTap: () => onSelect(style),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(
+                              style == AppUiStyle.monolith ? 0 : 12,
+                            ),
+                            border: Border.all(
+                              color: selected == style
+                                  ? accent
+                                  : (isDark ? Colors.white12 : Colors.black12),
+                              width: selected == style ? 1.6 : 0.8,
+                            ),
+                            color: selected == style
+                                ? accent.withValues(alpha: 0.08)
+                                : Colors.transparent,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              AspectRatio(
+                                aspectRatio: isWide ? 1.35 : 0.82,
+                                child: _silhouette(style, isWide),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      labels[style] ?? style.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: selected == style
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: selected == style
+                                            ? accent
+                                            : (isDark
+                                                ? Colors.white
+                                                : Colors.black87),
+                                      ),
+                                    ),
+                                  ),
+                                  if (selected == style)
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 14,
+                                      color: accent,
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

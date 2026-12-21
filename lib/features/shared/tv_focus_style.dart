@@ -118,6 +118,21 @@ class _TvFocusableState extends State<TvFocusable> {
 
   bool _isCircularChild(Widget w) {
     if (w is IconButton) return true;
+    if (w is DecoratedBox && w.decoration is BoxDecoration) {
+      if ((w.decoration as BoxDecoration).shape == BoxShape.circle) return true;
+    }
+    if (w is Container && w.decoration is BoxDecoration) {
+      if ((w.decoration as BoxDecoration).shape == BoxShape.circle) return true;
+    }
+    if (w is Material && w.shape is CircleBorder) return true;
+    if (w is FilledButton && w.style?.shape?.resolve({}) is CircleBorder) {
+      return true;
+    }
+    if (w is GestureDetector && w.child != null) {
+      return _isCircularChild(w.child!);
+    }
+    if (w is InkWell && w.child != null) return _isCircularChild(w.child!);
+    if (w is Material && w.child != null) return _isCircularChild(w.child!);
     if (w is Tooltip && w.child != null) return _isCircularChild(w.child!);
     if (w is Padding && w.child != null) return _isCircularChild(w.child!);
     if (w is ExcludeFocus) return _isCircularChild(w.child);

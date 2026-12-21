@@ -355,6 +355,11 @@ class TvMiniPlayerSidebar extends StatelessWidget {
         decoration: BoxDecoration(
           color: sidebarBg,
           borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: (isDark ? Colors.white : Colors.black)
+                .withValues(alpha: 0.08),
+            width: 1.0,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: content,
@@ -363,18 +368,20 @@ class TvMiniPlayerSidebar extends StatelessWidget {
 
     return Container(
       width: sidebarWidth,
+      margin: const EdgeInsets.fromLTRB(0, 4, 12, 12),
       decoration: BoxDecoration(
         color: isMornye ? MornyeTheme.glassFill(isDark) : sidebarBg,
-        border: Border(
-          left: BorderSide(
-            color: isMonolith
-                ? MonolithTheme.border(isDark)
-                : (isMornye
-                    ? MornyeTheme.hairlineBorder(isDark)
-                    : (isDark ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.08)),
-            width: isMornye ? 0.6 : 1.0,
-          ),
+        borderRadius: BorderRadius.circular(
+          isMonolith ? 0 : (isMornye ? 16 : 14),
+        ),
+        border: Border.all(
+          color: isMonolith
+              ? MonolithTheme.border(isDark)
+              : (isMornye
+                  ? MornyeTheme.hairlineBorder(isDark)
+                  : (isDark ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.10)),
+          width: isMornye ? 0.8 : 1.0,
         ),
       ),
       padding: pad,

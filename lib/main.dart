@@ -519,10 +519,16 @@ class _TvDpadEscapeGuardState extends State<_TvDpadEscapeGuard> {
 
     final isSlider = ctx.widget is Slider ||
         ctx.findAncestorWidgetOfExactType<Slider>() != null;
+    final insideSettingsBody =
+        primary.ancestors.any((a) => a.debugLabel == 'settings_body');
     final isEditable = ctx.widget is EditableText ||
         ctx.findAncestorWidgetOfExactType<EditableText>() != null;
 
     if (isSlider && (isUp || isDown)) {
+      if (insideSettingsBody) {
+        // Handled deterministically by _SettingsPageScaffoldState._onHardwareKey.
+        return false;
+      }
       if (event is KeyDownEvent || event is KeyRepeatEvent) {
         final direction =
             isUp ? TraversalDirection.up : TraversalDirection.down;

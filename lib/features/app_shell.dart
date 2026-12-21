@@ -35,6 +35,7 @@ import 'player/desktop_fullscreen_player.dart';
 import 'player/player_bar.dart';
 import 'player/styles/liquid_players.dart';
 import 'shared/batch_download_dialog.dart';
+import 'shared/universal_image.dart';
 import 'shared/update_dialog.dart';
 import 'tv/tv_mini_player_sidebar.dart';
 import 'tv/tv_top_nav_bar.dart';
@@ -596,38 +597,80 @@ class _AppShellState extends State<AppShell> {
       // Deezer TV-inspired top-down layout with restored RHS mini-player sidebar.
       // "Now Playing" (and the sidebar Fullscreen button) open the real existing
       // DesktopFullscreenPlayer (all 5 themes preserved).
-      return Container(
-        color: AppTheme.shellBackground(isDark, uiStyle),
-        child: Column(
-          children: [
-            TvTopNavBar(
-              selectedIndex: _selectedIndex,
-              onSelect: _onNavTap,
-              onOpenNowPlaying: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const DesktopFullscreenPlayer(),
-                  ),
-                );
-              },
-            ),
-            Expanded(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ClipRect(
-                      child: SlideIndexedStack(
-                        index: _selectedIndex,
-                        children: _screens,
-                      ),
+      final tvBody = Column(
+        children: [
+          TvTopNavBar(
+            selectedIndex: _selectedIndex,
+            onSelect: _onNavTap,
+            onOpenNowPlaying: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const DesktopFullscreenPlayer(),
+                ),
+              );
+            },
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(
+                  child: ClipRect(
+                    child: SlideIndexedStack(
+                      index: _selectedIndex,
+                      children: _screens,
                     ),
                   ),
-                  const TvMiniPlayerSidebar(),
-                ],
-              ),
+                ),
+                const TvMiniPlayerSidebar(),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
+      );
+
+      final isLiquid = uiStyle == AppUiStyle.liquid;
+      return Container(
+        color: AppTheme.shellBackground(isDark, uiStyle),
+        child: isLiquid
+            ? Selector<AudioPlayerService, String>(
+                selector: (_, p) => p.currentTrack?.displayImage ?? '',
+                builder: (_, bleedUrl, child) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (bleedUrl.isNotEmpty)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: ShaderMask(
+                            shaderCallback: (rect) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.white,
+                                Color(0xAAFFFFFF),
+                                Colors.transparent,
+                              ],
+                              stops: [0.0, 0.45, 1.0],
+                            ).createShader(rect),
+                            blendMode: BlendMode.dstIn,
+                            child: Opacity(
+                              opacity: isDark ? 0.30 : 0.18,
+                              child: AppArtworkImage(
+                                imageUrl: bleedUrl,
+                                fit: BoxFit.cover,
+                                memCacheWidth: 128,
+                                errorWidget: (_, __, ___) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    child!,
+                  ],
+                ),
+                child: tvBody,
+              )
+            : tvBody,
       );
     }
 

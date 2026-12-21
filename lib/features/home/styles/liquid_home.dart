@@ -9,6 +9,7 @@ import '../../../core/l10n/app_strings.dart';
 import '../../../core/models/models.dart';
 import '../../../core/services/audio_player_service.dart';
 import '../../../core/theme/liquid_theme.dart';
+import '../../../core/utils/device_spec.dart';
 import '../home_controller.dart';
 import '../widgets/home_sections.dart';
 import '../widgets/shelf_cards.dart';
@@ -43,8 +44,9 @@ class LiquidHomeView extends StatelessWidget {
 
     return Stack(
       children: [
-        // Subtle ambient artwork bleed behind glass chrome
-        if (bleedUrl.isNotEmpty)
+        // Subtle ambient artwork bleed behind glass chrome (AppShell owns the
+        // full-screen bleed on TV so it spans behind TvTopNavBar & sidebar).
+        if (!DeviceSpec.isTv && bleedUrl.isNotEmpty)
           Positioned(
             top: 0,
             left: 0,

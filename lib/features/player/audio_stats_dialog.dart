@@ -79,8 +79,13 @@ class _AudioStatsDialog extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final titleColor = isDark ? Colors.white : Colors.black87;
     final labelColor = isDark ? Colors.white60 : Colors.black54;
+    final screenH = MediaQuery.sizeOf(context).height;
 
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      titlePadding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
+      contentPadding: const EdgeInsets.fromLTRB(22, 4, 22, 12),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       title: Row(
         children: [
           Icon(Icons.graphic_eq_rounded, color: AppTheme.primaryGreen, size: 22),
@@ -88,9 +93,14 @@ class _AudioStatsDialog extends StatelessWidget {
           const Text('File & Stream Stats'),
         ],
       ),
-      content: SizedBox(
-        width: 400,
-        child: FutureBuilder<AudioFileStats>(
+      content: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 500,
+          maxHeight: (screenH * 0.62).clamp(220.0, 560.0),
+        ),
+        child: SizedBox(
+          width: 460,
+          child: FutureBuilder<AudioFileStats>(
           future: future,
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
@@ -281,6 +291,7 @@ class _AudioStatsDialog extends StatelessWidget {
               ),
             );
           },
+        ),
         ),
       ),
       actions: [

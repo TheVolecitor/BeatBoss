@@ -692,7 +692,7 @@ class _LyricsListState extends State<LyricsList> {
     );
   }
 
-  void _scrollToIndex(int index) {
+  void _scrollToIndex(int index, {bool isRefine = false}) {
     final scrollCtrl = _activeScrollController;
     if (!mounted || scrollCtrl == null || !scrollCtrl.hasClients) return;
 
@@ -702,7 +702,7 @@ class _LyricsListState extends State<LyricsList> {
       Scrollable.ensureVisible(
         ctx,
         alignment: align,
-        duration: const Duration(milliseconds: 380),
+        duration: Duration(milliseconds: isRefine ? 220 : 380),
         curve: Curves.easeOutCubic,
       );
       return;
@@ -717,11 +717,20 @@ class _LyricsListState extends State<LyricsList> {
     var target = headerHeight + (index * approxLineHeight) - viewportHeight * align;
     target = target.clamp(0.0, scrollCtrl.position.maxScrollExtent);
 
-    scrollCtrl.animateTo(
-      target,
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeOutCubic,
-    );
+    scrollCtrl
+        .animateTo(
+          target,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+        )
+        .then((_) {
+      if (isRefine || !mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _itemKeys[index]?.currentContext != null) {
+          _scrollToIndex(index, isRefine: true);
+        }
+      });
+    });
   }
 }
 

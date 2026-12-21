@@ -264,56 +264,62 @@ class _TvFocusReticleOverlayState extends State<TvFocusReticleOverlay> {
         TvFocusStyle.borderColorFor(style: style, isDark: isDark, accent: accent);
     final borderWidth = TvFocusStyle.borderWidthFor(style);
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        widget.child,
-        if (rect != null)
-          AnimatedPositioned(
-            duration: _glide ? _animDuration : Duration.zero,
-            curve: Curves.easeOutCubic,
-            left: rect.left,
-            top: rect.top,
-            width: rect.width,
-            height: rect.height,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                opacity: _visible ? 1.0 : 0.0,
-                duration: _visible ? _animDuration : _fadeOutDuration,
-                curve: Curves.easeOutCubic,
-                child: AnimatedContainer(
-                  duration: _animDuration,
+    return NotificationListener<ScrollNotification>(
+      onNotification: (_) {
+        _scheduleUpdate();
+        return false;
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.child,
+          if (rect != null)
+            AnimatedPositioned(
+              duration: _glide ? _animDuration : Duration.zero,
+              curve: Curves.easeOutCubic,
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _visible ? 1.0 : 0.0,
+                  duration: _visible ? _animDuration : _fadeOutDuration,
                   curve: Curves.easeOutCubic,
-                  decoration: BoxDecoration(
-                    color: _isButton
-                        ? (isDark ? Colors.white : Colors.black)
-                            .withValues(alpha: 0.14)
-                        : Colors.transparent,
-                    shape: _isCircular ? BoxShape.circle : BoxShape.rectangle,
-                    borderRadius: _isCircular
-                        ? null
-                        : (_isButton
-                            ? radius
-                            : (style == AppUiStyle.monolith
-                                ? BorderRadius.zero
-                                : radius)),
-                    border: _isButton
-                        ? null
-                        : (_isTextField
-                            ? Border(
-                                bottom:
-                                    BorderSide(color: borderColor, width: 2.2),
-                              )
-                            : Border.all(
-                                color: borderColor,
-                                width: borderWidth,
-                              )),
+                  child: AnimatedContainer(
+                    duration: _animDuration,
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      color: _isButton
+                          ? (isDark ? Colors.white : Colors.black)
+                              .withValues(alpha: 0.14)
+                          : Colors.transparent,
+                      shape: _isCircular ? BoxShape.circle : BoxShape.rectangle,
+                      borderRadius: _isCircular
+                          ? null
+                          : (_isButton
+                              ? radius
+                              : (style == AppUiStyle.monolith
+                                  ? BorderRadius.zero
+                                  : radius)),
+                      border: _isButton
+                          ? null
+                          : (_isTextField
+                              ? Border(
+                                  bottom: BorderSide(
+                                      color: borderColor, width: 2.2),
+                                )
+                              : Border.all(
+                                  color: borderColor,
+                                  width: borderWidth,
+                                )),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
