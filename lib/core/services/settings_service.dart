@@ -850,6 +850,13 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether the one-time TV first-boot device import prompt has been shown.
+  bool get tvFirstBootPrompted =>
+      _box.get('tv_first_boot_prompted', defaultValue: false) == true;
+  Future<void> setTvFirstBootPrompted(bool value) async {
+    await _box.put('tv_first_boot_prompted', value);
+  }
+
   /// Autoplay / radio source: `'auto'` (follow home source / fallback) or a
   /// specific `RecommendationProvider.id`.
   static const String autoplayAuto = 'auto';

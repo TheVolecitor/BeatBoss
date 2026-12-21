@@ -64,9 +64,14 @@ class TvMiniPlayerSidebar extends StatelessWidget {
         ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
 
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    final media = MediaQuery.sizeOf(context);
+    final isCompactTv = media.width < 1150 || media.height < 640;
+    final sidebarWidth = isCompactTv ? 208.0 : 256.0;
+    final content = SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
         // Fullscreen button at the top of the sidebar.
         TvFocusable(
           focusNode: fullscreenBtnFocus,
@@ -113,9 +118,10 @@ class TvMiniPlayerSidebar extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        SizedBox(height: isCompactTv ? 10 : 18),
         if (track == null)
-          Expanded(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -322,15 +328,20 @@ class TvMiniPlayerSidebar extends StatelessWidget {
           ),
         ],
       ],
+      ),
     );
+
+    final pad = isCompactTv
+        ? const EdgeInsets.fromLTRB(12, 12, 12, 14)
+        : const EdgeInsets.fromLTRB(18, 18, 18, 20);
 
     if (isLiquid) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(0, 4, 12, 12),
         child: LiquidGlassTheme.glassSurface(
-          width: 268,
+          width: sidebarWidth,
           radius: LiquidGlassTheme.radiusLarge,
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+          padding: pad,
           child: content,
         ),
       );
@@ -338,9 +349,9 @@ class TvMiniPlayerSidebar extends StatelessWidget {
 
     if (isAurora) {
       return Container(
-        width: 268,
+        width: sidebarWidth,
         margin: const EdgeInsets.fromLTRB(0, 4, 12, 12),
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+        padding: pad,
         decoration: BoxDecoration(
           color: sidebarBg,
           borderRadius: BorderRadius.circular(24),
@@ -351,7 +362,7 @@ class TvMiniPlayerSidebar extends StatelessWidget {
     }
 
     return Container(
-      width: 268,
+      width: sidebarWidth,
       decoration: BoxDecoration(
         color: isMornye ? MornyeTheme.glassFill(isDark) : sidebarBg,
         border: Border(
@@ -366,7 +377,7 @@ class TvMiniPlayerSidebar extends StatelessWidget {
           ),
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
+      padding: pad,
       child: content,
     );
   }

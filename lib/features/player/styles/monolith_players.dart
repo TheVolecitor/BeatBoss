@@ -1615,11 +1615,15 @@ class _MonolithDesktopFullscreenPlayerState
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           final isCompact = _sidePane != null;
+                          final isShortScreen = constraints.maxHeight < 520;
                           final artSize = isCompact
-                              ? (constraints.maxHeight * 0.48)
-                                  .clamp(160.0, 340.0)
-                              : (constraints.maxHeight * 0.72)
-                                  .clamp(180.0, 440.0);
+                              ? (isShortScreen
+                                  ? (constraints.maxHeight * 0.34)
+                                      .clamp(112.0, 200.0)
+                                  : (constraints.maxHeight * 0.44)
+                                      .clamp(150.0, 300.0))
+                              : (constraints.maxHeight * 0.68)
+                                  .clamp(160.0, 420.0);
 
                           final artWidget = Container(
                             width: artSize,
@@ -2074,7 +2078,12 @@ class _MonolithDesktopFullscreenPlayerState
                         ),
                       ),
                       SizedBox(
-                        width: _paneWidth,
+                        width: DeviceSpec.isTv
+                            ? _paneWidth.clamp(
+                                260.0,
+                                MediaQuery.sizeOf(context).width * 0.48,
+                              )
+                            : _paneWidth,
                         child: Column(
                           children: [
                             Container(

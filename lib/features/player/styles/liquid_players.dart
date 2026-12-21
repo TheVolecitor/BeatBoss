@@ -1553,7 +1553,12 @@ class _LiquidDesktopFullscreenPlayerState
                       ),
                     ),
                     SizedBox(
-                      width: _paneWidth,
+                      width: DeviceSpec.isTv
+                          ? _paneWidth.clamp(
+                              260.0,
+                              MediaQuery.sizeOf(context).width * 0.48,
+                            )
+                          : _paneWidth,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(0, 12, 12, 12),
                         child: GlassContainer.card(

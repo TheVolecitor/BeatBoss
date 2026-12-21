@@ -366,10 +366,10 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () => _open(context, const _StorageSettingsPage()),
                   ),
                   _SettingsNavRow(
-                    icon: Icons.backup_outlined,
+                    icon: Icons.devices_other_outlined,
                     badgeColor: const Color(0xFF34C759),
-                    title: 'Backup & Restore',
-                    subtitle: 'Export or import .bbdat backup',
+                    title: 'Devices & Backup',
+                    subtitle: 'Connect devices or export/import .bbdat backup',
                     isDark: isDark,
                     onTap: () =>
                         _open(context, const _BackupRestoreSettingsPage()),
@@ -864,16 +864,38 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
   }
 
   List<FocusNode> _sortedBodyCandidates() {
-    final candidates = _bodyScope.traversalDescendants
+    final raw = _bodyScope.traversalDescendants
         .where(
             (n) => n.canRequestFocus && n is! FocusScopeNode && !n.rect.isEmpty)
         .toList();
+    // Deduplicate nested nodes (keep outermost node when one contains another).
+    final rawSet = raw.toSet();
+    final candidates = raw
+        .where((n) => !n.ancestors.any((a) => rawSet.contains(a)))
+        .toList();
     candidates.sort((a, b) {
-      final dy = a.rect.top.compareTo(b.rect.top);
-      if (dy.abs() > 8) return dy;
+      final dy = a.rect.center.dy.compareTo(b.rect.center.dy);
+      if (dy.abs() > 24) return dy;
       return a.rect.left.compareTo(b.rect.left);
     });
     return candidates;
+  }
+
+  void _focusNodeAndScroll(FocusNode target) {
+    target.requestFocus();
+    final ctx = target.context;
+    if (ctx != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (ctx.mounted && Scrollable.maybeOf(ctx) != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: 0.35,
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    }
   }
 
   bool _focusTopEntry() {
@@ -919,20 +941,25 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
 
     if (candidates.isEmpty) return KeyEventResult.ignored;
 
-    // Build vertical rows (nodes sharing roughly the same Y coordinate).
+    // Build vertical rows (nodes sharing roughly the same center Y coordinate).
     final rows = <List<FocusNode>>[];
     for (final c in candidates) {
-      if (rows.isEmpty || (c.rect.top - rows.last.first.rect.top).abs() > 14) {
+      if (rows.isEmpty ||
+          (c.rect.center.dy - rows.last.first.rect.center.dy).abs() > 24) {
         rows.add([c]);
       } else {
         rows.last.add(c);
       }
     }
 
-    final currentRowIdx = rows.indexWhere((r) => r.contains(primary));
+    final currentRowIdx = rows.indexWhere(
+      (r) => r.any(
+        (n) => n == primary || (primary != null && primary.ancestors.contains(n)),
+      ),
+    );
     if (currentRowIdx == -1) {
       if (isDown) {
-        rows.first.first.requestFocus();
+        _focusNodeAndScroll(rows.first.first);
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
@@ -940,15 +967,14 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
 
     if (isDown) {
       if (currentRowIdx + 1 < rows.length) {
-        rows[currentRowIdx + 1].first.requestFocus();
-        return KeyEventResult.handled;
+        _focusNodeAndScroll(rows[currentRowIdx + 1].first);
       }
       return KeyEventResult.handled;
     }
 
     if (isUp) {
       if (currentRowIdx > 0) {
-        rows[currentRowIdx - 1].first.requestFocus();
+        _focusNodeAndScroll(rows[currentRowIdx - 1].first);
         return KeyEventResult.handled;
       }
       if (Navigator.canPop(context)) {
@@ -3345,8 +3371,33 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = context.watch<SettingsService>().isDarkMode;
     return _SettingsPageScaffold(
-      title: 'Backup & Restore',
+      title: 'Devices & Backup',
       children: [
+        _SettingsSection(
+          title: 'DEVICES',
+          isDark: isDark,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.phonelink_setup_outlined),
+              title: const Text('Connect a device'),
+              subtitle: const Text(
+                'Send addons, libraries & settings over the internet',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => _showSendToTvDialog(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.qr_code_2_rounded),
+              title: const Text('Receive connection data'),
+              subtitle: const Text(
+                'Show QR code & pairing code to receive data from another device',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => _showReceiveOnTvDialog(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
         _SettingsSection(
           title: 'BACKUP (.bbdat)',
           isDark: isDark,
@@ -3371,34 +3422,14 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 16),
-        _SettingsSection(
-          title: 'SYNC OVER INTERNET',
-          isDark: isDark,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.cloud_upload_outlined),
-              title: const Text('Send over Internet'),
-              subtitle: const Text(
-                'Push addons, libraries & settings with a pairing code',
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _showSendToTvDialog(context),
-            ),
-            ListTile(
-              leading: const Icon(Icons.cloud_download_outlined),
-              title: const Text('Receive over Internet'),
-              subtitle: const Text(
-                'Show a pairing code and receive a backup over the internet',
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _showReceiveOnTvDialog(context),
-            ),
-          ],
-        ),
       ],
     );
   }
+}
+
+/// Public helper so TV first-boot onboarding can launch the Receive QR dialog directly.
+Future<void> showReceiveConnectionDialog(BuildContext context) {
+  return const _BackupRestoreSettingsPage()._showReceiveOnTvDialog(context);
 }
 
 class _StorageSettingsPage extends StatefulWidget {

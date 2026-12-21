@@ -1,5 +1,7 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
@@ -7,6 +9,7 @@ import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/platform_helper.dart';
 
 /// Compact tap-to-toggle voice search button powered by `speech_to_text`
 /// (works properly on Windows/macOS/Android/iOS/Web without hold-to-talk)
@@ -76,6 +79,20 @@ class _VoiceSearchButtonState extends State<VoiceSearchButton>
     }
 
     if (!_initialized) {
+      if (!kIsWeb && (PlatformHelper.isAndroid || PlatformHelper.isIOS)) {
+        final micStatus = await Permission.microphone.request();
+        if (!mounted) return;
+        if (!micStatus.isGranted && !micStatus.isLimited) {
+          AppToast.show(
+            context,
+            micStatus.isPermanentlyDenied
+                ? 'Microphone permission denied. Enable it in system settings.'
+                : 'Microphone permission is needed for voice search.',
+            isError: true,
+          );
+          return;
+        }
+      }
       try {
         _initialized = await _speech.initialize(
           onStatus: (status) {

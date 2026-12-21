@@ -20,7 +20,9 @@ import '../core/services/audio_player_service.dart';
 import '../core/services/settings_service.dart';
 import '../core/services/addon_service.dart';
 import '../core/services/download_manager_service.dart';
+import '../core/services/history_service.dart';
 import '../core/services/import_service.dart';
+import '../core/services/local_library_service.dart';
 import '../core/services/navigation_service.dart';
 import '../core/services/update_service.dart';
 import '../core/utils/device_spec.dart';
@@ -82,7 +84,66 @@ class _AppShellState extends State<AppShell> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkForUpdatesOnStartup();
+      _maybeShowTvFirstBootPrompt();
     });
+  }
+
+  Future<void> _maybeShowTvFirstBootPrompt() async {
+    if (!DeviceSpec.isTv || !mounted) return;
+    final settings = context.read<SettingsService>();
+    if (settings.tvFirstBootPrompted) return;
+
+    final localLib = context.read<LocalLibraryService>();
+    final history = context.read<HistoryService>();
+    final hasAnyData = localLib.getLibraries().isNotEmpty ||
+        localLib.getFavourites().isNotEmpty ||
+        history.recentlyPlayed.isNotEmpty ||
+        history.recentSearches.isNotEmpty;
+    if (hasAnyData) {
+      await settings.setTvFirstBootPrompted(true);
+      return;
+    }
+
+    await settings.setTvFirstBootPrompted(true);
+    if (!mounted) return;
+
+    final isMonolith = settings.uiStyle == AppUiStyle.monolith;
+    final radius = isMonolith ? 0.0 : 18.0;
+    final connect = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
+        title: Text(
+          isMonolith ? 'WELCOME TO BEATBOSS TV' : 'Welcome to BeatBoss TV',
+        ),
+        content: const SizedBox(
+          width: 420,
+          child: Text(
+            'Set up quickly by importing your addons, playlists, and settings from your phone or PC.\n\n'
+            'On your other device, open:\n'
+            'Settings → Devices & Backup → Connect a device\n\n'
+            'Then scan the QR code or enter the pairing code.',
+            style: TextStyle(fontSize: 13.5, height: 1.45),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Skip'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+            label: const Text('Connect Device'),
+          ),
+        ],
+      ),
+    );
+
+    if (connect == true && mounted) {
+      await showReceiveConnectionDialog(context);
+    }
   }
 
   Future<void> _checkForUpdatesOnStartup() async {

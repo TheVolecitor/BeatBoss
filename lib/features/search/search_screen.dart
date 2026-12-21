@@ -318,7 +318,7 @@ class SearchScreenState extends State<SearchScreen> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final lhsWidth =
-                      (constraints.maxWidth * 0.44).clamp(360.0, 460.0);
+                      (constraints.maxWidth * 0.40).clamp(285.0, 420.0);
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -414,6 +414,9 @@ class SearchScreenState extends State<SearchScreen> {
                   controller: _searchController,
                   focusNode: _focusNode,
                   autofocus: !DeviceSpec.isTv,
+                  readOnly: DeviceSpec.isTv,
+                  showCursor: !DeviceSpec.isTv,
+                  canRequestFocus: !DeviceSpec.isTv,
                   decoration: InputDecoration(
                     hintText: AppStrings.of(context).searchHint,
                     filled: settings.uiStyle != AppUiStyle.beatboss,
@@ -458,7 +461,8 @@ class SearchScreenState extends State<SearchScreen> {
                       AppUiStyle.monolith =>
                         Icons.search,
                     }),
-                    suffixIcon: _searchController.text.isNotEmpty
+                    suffixIcon: (!DeviceSpec.isTv &&
+                            _searchController.text.isNotEmpty)
                         ? IconButton(
                             icon: Icon(settings.uiStyle == AppUiStyle.mornye
                                 ? CupertinoIcons.clear_circled_solid
@@ -477,6 +481,24 @@ class SearchScreenState extends State<SearchScreen> {
                   onChanged: _onQueryChanged,
                 ),
         ),
+        if (DeviceSpec.isTv && _searchController.text.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          TvFocusable(
+            showBorder: false,
+            radius: 22,
+            onActivate: _clearQuery,
+            child: IconButton(
+              tooltip: 'Clear search',
+              icon: Icon(
+                settings.uiStyle == AppUiStyle.mornye
+                    ? CupertinoIcons.clear_circled_solid
+                    : Icons.close_rounded,
+                color: isDark ? Colors.white70 : Colors.black87,
+              ),
+              onPressed: _clearQuery,
+            ),
+          ),
+        ],
         const SizedBox(width: 8),
         VoiceSearchButton(
           size: settings.uiStyle == AppUiStyle.liquid ? 42 : 48,

@@ -219,7 +219,7 @@ class _TvOskKeyboardState extends State<TvOskKeyboard> {
     bool isAction = false,
     bool isPrimary = false,
     FocusNode? focusNode,
-    double height = 44,
+    double height = 38,
   }) {
     final radius = _keyRadius;
     return Expanded(
