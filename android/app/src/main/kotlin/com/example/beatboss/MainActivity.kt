@@ -3,10 +3,13 @@ package com.example.beatboss
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.MediaRouter2
 import android.net.ConnectivityManager
 import android.net.Network
@@ -104,11 +107,15 @@ class MainActivity : FlutterActivity() {
         }
 
         MethodChannel(messenger, displayChannelName).setMethodCallHandler { call, result ->
-            if (call.method == "setHighFps") {
-                val enabled = call.argument<Boolean>("enabled") ?: false
-                result.success(applyHighRefreshRate(enabled))
-            } else {
-                result.notImplemented()
+            when (call.method) {
+                "setHighFps" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    result.success(applyHighRefreshRate(enabled))
+                }
+                "isTvDevice" -> {
+                    result.success(isAndroidTvDevice())
+                }
+                else -> result.notImplemented()
             }
         }
 
@@ -404,6 +411,21 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun isAndroidTvDevice(): Boolean {
+        return try {
+            val uiModeManager =
+                getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+            if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
+                return true
+            }
+            val pm = packageManager
+            pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+        } catch (_: Exception) {
+            false
         }
     }
 

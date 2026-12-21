@@ -70,6 +70,19 @@ void main(List<String> args) async {
     initLinuxMemoryTuning();
     WidgetsFlutterBinding.ensureInitialized();
 
+    // Auto-detect Android TV / Google TV / Fire TV at runtime so the single APK
+    // launches directly into TV mode without needing --dart-define=DEVICESPEC=TV.
+    if (!kIsWeb && PlatformHelper.isAndroid && !DeviceSpec.isTv) {
+      try {
+        const displayChannel = MethodChannel('com.beatboss.app/display');
+        final isAndroidTv =
+            await displayChannel.invokeMethod<bool>('isTvDevice');
+        if (isAndroidTv == true) {
+          DeviceSpec.init(forceTv: true);
+        }
+      } catch (_) {}
+    }
+
     // Keep decoded cover-art textures tightly bounded (tiles use exact DPR bounds).
     PaintingBinding.instance.imageCache.maximumSizeBytes = 28 << 20;
     PaintingBinding.instance.imageCache.maximumSize = 64;
