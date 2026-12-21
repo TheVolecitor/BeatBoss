@@ -1100,7 +1100,8 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
         ),
         body: Material(
           type: MaterialType.transparency,
-          child: Center(
+          child: Align(
+            alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 800),
               child: _wrapTvBody(
@@ -1147,7 +1148,8 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
-      body: Center(
+      body: Align(
+        alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
           child: _wrapTvBody(
@@ -3075,7 +3077,7 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
     final codeCtrl = TextEditingController();
     bool includeLibraries = true;
     bool includeAddons = true;
-    bool includeUserData = false;
+    bool includeUserData = true;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -3275,7 +3277,7 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'On your other device, go to Settings > Devices & Backup > Connect a device to scan the QR code, or open beatboss-tv-sync.pages.dev and enter:',
+                          'On your other device, go to Settings > Devices & Backup > Connect a device to scan the QR code, or open beatboss-tv-sync.thevolecitor.qzz.io and enter:',
                           textAlign:
                               isPortrait ? TextAlign.center : TextAlign.start,
                           style: TextStyle(
@@ -3333,7 +3335,7 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
                         borderRadius: BorderRadius.circular(isMonolith ? 0 : 14),
                       ),
                       child: QrImageView(
-                        data: 'https://beatboss-tv-sync.pages.dev?code=$code',
+                        data: 'https://beatboss-tv-sync.thevolecitor.qzz.io?code=$code',
                         version: QrVersions.auto,
                         size: isPortrait ? 190 : 204,
                         backgroundColor: Colors.white,

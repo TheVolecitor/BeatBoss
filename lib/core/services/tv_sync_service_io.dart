@@ -16,7 +16,7 @@ class TvSyncService {
 
   static const String workerBaseUrl =
       'https://beatboss-tv-sync.thevolecitor.workers.dev';
-  static const String pagesUrl = 'https://beatboss-tv-sync.pages.dev';
+  static const String pagesUrl = 'https://beatboss-tv-sync.thevolecitor.qzz.io';
 
   WebSocket? _activeSocket;
 
