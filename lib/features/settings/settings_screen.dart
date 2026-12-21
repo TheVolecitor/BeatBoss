@@ -3180,60 +3180,67 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 680),
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            isMonolith
-                                ? 'RECEIVE OVER INTERNET'
-                                : 'Receive over Internet',
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: isMonolith ? 1.0 : 0,
-                            ),
+                child: Builder(
+                  builder: (ctx) {
+                    final isPortrait =
+                        MediaQuery.sizeOf(ctx).width < 600;
+                    final infoColumn = Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: isPortrait
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isMonolith
+                              ? 'RECEIVE OVER INTERNET'
+                              : 'Receive over Internet',
+                          textAlign:
+                              isPortrait ? TextAlign.center : TextAlign.start,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: isMonolith ? 1.0 : 0,
                           ),
-                          const SizedBox(height: 10),
-                          Text(
-                            'Scan the QR code with BeatBoss (Send over Internet) or open beatboss-tv-sync.pages.dev and enter:',
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.45,
-                              color: scheme.onSurface.withValues(alpha: 0.72),
-                            ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Scan the QR code with BeatBoss (Send over Internet) or open beatboss-tv-sync.pages.dev and enter:',
+                          textAlign:
+                              isPortrait ? TextAlign.center : TextAlign.start,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.45,
+                            color: scheme.onSurface.withValues(alpha: 0.72),
                           ),
-                          const SizedBox(height: 22),
-                          Text(
-                            'PAIRING CODE',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.4,
-                              color: scheme.onSurface.withValues(alpha: 0.55),
-                            ),
+                        ),
+                        const SizedBox(height: 20),
+                        Text(
+                          'PAIRING CODE',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.4,
+                            color: scheme.onSurface.withValues(alpha: 0.55),
                           ),
-                          const SizedBox(height: 6),
-                          SelectableText(
-                            code,
-                            style: TextStyle(
-                              fontSize: 38,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 5,
-                              color: scheme.primary,
-                            ),
+                        ),
+                        const SizedBox(height: 6),
+                        SelectableText(
+                          code,
+                          style: TextStyle(
+                            fontSize: 38,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 5,
+                            color: scheme.primary,
                           ),
-                          const SizedBox(height: 14),
-                          Text(
-                            status,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: scheme.onSurface.withValues(alpha: 0.65),
-                            ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          status,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: scheme.onSurface.withValues(alpha: 0.65),
                           ),
+                        ),
+                        if (!isPortrait) ...[
                           const SizedBox(height: 18),
                           TextButton(
                             onPressed: () {
@@ -3244,10 +3251,10 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
                             child: const Text('Cancel'),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(width: 28),
-                    Container(
+                      ],
+                    );
+
+                    final qrCard = Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -3256,11 +3263,43 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
                       child: QrImageView(
                         data: 'https://beatboss-tv-sync.pages.dev?code=$code',
                         version: QrVersions.auto,
-                        size: 204,
+                        size: isPortrait ? 190 : 204,
                         backgroundColor: Colors.white,
                       ),
-                    ),
-                  ],
+                    );
+
+                    if (isPortrait) {
+                      return SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            infoColumn,
+                            const SizedBox(height: 20),
+                            qrCard,
+                            const SizedBox(height: 16),
+                            TextButton(
+                              onPressed: () {
+                                dialogOpen = false;
+                                TvSyncService.instance.cancelWaiting();
+                                Navigator.pop(ctx);
+                              },
+                              child: const Text('Cancel'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(child: infoColumn),
+                        const SizedBox(width: 28),
+                        qrCard,
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
