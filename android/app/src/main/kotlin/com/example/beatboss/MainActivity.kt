@@ -122,6 +122,9 @@ class MainActivity : FlutterActivity() {
                         installApk(path, result)
                     }
                 }
+                "getSupportedAbis" -> {
+                    result.success(Build.SUPPORTED_ABIS.toList())
+                }
                 else -> result.notImplemented()
             }
         }

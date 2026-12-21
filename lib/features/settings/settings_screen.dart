@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
@@ -23,6 +24,7 @@ import '../../core/services/listenbrainz_service.dart';
 import '../../core/services/local_library_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/services/stream_cache_service.dart';
+import '../../core/services/tv_sync_service.dart';
 import '../../core/services/update_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/aurora_icons.dart';
@@ -31,11 +33,13 @@ import '../../core/theme/monolith_theme.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../player/widgets/sleep_timer_sheet.dart';
 import 'discord_login_screen.dart';
+import '../../core/utils/device_spec.dart';
 import '../../core/utils/platform_helper.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import '../addons/addons_screen.dart';
 import '../player/player_seekbar.dart';
 import '../player/widgets/audio_visualizer_layer.dart';
+import '../shared/tv_focus_style.dart';
 import '../shared/update_dialog.dart';
 import 'logs_screen.dart';
 
@@ -282,6 +286,7 @@ class SettingsScreen extends StatelessWidget {
                     onTap: () => _open(context, const _GeneralSettingsPage()),
                   ),
                   if (!kIsWeb &&
+                      !DeviceSpec.isTv &&
                       (PlatformHelper.isWindows || PlatformHelper.isLinux))
                     ListTile(
                       leading: const Icon(Icons.dock_rounded),
@@ -818,7 +823,7 @@ class _SettingsNavRow extends StatelessWidget {
   }
 }
 
-class _SettingsPageScaffold extends StatelessWidget {
+class _SettingsPageScaffold extends StatefulWidget {
   final String title;
   final List<Widget> children;
 
@@ -828,75 +833,258 @@ class _SettingsPageScaffold extends StatelessWidget {
   });
 
   @override
+  State<_SettingsPageScaffold> createState() => _SettingsPageScaffoldState();
+}
+
+class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
+  final FocusScopeNode _bodyScope = FocusScopeNode(debugLabel: 'settings_body');
+  final FocusNode _backFocusNode =
+      FocusNode(debugLabel: TvFocusable.focusDebugLabel);
+
+  @override
+  void initState() {
+    super.initState();
+    if (DeviceSpec.isTv) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!_focusTopEntry() && Navigator.canPop(context)) {
+          _backFocusNode.requestFocus();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _bodyScope.dispose();
+    _backFocusNode.dispose();
+    super.dispose();
+  }
+
+  List<FocusNode> _sortedBodyCandidates() {
+    final candidates = _bodyScope.traversalDescendants
+        .where(
+            (n) => n.canRequestFocus && n is! FocusScopeNode && !n.rect.isEmpty)
+        .toList();
+    candidates.sort((a, b) {
+      final dy = a.rect.top.compareTo(b.rect.top);
+      if (dy.abs() > 8) return dy;
+      return a.rect.left.compareTo(b.rect.left);
+    });
+    return candidates;
+  }
+
+  bool _focusTopEntry() {
+    final candidates = _sortedBodyCandidates();
+    if (candidates.isEmpty) return false;
+    candidates.first.requestFocus();
+    return true;
+  }
+
+  KeyEventResult _handleTvKey(FocusNode node, KeyEvent event) {
+    if (!DeviceSpec.isTv ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    // Never intercept keys when a dropdown/dialog route is open above this page.
+    if (ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape ||
+        event.logicalKey == LogicalKeyboardKey.goBack) {
+      if (Navigator.canPop(context)) {
+        Navigator.of(context).maybePop();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    final isDown = event.logicalKey == LogicalKeyboardKey.arrowDown;
+    final isUp = event.logicalKey == LogicalKeyboardKey.arrowUp;
+    if (!isDown && !isUp) return KeyEventResult.ignored;
+
+    final primary = FocusManager.instance.primaryFocus;
+    final candidates = _sortedBodyCandidates();
+    final insideBody = primary != null &&
+        (primary == _bodyScope || primary.ancestors.contains(_bodyScope));
+
+    if (!insideBody) {
+      if (isDown && candidates.isNotEmpty) {
+        candidates.first.requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    if (candidates.isEmpty) return KeyEventResult.ignored;
+
+    // Build vertical rows (nodes sharing roughly the same Y coordinate).
+    final rows = <List<FocusNode>>[];
+    for (final c in candidates) {
+      if (rows.isEmpty || (c.rect.top - rows.last.first.rect.top).abs() > 14) {
+        rows.add([c]);
+      } else {
+        rows.last.add(c);
+      }
+    }
+
+    final currentRowIdx = rows.indexWhere((r) => r.contains(primary));
+    if (currentRowIdx == -1) {
+      if (isDown) {
+        rows.first.first.requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    if (isDown) {
+      if (currentRowIdx + 1 < rows.length) {
+        rows[currentRowIdx + 1].first.requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.handled;
+    }
+
+    if (isUp) {
+      if (currentRowIdx > 0) {
+        rows[currentRowIdx - 1].first.requestFocus();
+        return KeyEventResult.handled;
+      }
+      if (Navigator.canPop(context)) {
+        _backFocusNode.requestFocus();
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Widget _buildTvBackButton(BuildContext context, {required bool isLiquid}) {
+    final icon = Icon(
+      isLiquid ? CupertinoIcons.back : Icons.arrow_back_rounded,
+    );
+    if (!DeviceSpec.isTv) {
+      return isLiquid
+          ? GlassIconButton(
+              icon: icon,
+              onPressed: () => Navigator.of(context).maybePop(),
+            )
+          : IconButton(
+              icon: icon,
+              onPressed: () => Navigator.of(context).maybePop(),
+            );
+    }
+    return TvFocusable(
+      focusNode: _backFocusNode,
+      showBorder: false,
+      radius: 22,
+      onActivate: () => Navigator.of(context).maybePop(),
+      child: isLiquid
+          ? GlassIconButton(
+              icon: icon,
+              onPressed: () => Navigator.of(context).maybePop(),
+            )
+          : IconButton(
+              icon: icon,
+              onPressed: () => Navigator.of(context).maybePop(),
+            ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final uiStyle =
         context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final isDark = context.select<SettingsService, bool>((s) => s.isDarkMode);
     if (uiStyle == AppUiStyle.liquid) {
-      return GlassScaffold(
+      final liquidPage = GlassScaffold(
         backgroundColor: LiquidGlassTheme.scaffoldBackground(isDark),
         appBar: GlassAppBar(
           surfaceStyle: GlassAppBarSurfaceStyle.transparent,
           leading: Navigator.canPop(context)
-              ? GlassIconButton(
-                  icon: const Icon(CupertinoIcons.back),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                )
+              ? _buildTvBackButton(context, isLiquid: true)
               : null,
-          title:
-              Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          title: Text(widget.title,
+              style: const TextStyle(fontWeight: FontWeight.bold)),
         ),
         body: Material(
           type: MaterialType.transparency,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 800),
-              child: SilkyScroll(
-                builder: (context, controller, physics, _) {
-                  final safePad = MediaQuery.paddingOf(context);
-                  final viewTop = MediaQuery.viewPaddingOf(context).top;
-                  final baseTop = safePad.top > viewTop ? safePad.top : viewTop;
-                  final topOffset = safePad.top > viewTop + 36
-                      ? safePad.top + 12.0
-                      : baseTop + 68.0;
-                  return ListView(
-                    controller: controller,
-                    physics: physics,
-                    padding: EdgeInsets.fromLTRB(
-                      20,
-                      topOffset,
-                      20,
-                      safePad.bottom + 40,
-                    ),
-                    children: children,
-                  );
-                },
+              child: FocusScope(
+                node: _bodyScope,
+                child: FocusTraversalGroup(
+                  policy: ReadingOrderTraversalPolicy(),
+                  child: SilkyScroll(
+                    builder: (context, controller, physics, _) {
+                      final safePad = MediaQuery.paddingOf(context);
+                      final viewTop = MediaQuery.viewPaddingOf(context).top;
+                      final baseTop =
+                          safePad.top > viewTop ? safePad.top : viewTop;
+                      final topOffset = safePad.top > viewTop + 36
+                          ? safePad.top + 12.0
+                          : baseTop + 68.0;
+                      return ListView(
+                        controller: controller,
+                        physics: physics,
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          topOffset,
+                          20,
+                          safePad.bottom + 40,
+                        ),
+                        children: widget.children,
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
           ),
         ),
       );
+      if (!DeviceSpec.isTv) return liquidPage;
+      return Focus(
+        canRequestFocus: false,
+        onKeyEvent: _handleTvKey,
+        child: liquidPage,
+      );
     }
 
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+        leading: Navigator.canPop(context)
+            ? _buildTvBackButton(context, isLiquid: false)
+            : null,
+        title: Text(widget.title,
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
-          child: SilkyScroll(
-            builder: (context, controller, physics, _) => ListView(
-              controller: controller,
-              physics: physics,
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-              children: children,
+          child: FocusScope(
+            node: _bodyScope,
+            child: FocusTraversalGroup(
+              policy: ReadingOrderTraversalPolicy(),
+              child: SilkyScroll(
+                builder: (context, controller, physics, _) => ListView(
+                  controller: controller,
+                  physics: physics,
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+                  children: widget.children,
+                ),
+              ),
             ),
           ),
         ),
       ),
+    );
+    if (!DeviceSpec.isTv) return page;
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: _handleTvKey,
+      child: page,
     );
   }
 }
@@ -2217,6 +2405,17 @@ class _IntegrationsSettingsPage extends StatelessWidget {
           isDark: isDark,
           children: [
             if (!kIsWeb) ...[
+              ListTile(
+                leading: const Icon(Icons.search_rounded),
+                title: const Text('Search Suggestions'),
+                subtitle: const Text(
+                    'Show YouTube Music autocomplete suggestions while typing'),
+                trailing: _ThemedSwitch(
+                  value: settings.searchSuggestionsEnabled,
+                  onChanged: (val) => settings.setSearchSuggestionsEnabled(val),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
               _buildResponsiveDropdownTile<String>(
                 context: context,
                 isDark: isDark,
@@ -2798,6 +2997,219 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
     }
   }
 
+  Future<void> _showSendToTvDialog(BuildContext context) async {
+    final codeCtrl = TextEditingController();
+    bool includeLibraries = true;
+    bool includeAddons = true;
+    bool includeUserData = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Send over Internet'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Enter the 6-character pairing code shown on the receiving device.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: codeCtrl,
+                textCapitalization: TextCapitalization.characters,
+                maxLength: 12,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 3,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'ABC123',
+                  counterText: '',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: includeAddons,
+                onChanged: (v) => setState(() => includeAddons = v ?? false),
+                title: const Text('Addons & Plugins'),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: includeLibraries,
+                onChanged: (v) => setState(() => includeLibraries = v ?? false),
+                title: const Text('Libraries & Playlists'),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: includeUserData,
+                onChanged: (v) => setState(() => includeUserData = v ?? false),
+                title: const Text('Settings & User Data'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: (includeLibraries || includeAddons || includeUserData)
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              child: const Text('Send'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final code = TvSyncService.normalizeCode(codeCtrl.text);
+    codeCtrl.dispose();
+    if (confirmed != true || !context.mounted) return;
+    if (code.length < 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid pairing code from the receiving device.'),
+        ),
+      );
+      return;
+    }
+
+    try {
+      final bytes = await BackupService.instance.exportToBytes(
+        includeLibraries: includeLibraries,
+        includeAddons: includeAddons,
+        includeUserData: includeUserData,
+        historyService: context.read<HistoryService>(),
+      );
+      final result = await TvSyncService.instance.pushBackup(
+        code: code,
+        bytes: bytes,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.delivered
+                  ? 'Backup sent successfully!'
+                  : 'Uploaded! Open Receive over Internet with code $code.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Send over Internet failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _showReceiveOnTvDialog(BuildContext context) async {
+    final code = TvSyncService.generatePairingCode();
+    var status = 'Connecting...';
+    var dialogOpen = true;
+    StateSetter? dialogSetState;
+
+    final settingsService = context.read<SettingsService>();
+    final localLibraryService = context.read<LocalLibraryService>();
+    final addonService = context.read<AddonService>();
+    final historyService = context.read<HistoryService>();
+
+    final future = TvSyncService.instance.waitForBackup(
+      code,
+      onConnected: () {
+        if (dialogOpen) {
+          dialogSetState?.call(() => status = 'Waiting for sender...');
+        }
+      },
+    );
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          dialogSetState = setState;
+          return AlertDialog(
+            title: const Text('Receive over Internet'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'On your other device, open Settings → Backup & Restore → Send over Internet (or visit beatboss-tv-sync.pages.dev) and enter:',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                SelectableText(
+                  code,
+                  style: const TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 6,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(status, style: const TextStyle(fontSize: 12.5)),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  dialogOpen = false;
+                  TvSyncService.instance.cancelWaiting();
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Cancel'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    try {
+      final bytes = await future;
+      final preview = BackupService.instance.parseBytes(bytes);
+      await BackupService.instance.restoreFromPreview(
+        preview,
+        restoreLibraries: preview.hasLibraries,
+        restoreAddons: preview.hasAddons,
+        restoreUserData: preview.hasUserData,
+        settingsService: settingsService,
+        localLibraryService: localLibraryService,
+        addonService: addonService,
+        historyService: historyService,
+      );
+      if (dialogOpen && context.mounted) {
+        dialogOpen = false;
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Backup received and restored!')),
+        );
+      }
+    } catch (e) {
+      if (dialogOpen && context.mounted) {
+        dialogOpen = false;
+        Navigator.of(context, rootNavigator: true).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Receive over Internet failed: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = context.watch<SettingsService>().isDarkMode;
@@ -2825,6 +3237,31 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _showImportBbdatDialog(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _SettingsSection(
+          title: 'SYNC OVER INTERNET',
+          isDark: isDark,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.cloud_upload_outlined),
+              title: const Text('Send over Internet'),
+              subtitle: const Text(
+                'Push addons, libraries & settings with a pairing code',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => _showSendToTvDialog(context),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cloud_download_outlined),
+              title: const Text('Receive over Internet'),
+              subtitle: const Text(
+                'Show a pairing code and receive a backup over the internet',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => _showReceiveOnTvDialog(context),
             ),
           ],
         ),
@@ -3084,19 +3521,26 @@ class _ThemedSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final uiStyle =
         context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    Widget sw;
     if (uiStyle == AppUiStyle.monolith) {
-      return MonolithSwitch(value: value, onChanged: onChanged);
-    }
-    if (uiStyle == AppUiStyle.liquid) {
-      return GlassSwitch(
+      sw = MonolithSwitch(value: value, onChanged: onChanged);
+    } else if (uiStyle == AppUiStyle.liquid) {
+      sw = GlassSwitch(
         value: value,
         onChanged: onChanged,
       );
+    } else {
+      sw = Switch(
+        value: value,
+        onChanged: onChanged,
+        activeThumbColor: activeThumbColor,
+      );
     }
-    return Switch(
-      value: value,
-      onChanged: onChanged,
-      activeThumbColor: activeThumbColor,
+    if (onChanged == null) return sw;
+    return TvFocusable(
+      radius: uiStyle == AppUiStyle.monolith ? 0 : 16,
+      onActivate: () => onChanged!(!value),
+      child: sw,
     );
   }
 }

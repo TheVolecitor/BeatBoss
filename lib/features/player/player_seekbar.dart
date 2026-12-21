@@ -1,7 +1,11 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../core/services/audio_player_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/device_spec.dart';
+import '../shared/tv_focus_style.dart';
 
 /// Interactive seekbar supporting 'normal', 'wavy' (Android Media3 squiggle),
 /// 'sleek', 'waveform', 'heartbeat', and 'bars'.
@@ -50,9 +54,8 @@ class PlayerSeekBar extends StatelessWidget {
     final bufferColor =
         (isDark ? Colors.white : Colors.black).withValues(alpha: 0.28);
 
-    switch (style) {
-      case 'wavy':
-        return _InteractiveTrack(
+    final Widget barWidget = switch (style) {
+      'wavy' => _InteractiveTrack(
           height: 36,
           onSeek: onChanged,
           child: RepaintBoundary(
@@ -67,10 +70,8 @@ class PlayerSeekBar extends StatelessWidget {
               inactiveColor: inactive,
             ),
           ),
-        );
-
-      case 'bars':
-        return _InteractiveTrack(
+        ),
+      'bars' => _InteractiveTrack(
           height: 36,
           onSeek: onChanged,
           child: RepaintBoundary(
@@ -85,10 +86,8 @@ class PlayerSeekBar extends StatelessWidget {
               ),
             ),
           ),
-        );
-
-      case 'sleek':
-        return _InteractiveTrack(
+        ),
+      'sleek' => _InteractiveTrack(
           height: 28,
           onSeek: onChanged,
           child: SizedBox(
@@ -134,10 +133,8 @@ class PlayerSeekBar extends StatelessWidget {
               ),
             ),
           ),
-        );
-
-      case 'waveform':
-        return _InteractiveTrack(
+        ),
+      'waveform' => _InteractiveTrack(
           height: 36,
           onSeek: onChanged,
           child: RepaintBoundary(
@@ -153,10 +150,8 @@ class PlayerSeekBar extends StatelessWidget {
               ),
             ),
           ),
-        );
-
-      case 'heartbeat':
-        return _InteractiveTrack(
+        ),
+      'heartbeat' => _InteractiveTrack(
           height: 36,
           onSeek: onChanged,
           child: RepaintBoundary(
@@ -169,11 +164,8 @@ class PlayerSeekBar extends StatelessWidget {
               ),
             ),
           ),
-        );
-
-      case 'normal':
-      default:
-        return Stack(
+        ),
+      _ => Stack(
           children: [
             Positioned.fill(
               child: Align(
@@ -210,8 +202,26 @@ class PlayerSeekBar extends StatelessWidget {
               ),
             ),
           ],
-        );
-    }
+        ),
+    };
+
+    if (!DeviceSpec.isTv) return barWidget;
+    return TvSeekBarWrapper(
+      accentColor: accent,
+      onStepLeft: () {
+        final durMs =
+            context.read<AudioPlayerService>().duration.inMilliseconds;
+        final step = durMs > 0 ? ((10000 / durMs) * 1000).round().clamp(1, 250) : 50;
+        onChanged((value - step).clamp(0, 1000));
+      },
+      onStepRight: () {
+        final durMs =
+            context.read<AudioPlayerService>().duration.inMilliseconds;
+        final step = durMs > 0 ? ((10000 / durMs) * 1000).round().clamp(1, 250) : 50;
+        onChanged((value + step).clamp(0, 1000));
+      },
+      child: barWidget,
+    );
   }
 }
 

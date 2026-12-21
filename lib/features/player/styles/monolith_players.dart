@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../shared/universal_image.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/l10n/app_strings.dart';
@@ -14,6 +15,7 @@ import '../../../core/services/local_library_service.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../core/services/web_pip.dart';
 import '../../../core/theme/monolith_theme.dart';
+import '../../../core/utils/device_spec.dart';
 import '../../lyrics/lyrics_screen.dart';
 import '../../settings/settings_screen.dart' show HrirSettingsPage;
 import '../../queue/queue_list.dart';
@@ -22,6 +24,7 @@ import '../../queue/queue_widgets.dart';
 import '../../shared/artist_navigation.dart';
 import '../../shared/marquee_text.dart';
 import '../../shared/track_menu.dart';
+import '../../shared/tv_focus_style.dart';
 import '../animated_artwork.dart';
 import '../artwork_theme.dart';
 import '../audio_stats_dialog.dart';
@@ -41,6 +44,103 @@ String _fmtRemaining(Duration pos, Duration total) {
   final rem = total - pos;
   if (rem.isNegative) return '-0:00';
   return '-${_fmt(rem)}';
+}
+
+class _TvMonolithSeekBar extends StatefulWidget {
+  final double fraction;
+  final Duration position;
+  final Duration duration;
+  final Color accent;
+  final Color borderCol;
+  final bool isDark;
+  final ValueChanged<Duration>? onSeek;
+
+  const _TvMonolithSeekBar({
+    required this.fraction,
+    required this.position,
+    required this.duration,
+    required this.accent,
+    required this.borderCol,
+    required this.isDark,
+    required this.onSeek,
+  });
+
+  @override
+  State<_TvMonolithSeekBar> createState() => _TvMonolithSeekBarState();
+}
+
+class _TvMonolithSeekBarState extends State<_TvMonolithSeekBar> {
+  bool _focused = false;
+
+  void _step(int seconds) {
+    final cb = widget.onSeek;
+    if (cb == null || widget.duration.inMilliseconds <= 0) return;
+    final nextMs = (widget.position.inMilliseconds + seconds * 1000)
+        .clamp(0, widget.duration.inMilliseconds);
+    cb(Duration(milliseconds: nextMs));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalMs = widget.duration.inMilliseconds;
+    return Focus(
+      debugLabel: TvFocusable.focusDebugLabel,
+      onFocusChange: (f) {
+        if (_focused != f) setState(() => _focused = f);
+      },
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          _step(-10);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+          _step(10);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+            child: _monolithSegmentedBar(
+              fraction: widget.fraction,
+              accent: widget.accent,
+              borderCol: _focused
+                  ? widget.accent.withValues(alpha: 0.45)
+                  : widget.borderCol,
+              height: _focused ? 18 : 14,
+              onSeek: totalMs > 0 && widget.onSeek != null
+                  ? (p) => widget.onSeek!(
+                        Duration(milliseconds: (p * totalMs).round()),
+                      )
+                  : null,
+            ),
+          ),
+          AnimatedOpacity(
+            opacity: _focused ? 1.0 : 0.0,
+            duration: const Duration(milliseconds: 140),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '◀ -10s  ·  SEEK  ·  +10s ▶',
+                style: MonolithTheme.monoStyle(
+                  isDark: widget.isDark,
+                  fontSize: 10.5,
+                  color: widget.accent,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 Widget _monolithSegmentedBar({
@@ -1389,7 +1489,7 @@ class MonolithDesktopFullscreenPlayer extends StatefulWidget {
 class _MonolithDesktopFullscreenPlayerState
     extends State<MonolithDesktopFullscreenPlayer> {
   String? _sidePane; // null | 'queue' | 'lyrics'
-  double _paneWidth = 380.0;
+  double _paneWidth = DeviceSpec.isTv ? 560.0 : 380.0;
 
   @override
   Widget build(BuildContext context) {
@@ -1473,22 +1573,35 @@ class _MonolithDesktopFullscreenPlayerState
                           horizontal: 20, vertical: 10),
                       child: Row(
                         children: [
-                          IconButton(
-                            onPressed: () =>
+                          TvFocusable(
+                            showBorder: false,
+                            onActivate: () =>
                                 Navigator.of(context, rootNavigator: true).pop(),
-                            icon: Icon(Icons.keyboard_arrow_down, color: muted),
+                            child: IconButton(
+                              onPressed: () =>
+                                  Navigator.of(context, rootNavigator: true).pop(),
+                              icon: Icon(Icons.keyboard_arrow_down, color: muted),
+                            ),
                           ),
                           const Spacer(),
                           if (!kIsWeb)
-                            IconButton(
-                              tooltip: 'Visualiser',
-                              onPressed: () => Navigator.of(context).push(
+                            TvFocusable(
+                              showBorder: false,
+                              onActivate: () => Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (_) => const VisualizerScreen(),
                                 ),
                               ),
-                              icon: Icon(Icons.graphic_eq_rounded,
-                                  color: muted, size: 21),
+                              child: IconButton(
+                                tooltip: 'Visualiser',
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const VisualizerScreen(),
+                                  ),
+                                ),
+                                icon: Icon(Icons.graphic_eq_rounded,
+                                    color: muted, size: 21),
+                              ),
                             ),
                           _MonolithPlayerMenuButton(
                             track: track,
@@ -1563,15 +1676,21 @@ class _MonolithDesktopFullscreenPlayerState
                                         ),
                                       ),
                                     ),
-                                    IconButton(
-                                      onPressed: () => context
+                                    TvFocusable(
+                                      showBorder: false,
+                                      onActivate: () => context
                                           .read<LocalLibraryService>()
                                           .toggleFavourite(track),
-                                      icon: Icon(
-                                        isFav
-                                            ? Icons.favorite
-                                            : Icons.favorite_border,
-                                        color: isFav ? accent : muted,
+                                      child: IconButton(
+                                        onPressed: () => context
+                                            .read<LocalLibraryService>()
+                                            .toggleFavourite(track),
+                                        icon: Icon(
+                                          isFav
+                                              ? Icons.favorite
+                                              : Icons.favorite_border,
+                                          color: isFav ? accent : muted,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -1623,17 +1742,33 @@ class _MonolithDesktopFullscreenPlayerState
                                         ),
                                         const SizedBox(width: 10),
                                         Expanded(
-                                          child: _monolithSegmentedBar(
-                                            fraction: frac,
-                                            accent: accent,
-                                            borderCol: borderCol,
-                                            height: 14,
-                                            onSeek: totalMs > 0
-                                                ? (p) => player.seekTo(Duration(
-                                                    milliseconds:
-                                                        (p * totalMs).round()))
-                                                : null,
-                                          ),
+                                          child: DeviceSpec.isTv
+                                              ? _TvMonolithSeekBar(
+                                                  fraction: frac,
+                                                  position: pos,
+                                                  duration: snap.duration,
+                                                  accent: accent,
+                                                  borderCol: borderCol,
+                                                  isDark: isDark,
+                                                  onSeek: totalMs > 0
+                                                      ? (d) => player.seekTo(d)
+                                                      : null,
+                                                )
+                                              : _monolithSegmentedBar(
+                                                  fraction: frac,
+                                                  accent: accent,
+                                                  borderCol: borderCol,
+                                                  height: 14,
+                                                  onSeek: totalMs > 0
+                                                      ? (p) => player.seekTo(
+                                                          Duration(
+                                                            milliseconds: (p *
+                                                                    totalMs)
+                                                                .round(),
+                                                          ),
+                                                        )
+                                                      : null,
+                                                ),
                                         ),
                                         const SizedBox(width: 10),
                                         Text(
@@ -1654,62 +1789,83 @@ class _MonolithDesktopFullscreenPlayerState
                                   children: [
                                     Selector<AudioPlayerService, bool>(
                                       selector: (_, p) => p.shuffleEnabled,
-                                      builder: (_, shuffle, __) => IconButton(
-                                        tooltip: 'Shuffle',
-                                        onPressed: player.toggleShuffle,
-                                        icon: Icon(
-                                          Icons.shuffle,
-                                          size: isCompact ? 18 : 21,
-                                          color: shuffle ? accent : muted,
+                                      builder: (_, shuffle, __) => TvFocusable(
+                                        showBorder: false,
+                                        onActivate: player.toggleShuffle,
+                                        child: IconButton(
+                                          tooltip: 'Shuffle',
+                                          onPressed: player.toggleShuffle,
+                                          icon: Icon(
+                                            Icons.shuffle,
+                                            size: isCompact ? 18 : 21,
+                                            color: shuffle ? accent : muted,
+                                          ),
                                         ),
                                       ),
                                     ),
                                     const SizedBox(width: 10),
-                                    IconButton(
-                                      onPressed: player.previousTrack,
-                                      icon: Icon(Icons.skip_previous,
-                                          size: isCompact ? 32 : 38, color: fg),
+                                    TvFocusable(
+                                      showBorder: false,
+                                      onActivate: player.previousTrack,
+                                      child: IconButton(
+                                        onPressed: player.previousTrack,
+                                        icon: Icon(Icons.skip_previous,
+                                            size: isCompact ? 32 : 38, color: fg),
+                                      ),
                                     ),
                                     const SizedBox(width: 18),
-                                    IconButton(
-                                      onPressed: player.togglePlayPause,
-                                      icon: snap.isBuffering
-                                          ? SizedBox(
-                                              width: 32,
-                                              height: 32,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2.5,
+                                    TvFocusable(
+                                      showBorder: false,
+                                      autofocus: true,
+                                      onActivate: player.togglePlayPause,
+                                      child: IconButton(
+                                        onPressed: player.togglePlayPause,
+                                        icon: snap.isBuffering
+                                            ? SizedBox(
+                                                width: 32,
+                                                height: 32,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2.5,
+                                                  color: fg,
+                                                ),
+                                              )
+                                            : Icon(
+                                                snap.isPlaying
+                                                    ? Icons.pause
+                                                    : Icons.play_arrow,
+                                                size: isCompact ? 42 : 50,
                                                 color: fg,
                                               ),
-                                            )
-                                          : Icon(
-                                              snap.isPlaying
-                                                  ? Icons.pause
-                                                  : Icons.play_arrow,
-                                              size: isCompact ? 42 : 50,
-                                              color: fg,
-                                            ),
+                                      ),
                                     ),
                                     const SizedBox(width: 18),
-                                    IconButton(
-                                      onPressed: player.nextTrack,
-                                      icon: Icon(Icons.skip_next,
-                                          size: isCompact ? 32 : 38, color: fg),
+                                    TvFocusable(
+                                      showBorder: false,
+                                      onActivate: player.nextTrack,
+                                      child: IconButton(
+                                        onPressed: player.nextTrack,
+                                        icon: Icon(Icons.skip_next,
+                                            size: isCompact ? 32 : 38, color: fg),
+                                      ),
                                     ),
                                     const SizedBox(width: 10),
                                     Selector<AudioPlayerService, LoopMode>(
                                       selector: (_, p) => p.loopMode,
-                                      builder: (_, loop, __) => IconButton(
-                                        tooltip: 'Repeat',
-                                        onPressed: player.toggleLoop,
-                                        icon: Icon(
-                                          loop == LoopMode.one
-                                              ? Icons.repeat_one
-                                              : Icons.repeat,
-                                          size: isCompact ? 18 : 21,
-                                          color: loop != LoopMode.off
-                                              ? accent
-                                              : muted,
+                                      builder: (_, loop, __) => TvFocusable(
+                                        showBorder: false,
+                                        onActivate: player.toggleLoop,
+                                        child: IconButton(
+                                          tooltip: 'Repeat',
+                                          onPressed: player.toggleLoop,
+                                          icon: Icon(
+                                            loop == LoopMode.one
+                                                ? Icons.repeat_one
+                                                : Icons.repeat,
+                                            size: isCompact ? 18 : 21,
+                                            color: loop != LoopMode.off
+                                                ? accent
+                                                : muted,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1719,51 +1875,79 @@ class _MonolithDesktopFullscreenPlayerState
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    IconButton(
-                                      tooltip: 'Lyrics',
-                                      onPressed: () => setState(() {
+                                    TvFocusable(
+                                      showBorder: false,
+                                      radius: 0,
+                                      onActivate: () => setState(() {
                                         _sidePane = _sidePane == 'lyrics'
                                             ? null
                                             : 'lyrics';
                                       }),
-                                      icon: Icon(
-                                        Icons.chat_bubble_outline,
-                                        size: 20,
-                                        color: _sidePane == 'lyrics'
-                                            ? accent
-                                            : muted,
+                                      child: IconButton(
+                                        tooltip: 'Lyrics',
+                                        onPressed: () => setState(() {
+                                          _sidePane = _sidePane == 'lyrics'
+                                              ? null
+                                              : 'lyrics';
+                                        }),
+                                        icon: Icon(
+                                          Icons.chat_bubble_outline,
+                                          size: 20,
+                                          color: _sidePane == 'lyrics'
+                                              ? accent
+                                              : muted,
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(width: 24),
-                                    IconButton(
-                                      tooltip: kIsWeb
-                                          ? 'Picture-in-Picture'
-                                          : 'Miniplayer',
-                                      onPressed: kIsWeb
-                                          ? () => WebPipService.toggle(player)
-                                          : () => context
-                                              .read<DesktopTrayService>()
-                                              .enterMiniPlayer(),
-                                      icon: Icon(
-                                        Icons.picture_in_picture_alt,
-                                        size: 20,
-                                        color: muted,
+                                    if (!DeviceSpec.isTv) ...[
+                                      const SizedBox(width: 24),
+                                      TvFocusable(
+                                        showBorder: false,
+                                        onActivate: kIsWeb
+                                            ? () => WebPipService.toggle(player)
+                                            : () => context
+                                                .read<DesktopTrayService>()
+                                                .enterMiniPlayer(),
+                                        child: IconButton(
+                                          tooltip: kIsWeb
+                                              ? 'Picture-in-Picture'
+                                              : 'Miniplayer',
+                                          onPressed: kIsWeb
+                                              ? () => WebPipService.toggle(player)
+                                              : () => context
+                                                  .read<DesktopTrayService>()
+                                                  .enterMiniPlayer(),
+                                          icon: Icon(
+                                            Icons.picture_in_picture_alt,
+                                            size: 20,
+                                            color: muted,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                    ],
                                     const SizedBox(width: 24),
-                                    IconButton(
-                                      tooltip: 'Queue',
-                                      onPressed: () => setState(() {
+                                    TvFocusable(
+                                      showBorder: false,
+                                      radius: 0,
+                                      onActivate: () => setState(() {
                                         _sidePane = _sidePane == 'queue'
                                             ? null
                                             : 'queue';
                                       }),
-                                      icon: Icon(
-                                        Icons.queue_music,
-                                        size: 21,
-                                        color: _sidePane == 'queue'
-                                            ? accent
-                                            : muted,
+                                      child: IconButton(
+                                        tooltip: 'Queue',
+                                        onPressed: () => setState(() {
+                                          _sidePane = _sidePane == 'queue'
+                                              ? null
+                                              : 'queue';
+                                        }),
+                                        icon: Icon(
+                                          Icons.queue_music,
+                                          size: 21,
+                                          color: _sidePane == 'queue'
+                                              ? accent
+                                              : muted,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -1903,43 +2087,71 @@ class _MonolithDesktopFullscreenPlayerState
                               ),
                               child: Row(
                                 children: [
-                                  _PaneSwitchTab(
-                                    label: 'QUEUE',
-                                    active: _sidePane == 'queue',
-                                    accent: accent,
-                                    isDark: isDark,
-                                    onTap: () =>
-                                        setState(() => _sidePane = 'queue'),
-                                  ),
-                                  _PaneSwitchTab(
-                                    label: 'LYRICS',
-                                    active: _sidePane == 'lyrics',
-                                    accent: accent,
-                                    isDark: isDark,
-                                    onTap: () =>
-                                        setState(() => _sidePane = 'lyrics'),
-                                  ),
-                                  const Spacer(),
-                                  if (_sidePane == 'queue')
-                                    TextButton(
-                                      onPressed: player.clearQueueKeepCurrent,
+                                  if (!DeviceSpec.isTv) ...[
+                                    _PaneSwitchTab(
+                                      label: 'QUEUE',
+                                      active: _sidePane == 'queue',
+                                      accent: accent,
+                                      isDark: isDark,
+                                      onTap: () =>
+                                          setState(() => _sidePane = 'queue'),
+                                    ),
+                                    _PaneSwitchTab(
+                                      label: 'LYRICS',
+                                      active: _sidePane == 'lyrics',
+                                      accent: accent,
+                                      isDark: isDark,
+                                      onTap: () =>
+                                          setState(() => _sidePane = 'lyrics'),
+                                    ),
+                                  ] else
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 8),
                                       child: Text(
-                                        'CLEAR',
+                                        _sidePane == 'queue'
+                                            ? 'QUEUE'
+                                            : 'LYRICS',
                                         style: MonolithTheme.monoStyle(
                                           isDark: isDark,
-                                          fontSize: 11,
+                                          fontSize: 11.5,
                                           fontWeight: FontWeight.w700,
-                                          letterSpacing: 1.0,
+                                          letterSpacing: 1.2,
                                           color: accent,
                                         ),
                                       ),
                                     ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: () =>
+                                  const Spacer(),
+                                  if (_sidePane == 'queue')
+                                    TvFocusable(
+                                      showBorder: false,
+                                      radius: 0,
+                                      onActivate: player.clearQueueKeepCurrent,
+                                      child: TextButton(
+                                        onPressed: player.clearQueueKeepCurrent,
+                                        child: Text(
+                                          'CLEAR',
+                                          style: MonolithTheme.monoStyle(
+                                            isDark: isDark,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 1.0,
+                                            color: accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  TvFocusable(
+                                    showBorder: false,
+                                    onActivate: () =>
                                         setState(() => _sidePane = null),
-                                    icon: Icon(Icons.close,
-                                        size: 18, color: muted),
+                                    child: IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () =>
+                                          setState(() => _sidePane = null),
+                                      icon: Icon(Icons.close,
+                                          size: 18, color: muted),
+                                    ),
                                   ),
                                 ],
                               ),

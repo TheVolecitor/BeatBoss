@@ -17,6 +17,7 @@ import '../../../core/services/settings_service.dart';
 import '../../../core/services/web_pip.dart';
 import '../../../core/theme/aurora_icons.dart';
 import '../../../core/theme/aurora_theme.dart';
+import '../../../core/utils/device_spec.dart';
 import '../../lyrics/lyrics_screen.dart';
 import '../../queue/queue_list.dart';
 import '../../queue/queue_screen.dart';
@@ -24,6 +25,7 @@ import '../../queue/queue_widgets.dart';
 import '../../shared/artist_navigation.dart';
 import '../../shared/marquee_text.dart';
 import '../../shared/track_menu.dart';
+import '../../shared/tv_focus_style.dart';
 import '../animated_artwork.dart';
 import '../artwork_theme.dart';
 import '../audio_stats_dialog.dart';
@@ -1088,6 +1090,7 @@ class _AuroraDesktopFullscreenPlayerState
     extends State<AuroraDesktopFullscreenPlayer> {
   int _tab = 1; // 0 = Queue, 1 = Lyrics
   double? _dragProportion;
+  final GlobalKey<PopupMenuButtonState<String>> _menuKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -1121,14 +1124,17 @@ class _AuroraDesktopFullscreenPlayerState
     final s = AppStrings.of(context);
 
     return Focus(
-      autofocus: true,
+      autofocus: !DeviceSpec.isTv,
+      canRequestFocus: !DeviceSpec.isTv,
       onKeyEvent: (_, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        if (event.logicalKey == LogicalKeyboardKey.space) {
+        if (!DeviceSpec.isTv && event.logicalKey == LogicalKeyboardKey.space) {
           player.togglePlayPause();
           return KeyEventResult.handled;
         }
-        if (event.logicalKey == LogicalKeyboardKey.escape) {
+        if (event.logicalKey == LogicalKeyboardKey.escape ||
+            (DeviceSpec.isTv &&
+                event.logicalKey == LogicalKeyboardKey.goBack)) {
           Navigator.of(context).maybePop();
           return KeyEventResult.handled;
         }
@@ -1170,10 +1176,14 @@ class _AuroraDesktopFullscreenPlayerState
                           children: [
                             Row(
                               children: [
-                                IconButton(
-                                  icon: Icon(Broken.arrow_left_2,
-                                      size: 24, color: fg),
-                                  onPressed: () => Navigator.of(context).pop(),
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: () => Navigator.of(context).pop(),
+                                  child: IconButton(
+                                    icon: Icon(Broken.arrow_left_2,
+                                        size: 24, color: fg),
+                                    onPressed: () => Navigator.of(context).pop(),
+                                  ),
                                 ),
                               ],
                             ),
@@ -1276,36 +1286,47 @@ class _AuroraDesktopFullscreenPlayerState
                                     ),
                                   ),
                                 ],
-                                IconButton(
-                                  icon: Icon(Broken.music_playlist,
-                                      color: muted),
-                                  tooltip: AppStrings.of(context).addToLibrary,
-                                  onPressed: () => showAddTracksToLibrarySheet(
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: () => showAddTracksToLibrarySheet(
                                       context, [track]),
+                                  child: IconButton(
+                                    icon: Icon(Broken.music_playlist,
+                                        color: muted),
+                                    tooltip: AppStrings.of(context).addToLibrary,
+                                    onPressed: () => showAddTracksToLibrarySheet(
+                                        context, [track]),
+                                  ),
                                 ),
                                 if (!kIsWeb)
-                                  IconButton(
-                                    tooltip: 'Visualiser',
-                                    icon: Icon(
-                                      Icons.graphic_eq_rounded,
-                                      color: muted,
-                                    ),
-                                    onPressed: () => Navigator.of(context).push(
+                                  TvFocusable(
+                                    showBorder: false,
+                                    onActivate: () => Navigator.of(context).push(
                                       MaterialPageRoute(
                                         builder: (_) => const VisualizerScreen(),
                                       ),
                                     ),
-                                  ),
-                                if (context
-                                        .read<DesktopTrayService>()
-                                        .isSupported ||
-                                    kIsWeb)
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.picture_in_picture_alt_rounded,
-                                      color: muted,
+                                    child: IconButton(
+                                      tooltip: 'Visualiser',
+                                      icon: Icon(
+                                        Icons.graphic_eq_rounded,
+                                        color: muted,
+                                      ),
+                                      onPressed: () => Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => const VisualizerScreen(),
+                                        ),
+                                      ),
                                     ),
-                                    onPressed: () {
+                                  ),
+                                if (!DeviceSpec.isTv &&
+                                    (context
+                                            .read<DesktopTrayService>()
+                                            .isSupported ||
+                                        kIsWeb))
+                                  TvFocusable(
+                                    showBorder: false,
+                                    onActivate: () {
                                       if (kIsWeb) {
                                         WebPipService.toggle(player);
                                       } else {
@@ -1314,10 +1335,30 @@ class _AuroraDesktopFullscreenPlayerState
                                             .enterMiniPlayer();
                                       }
                                     },
+                                    child: IconButton(
+                                      icon: Icon(
+                                        Icons.picture_in_picture_alt_rounded,
+                                        color: muted,
+                                      ),
+                                      onPressed: () {
+                                        if (kIsWeb) {
+                                          WebPipService.toggle(player);
+                                        } else {
+                                          context
+                                              .read<DesktopTrayService>()
+                                              .enterMiniPlayer();
+                                        }
+                                      },
+                                    ),
                                   ),
-                                PopupMenuButton<String>(
-                                  icon: Icon(Icons.more_vert_rounded,
-                                      color: muted),
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: () =>
+                                      _menuKey.currentState?.showButtonMenu(),
+                                  child: PopupMenuButton<String>(
+                                    key: _menuKey,
+                                    icon: Icon(Icons.more_vert_rounded,
+                                        color: muted),
                                   onSelected: (value) {
                                     if (value == 'artist') {
                                       openArtistForTrack(context, track);
@@ -1433,6 +1474,7 @@ class _AuroraDesktopFullscreenPlayerState
                                     ];
                                   },
                                 ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 14),
@@ -1473,71 +1515,190 @@ class _AuroraDesktopFullscreenPlayerState
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                IconButton(
-                                  icon: const Icon(Broken.shuffle, size: 24),
-                                  color: snap.shuffleEnabled
-                                      ? scheme.primary
-                                      : muted,
-                                  onPressed: player.toggleShuffle,
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: player.toggleShuffle,
+                                  child: IconButton(
+                                    icon: const Icon(Broken.shuffle, size: 24),
+                                    color: snap.shuffleEnabled
+                                        ? scheme.primary
+                                        : muted,
+                                    onPressed: player.toggleShuffle,
+                                  ),
                                 ),
                                 const SizedBox(width: 18),
-                                IconButton(
-                                  icon: Icon(Broken.previous,
-                                      size: 40, color: fg),
-                                  onPressed: player.previousTrack,
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: player.previousTrack,
+                                  child: IconButton(
+                                    icon: Icon(Broken.previous,
+                                        size: 40, color: fg),
+                                    onPressed: player.previousTrack,
+                                  ),
                                 ),
                                 const SizedBox(width: 18),
-                                InkWell(
-                                  onTap: player.togglePlayPause,
-                                  borderRadius: BorderRadius.circular(22),
-                                  child: Container(
-                                    width: 70,
-                                    height: 70,
-                                    decoration: BoxDecoration(
-                                      color: scheme.primary,
-                                      borderRadius: BorderRadius.circular(22),
-                                    ),
-                                    child: snap.isBuffering
-                                        ? Center(
-                                            child: SizedBox(
-                                              width: 28,
-                                              height: 28,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 3,
-                                                color: scheme.onPrimary,
+                                TvFocusable(
+                                  showBorder: false,
+                                  autofocus: true,
+                                  onActivate: player.togglePlayPause,
+                                  child: InkWell(
+                                    onTap: player.togglePlayPause,
+                                    borderRadius: BorderRadius.circular(22),
+                                    child: Container(
+                                      width: 70,
+                                      height: 70,
+                                      decoration: BoxDecoration(
+                                        color: scheme.primary,
+                                        borderRadius: BorderRadius.circular(22),
+                                      ),
+                                      child: snap.isBuffering
+                                          ? Center(
+                                              child: SizedBox(
+                                                width: 28,
+                                                height: 28,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 3,
+                                                  color: scheme.onPrimary,
+                                                ),
                                               ),
+                                            )
+                                          : Icon(
+                                              snap.isPlaying
+                                                  ? Broken.pause
+                                                  : Broken.play,
+                                              color: scheme.onPrimary,
+                                              size: 40,
                                             ),
-                                          )
-                                        : Icon(
-                                            snap.isPlaying
-                                                ? Broken.pause
-                                                : Broken.play,
-                                            color: scheme.onPrimary,
-                                            size: 40,
-                                          ),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 18),
-                                IconButton(
-                                  icon: Icon(Broken.next,
-                                      size: 40, color: fg),
-                                  onPressed: player.nextTrack,
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: player.nextTrack,
+                                  child: IconButton(
+                                    icon: Icon(Broken.next,
+                                        size: 40, color: fg),
+                                    onPressed: player.nextTrack,
+                                  ),
                                 ),
                                 const SizedBox(width: 18),
-                                IconButton(
-                                  icon: Icon(
-                                    snap.loopMode == LoopMode.one
-                                        ? Broken.repeate_one
-                                        : Broken.repeate_music,
-                                    size: 24,
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: player.toggleLoop,
+                                  child: IconButton(
+                                    icon: Icon(
+                                      snap.loopMode == LoopMode.one
+                                          ? Broken.repeate_one
+                                          : Broken.repeate_music,
+                                      size: 24,
+                                    ),
+                                    color: snap.loopMode != LoopMode.off
+                                        ? scheme.primary
+                                        : muted,
+                                    onPressed: player.toggleLoop,
                                   ),
-                                  color: snap.loopMode != LoopMode.off
-                                      ? scheme.primary
-                                      : muted,
-                                  onPressed: player.toggleLoop,
                                 ),
                               ],
                             ),
+                            if (DeviceSpec.isTv) ...[
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Consumer<LocalLibraryService>(
+                                    builder: (context, lib, _) {
+                                      final isFav = lib.isFavourite(track.id);
+                                      return TvFocusable(
+                                        showBorder: false,
+                                        onActivate: () => lib.toggleFavourite(
+                                          track,
+                                          addonService:
+                                              context.read<AddonService>(),
+                                        ),
+                                        child: IconButton(
+                                          icon: Icon(
+                                            isFav
+                                                ? Broken.heart_filled
+                                                : Broken.heart,
+                                            color: isFav
+                                                ? scheme.primary
+                                                : muted,
+                                          ),
+                                          onPressed: () => lib.toggleFavourite(
+                                            track,
+                                            addonService:
+                                                context.read<AddonService>(),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  for (final item in [
+                                    (idx: 1, label: s.lyrics, icon: Broken.message_text),
+                                    (idx: 0, label: s.queue, icon: Broken.row_vertical),
+                                  ])
+                                    TvFocusable(
+                                      showBorder: false,
+                                      radius: 12,
+                                      onActivate: () =>
+                                          setState(() => _tab = item.idx),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: () =>
+                                            setState(() => _tab = item.idx),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 14, vertical: 8),
+                                          decoration: BoxDecoration(
+                                            color: _tab == item.idx
+                                                ? scheme.primary
+                                                    .withValues(alpha: 0.22)
+                                                : (isDark
+                                                        ? Colors.white
+                                                        : Colors.black)
+                                                    .withValues(alpha: 0.08),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: _tab == item.idx
+                                                  ? scheme.primary
+                                                      .withValues(alpha: 0.65)
+                                                  : Colors.transparent,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                item.icon,
+                                                size: 16,
+                                                color: _tab == item.idx
+                                                    ? scheme.primary
+                                                    : muted,
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                item.label,
+                                                style: TextStyle(
+                                                  color: _tab == item.idx
+                                                      ? scheme.primary
+                                                      : fg,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
                             const Spacer(),
                           ],
                         ),
@@ -1591,53 +1752,86 @@ class _AuroraDesktopFullscreenPlayerState
                           ),
                           child: Column(
                             children: [
-                              Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Row(
-                                  children: [
-                                    for (final item in [
-                                      (idx: 1, label: s.lyrics),
-                                      (idx: 0, label: s.queue),
-                                    ])
-                                      Expanded(
-                                        child: GestureDetector(
-                                          onTap: () =>
-                                              setState(() => _tab = item.idx),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                vertical: 10),
-                                            decoration: BoxDecoration(
-                                              color: _tab == item.idx
-                                                  ? scheme.primary
-                                                      .withValues(alpha: 0.20)
-                                                  : Colors.transparent,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                            ),
-                                            child: Center(
-                                              child: Text(
-                                                item.label,
-                                                style: TextStyle(
-                                                  color: _tab == item.idx
-                                                      ? scheme.primary
-                                                      : muted,
-                                                  fontWeight: FontWeight.w700,
+                              if (!DeviceSpec.isTv)
+                                Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Row(
+                                    children: [
+                                      for (final item in [
+                                        (idx: 1, label: s.lyrics),
+                                        (idx: 0, label: s.queue),
+                                      ])
+                                        Expanded(
+                                          child: GestureDetector(
+                                            onTap: () =>
+                                                setState(() => _tab = item.idx),
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                  vertical: 10),
+                                              decoration: BoxDecoration(
+                                                color: _tab == item.idx
+                                                    ? scheme.primary
+                                                        .withValues(alpha: 0.20)
+                                                    : Colors.transparent,
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              child: Center(
+                                                child: Text(
+                                                  item.label,
+                                                  style: TextStyle(
+                                                    color: _tab == item.idx
+                                                        ? scheme.primary
+                                                        : muted,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
                                                 ),
                                               ),
                                             ),
                                           ),
                                         ),
+                                      if (_tab == 0 &&
+                                          player.internalQueue.length > 1)
+                                        TextButton(
+                                          onPressed:
+                                              player.clearQueueKeepCurrent,
+                                          child: Text(s.clearQueue),
+                                        ),
+                                    ],
+                                  ),
+                                )
+                              else if (_tab == 0)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 12, 12, 4),
+                                  child: Row(
+                                    children: [
+                                      Text(
+                                        s.queue,
+                                        style: TextStyle(
+                                          color: fg,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
-                                    if (_tab == 0 &&
-                                        player.internalQueue.length > 1)
-                                      TextButton(
-                                        onPressed:
-                                            player.clearQueueKeepCurrent,
-                                        child: Text(s.clearQueue),
-                                      ),
-                                  ],
-                                ),
-                              ),
+                                      const Spacer(),
+                                      if (player.internalQueue.length > 1)
+                                        TvFocusable(
+                                          showBorder: false,
+                                          radius: 10,
+                                          onActivate:
+                                              player.clearQueueKeepCurrent,
+                                          child: TextButton(
+                                            onPressed:
+                                                player.clearQueueKeepCurrent,
+                                            child: Text(s.clearQueue),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                )
+                              else
+                                const SizedBox(height: 6),
                               Expanded(
                                 child: _tab == 1
                                     ? LyricsList(

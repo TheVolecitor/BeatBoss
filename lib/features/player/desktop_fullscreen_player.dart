@@ -10,9 +10,12 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/models/addon_models.dart';
+import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/desktop_tray_service.dart';
+import '../../core/services/local_library_service.dart';
 import '../../core/services/settings_service.dart';
+import '../../core/utils/device_spec.dart';
 import '../../core/services/web_pip.dart';
 import '../../core/utils/linux_memory_trim.dart';
 import '../../core/services/youtube_music_addon_handler.dart';
@@ -28,6 +31,7 @@ import '../queue/queue_widgets.dart';
 import '../shared/artist_navigation.dart';
 import '../shared/marquee_text.dart';
 import '../shared/track_menu.dart';
+import '../shared/tv_focus_style.dart';
 import 'player_seekbar.dart';
 import 'styles/aurora_players.dart';
 import 'styles/liquid_players.dart';
@@ -48,6 +52,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
   double? _dragProportion;
   String? _hdTrackId;
   String? _hdArtworkUrl;
+  final GlobalKey<PopupMenuButtonState<String>> _menuKey = GlobalKey();
 
   void _ensureFullResArtwork(
     Track track,
@@ -86,13 +91,34 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
 
   Widget _wrapKeyboardShortcuts(Widget child) {
     return Focus(
-      autofocus: true,
+      autofocus: !DeviceSpec.isTv,
+      canRequestFocus: !DeviceSpec.isTv,
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         final primaryWidget = FocusManager.instance.primaryFocus?.context?.widget;
         if (primaryWidget is EditableText) return KeyEventResult.ignored;
 
         final player = context.read<AudioPlayerService>();
+        if (DeviceSpec.isTv) {
+          switch (event.logicalKey) {
+            case LogicalKeyboardKey.mediaPlayPause:
+              player.togglePlayPause();
+              return KeyEventResult.handled;
+            case LogicalKeyboardKey.mediaTrackNext:
+              player.nextTrack();
+              return KeyEventResult.handled;
+            case LogicalKeyboardKey.mediaTrackPrevious:
+              player.previousTrack();
+              return KeyEventResult.handled;
+            case LogicalKeyboardKey.escape:
+            case LogicalKeyboardKey.goBack:
+              if (mounted && Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+              }
+              return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        }
         switch (event.logicalKey) {
           case LogicalKeyboardKey.space:
             player.togglePlayPause();
@@ -239,34 +265,43 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                       children: [
                         Row(
                           children: [
-                            IconButton(
-                              icon: const Icon(Icons.keyboard_arrow_down, size: 36),
-                              color: isDark ? Colors.white : Colors.black,
-                              onPressed: () => Navigator.of(context).pop(),
+                            TvFocusable(
+                              showBorder: false,
+                              onActivate: () => Navigator.of(context).pop(),
+                              child: IconButton(
+                                icon: const Icon(Icons.keyboard_arrow_down, size: 36),
+                                color: isDark ? Colors.white : Colors.black,
+                                onPressed: () => Navigator.of(context).pop(),
+                              ),
                             ),
                             const Spacer(),
                             if (!kIsWeb)
-                              IconButton(
-                                tooltip: 'Visualiser',
-                                icon: Icon(
-                                  Icons.graphic_eq_rounded,
-                                  color: isDark ? Colors.white70 : Colors.black54,
-                                ),
-                                onPressed: () => Navigator.of(context).push(
+                              TvFocusable(
+                                showBorder: false,
+                                onActivate: () => Navigator.of(context).push(
                                   MaterialPageRoute(
                                     builder: (_) => const VisualizerScreen(),
                                   ),
                                 ),
-                              ),
-                            if (context.read<DesktopTrayService>().isSupported ||
-                                kIsWeb)
-                              IconButton(
-                                tooltip: AppStrings.of(context).miniplayer,
-                                icon: Icon(
-                                  Icons.picture_in_picture_alt_rounded,
-                                  color: isDark ? Colors.white70 : Colors.black54,
+                                child: IconButton(
+                                  tooltip: 'Visualiser',
+                                  icon: Icon(
+                                    Icons.graphic_eq_rounded,
+                                    color: isDark ? Colors.white70 : Colors.black54,
+                                  ),
+                                  onPressed: () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const VisualizerScreen(),
+                                    ),
+                                  ),
                                 ),
-                                onPressed: () {
+                              ),
+                            if (!DeviceSpec.isTv &&
+                                (context.read<DesktopTrayService>().isSupported ||
+                                    kIsWeb))
+                              TvFocusable(
+                                showBorder: false,
+                                onActivate: () {
                                   if (kIsWeb) {
                                     WebPipService.toggle(
                                         context.read<AudioPlayerService>());
@@ -276,12 +311,33 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                         .enterMiniPlayer();
                                   }
                                 },
+                                child: IconButton(
+                                  tooltip: AppStrings.of(context).miniplayer,
+                                  icon: Icon(
+                                    Icons.picture_in_picture_alt_rounded,
+                                    color: isDark ? Colors.white70 : Colors.black54,
+                                  ),
+                                  onPressed: () {
+                                    if (kIsWeb) {
+                                      WebPipService.toggle(
+                                          context.read<AudioPlayerService>());
+                                    } else {
+                                      context
+                                          .read<DesktopTrayService>()
+                                          .enterMiniPlayer();
+                                    }
+                                  },
+                                ),
                               ),
-                            PopupMenuButton<String>(
-                              icon: Icon(
-                                Icons.more_vert_rounded,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
+                            TvFocusable(
+                              showBorder: false,
+                              onActivate: () => _menuKey.currentState?.showButtonMenu(),
+                              child: PopupMenuButton<String>(
+                                key: _menuKey,
+                                icon: Icon(
+                                  Icons.more_vert_rounded,
+                                  color: isDark ? Colors.white70 : Colors.black54,
+                                ),
                               onSelected: (value) {
                                 if (value == 'add_library') {
                                   showAddTracksToLibrarySheet(context, [track]);
@@ -444,6 +500,7 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                     ),
                                 ];
                               },
+                            ),
                             ),
                           ],
                         ),
@@ -653,136 +710,174 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                IconButton(
-                                  icon: const Icon(Icons.shuffle),
-                                  iconSize: 28,
-                                  color: player.shuffleEnabled ? scheme.primary : (isDark ? Colors.white54 : Colors.black54),
-                                  onPressed: player.toggleShuffle,
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: player.toggleShuffle,
+                                  child: IconButton(
+                                    icon: const Icon(Icons.shuffle),
+                                    iconSize: 28,
+                                    color: player.shuffleEnabled ? scheme.primary : (isDark ? Colors.white54 : Colors.black54),
+                                    onPressed: player.toggleShuffle,
+                                  ),
                                 ),
                                 const SizedBox(width: 24),
-                                IconButton(
-                                  icon: Icon(
-                                    player.isPodcastPlaying
-                                        ? (settings.podcastBackwardSeconds == 30
-                                            ? Icons.replay_30
-                                            : settings.podcastBackwardSeconds == 5
-                                                ? Icons.replay_5
-                                                : Icons.replay_10)
-                                        : Icons.skip_previous,
-                                  ),
-                                  tooltip: player.isPodcastPlaying
-                                      ? 'Back ${settings.podcastBackwardSeconds}s'
-                                      : 'Previous',
-                                  iconSize: 48,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  onPressed: player.isPodcastPlaying
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: player.isPodcastPlaying
                                       ? () => player.skipBackward(Duration(
                                           seconds:
                                               settings.podcastBackwardSeconds))
                                       : player.previousTrack,
-                                ),
-                                const SizedBox(width: 24),
-                                InkWell(
-                                  onTap: player.togglePlayPause,
-                                  borderRadius: BorderRadius.circular(
-                                      settings.uiStyle == AppUiStyle.aurora
-                                          ? 22
-                                          : 40),
-                                  child: Container(
-                                    width: 72,
-                                    height: 72,
-                                    decoration: BoxDecoration(
-                                      color: settings.uiStyle ==
-                                              AppUiStyle.mornye
-                                          ? (isDark
-                                              ? Colors.white
-                                                  .withValues(alpha: 0.14)
-                                              : Colors.black
-                                                  .withValues(alpha: 0.08))
-                                          : scheme.primary,
-                                      shape: settings.uiStyle ==
-                                              AppUiStyle.aurora
-                                          ? BoxShape.rectangle
-                                          : BoxShape.circle,
-                                      borderRadius: settings.uiStyle ==
-                                              AppUiStyle.aurora
-                                          ? BorderRadius.circular(22)
-                                          : null,
-                                      border: settings.uiStyle ==
-                                              AppUiStyle.mornye
-                                          ? Border.all(
-                                              color: isDark
-                                                  ? Colors.white
-                                                      .withValues(alpha: 0.18)
-                                                  : Colors.black
-                                                      .withValues(alpha: 0.12),
-                                            )
-                                          : null,
+                                  child: IconButton(
+                                    icon: Icon(
+                                      player.isPodcastPlaying
+                                          ? (settings.podcastBackwardSeconds == 30
+                                              ? Icons.replay_30
+                                              : settings.podcastBackwardSeconds == 5
+                                                  ? Icons.replay_5
+                                                  : Icons.replay_10)
+                                          : Icons.skip_previous,
                                     ),
-                                    child: player.isBuffering
-                                        ? Center(
-                                            child: SizedBox(
-                                              width: 32,
-                                              height: 32,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 3,
-                                                color: settings.uiStyle ==
-                                                        AppUiStyle.mornye
-                                                    ? (isDark
-                                                        ? Colors.white
-                                                        : Colors.black)
-                                                    : scheme.onPrimary,
-                                              ),
-                                            ),
-                                          )
-                                        : Icon(
-                                            player.isPlaying
-                                                ? Icons.pause
-                                                : Icons.play_arrow,
-                                            color: settings.uiStyle ==
-                                                    AppUiStyle.mornye
-                                                ? (isDark
-                                                    ? Colors.white
-                                                    : Colors.black)
-                                                : scheme.onPrimary,
-                                            size: 40,
-                                          ),
+                                    tooltip: player.isPodcastPlaying
+                                        ? 'Back ${settings.podcastBackwardSeconds}s'
+                                        : 'Previous',
+                                    iconSize: 48,
+                                    color: isDark ? Colors.white : Colors.black,
+                                    onPressed: player.isPodcastPlaying
+                                        ? () => player.skipBackward(Duration(
+                                            seconds:
+                                                settings.podcastBackwardSeconds))
+                                        : player.previousTrack,
                                   ),
                                 ),
                                 const SizedBox(width: 24),
-                                IconButton(
-                                  icon: Icon(
-                                    player.isPodcastPlaying
-                                        ? (settings.podcastForwardSeconds == 10
-                                            ? Icons.forward_10
-                                            : settings.podcastForwardSeconds == 5
-                                                ? Icons.forward_5
-                                                : Icons.forward_30)
-                                        : Icons.skip_next,
+                                TvFocusable(
+                                  showBorder: false,
+                                  autofocus: true,
+                                  onActivate: player.togglePlayPause,
+                                  child: InkWell(
+                                    onTap: player.togglePlayPause,
+                                    borderRadius: BorderRadius.circular(
+                                        settings.uiStyle == AppUiStyle.aurora
+                                            ? 22
+                                            : 40),
+                                    child: Container(
+                                      width: 72,
+                                      height: 72,
+                                      decoration: BoxDecoration(
+                                        color: settings.uiStyle ==
+                                                AppUiStyle.mornye
+                                            ? (isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.14)
+                                                : Colors.black
+                                                    .withValues(alpha: 0.08))
+                                            : scheme.primary,
+                                        shape: settings.uiStyle ==
+                                                AppUiStyle.aurora
+                                            ? BoxShape.rectangle
+                                            : BoxShape.circle,
+                                        borderRadius: settings.uiStyle ==
+                                                AppUiStyle.aurora
+                                            ? BorderRadius.circular(22)
+                                            : null,
+                                        border: settings.uiStyle ==
+                                                AppUiStyle.mornye
+                                            ? Border.all(
+                                                color: isDark
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.18)
+                                                    : Colors.black
+                                                        .withValues(alpha: 0.12),
+                                              )
+                                            : null,
+                                      ),
+                                      child: player.isBuffering
+                                          ? Center(
+                                              child: SizedBox(
+                                                width: 32,
+                                                height: 32,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 3,
+                                                  color: settings.uiStyle ==
+                                                          AppUiStyle.mornye
+                                                      ? (isDark
+                                                          ? Colors.white
+                                                          : Colors.black)
+                                                      : scheme.onPrimary,
+                                                ),
+                                              ),
+                                            )
+                                          : Icon(
+                                              player.isPlaying
+                                                  ? Icons.pause
+                                                  : Icons.play_arrow,
+                                              color: settings.uiStyle ==
+                                                      AppUiStyle.mornye
+                                                  ? (isDark
+                                                      ? Colors.white
+                                                      : Colors.black)
+                                                  : scheme.onPrimary,
+                                              size: 40,
+                                            ),
+                                    ),
                                   ),
-                                  tooltip: player.isPodcastPlaying
-                                      ? 'Forward ${settings.podcastForwardSeconds}s'
-                                      : 'Next',
-                                  iconSize: 48,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  onPressed: player.isPodcastPlaying
+                                ),
+                                const SizedBox(width: 24),
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: player.isPodcastPlaying
                                       ? () => player.skipForward(Duration(
                                           seconds:
                                               settings.podcastForwardSeconds))
                                       : player.nextTrack,
+                                  child: IconButton(
+                                    icon: Icon(
+                                      player.isPodcastPlaying
+                                          ? (settings.podcastForwardSeconds == 10
+                                              ? Icons.forward_10
+                                              : settings.podcastForwardSeconds == 5
+                                                  ? Icons.forward_5
+                                                  : Icons.forward_30)
+                                          : Icons.skip_next,
+                                    ),
+                                    tooltip: player.isPodcastPlaying
+                                        ? 'Forward ${settings.podcastForwardSeconds}s'
+                                        : 'Next',
+                                    iconSize: 48,
+                                    color: isDark ? Colors.white : Colors.black,
+                                    onPressed: player.isPodcastPlaying
+                                        ? () => player.skipForward(Duration(
+                                            seconds:
+                                                settings.podcastForwardSeconds))
+                                        : player.nextTrack,
+                                  ),
                                 ),
                                 const SizedBox(width: 24),
-                                IconButton(
-                                  icon: Icon(player.loopMode == LoopMode.one ? Icons.repeat_one : Icons.repeat),
-                                  iconSize: 28,
-                                  color: player.loopMode != LoopMode.off ? scheme.primary : (isDark ? Colors.white54 : Colors.black54),
-                                  onPressed: player.toggleLoop,
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: player.toggleLoop,
+                                  child: IconButton(
+                                    icon: Icon(player.loopMode == LoopMode.one ? Icons.repeat_one : Icons.repeat),
+                                    iconSize: 28,
+                                    color: player.loopMode != LoopMode.off ? scheme.primary : (isDark ? Colors.white54 : Colors.black54),
+                                    onPressed: player.toggleLoop,
+                                  ),
                                 ),
                               ],
                             ),
                             );
                               },
                             ),
+                            if (DeviceSpec.isTv) ...[
+                              const SizedBox(height: 16),
+                              _buildTvMainControlsRow(
+                                context,
+                                track: track,
+                                isDark: isDark,
+                                accent: scheme.primary,
+                              ),
+                            ],
                           ],
                         ),
                         const Spacer(flex: 2),
@@ -823,25 +918,58 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                     color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.2),
                     child: Column(
                       children: [
-                        // Tab Switcher
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
-                          child: Row(
-                            children: [
-                              _buildTabItem(AppStrings.of(context).queue, 0, isDark),
-                              const SizedBox(width: 32),
-                              _buildTabItem(AppStrings.of(context).lyrics, 1, isDark),
-                              const Spacer(),
-                              if (_selectedIndex == 0)
-                                TextButton(
-                                  onPressed: () => context
+                        // Tab Switcher (hidden on TV — moved onto the main screen)
+                        if (!DeviceSpec.isTv)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+                            child: Row(
+                              children: [
+                                _buildTabItem(AppStrings.of(context).queue, 0, isDark),
+                                const SizedBox(width: 32),
+                                _buildTabItem(AppStrings.of(context).lyrics, 1, isDark),
+                                const Spacer(),
+                                if (_selectedIndex == 0)
+                                  TextButton(
+                                    onPressed: () => context
+                                        .read<AudioPlayerService>()
+                                        .clearQueueKeepCurrent(),
+                                    child: Text(AppStrings.of(context).clearQueue),
+                                  ),
+                              ],
+                            ),
+                          )
+                        else if (_selectedIndex == 0)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                            child: Row(
+                              children: [
+                                Text(
+                                  AppStrings.of(context).queue,
+                                  style: TextStyle(
+                                    color: isDark ? Colors.white : Colors.black,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const Spacer(),
+                                TvFocusable(
+                                  showBorder: false,
+                                  radius: 10,
+                                  onActivate: () => context
                                       .read<AudioPlayerService>()
                                       .clearQueueKeepCurrent(),
-                                  child: Text(AppStrings.of(context).clearQueue),
+                                  child: TextButton(
+                                    onPressed: () => context
+                                        .read<AudioPlayerService>()
+                                        .clearQueueKeepCurrent(),
+                                    child: Text(AppStrings.of(context).clearQueue),
+                                  ),
                                 ),
-                            ],
-                          ),
-                        ),
+                              ],
+                            ),
+                          )
+                        else
+                          const SizedBox(height: 16),
                         // Tab Content
                         Expanded(
                           child: _selectedIndex == 0
@@ -896,6 +1024,93 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
       ),
       ),
     ),
+    );
+  }
+
+  Widget _buildTvMainControlsRow(
+    BuildContext context, {
+    required Track track,
+    required bool isDark,
+    required Color accent,
+  }) {
+    final s = AppStrings.of(context);
+    final fg = isDark ? Colors.white : Colors.black;
+    final muted = fg.withValues(alpha: 0.65);
+
+    Widget modeChip(String label, IconData icon, int index) {
+      final active = _selectedIndex == index;
+      return TvFocusable(
+        showBorder: false,
+        radius: 12,
+        onActivate: () => setState(() => _selectedIndex = index),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _selectedIndex = index),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: active
+                  ? accent.withValues(alpha: 0.22)
+                  : fg.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: active
+                    ? accent.withValues(alpha: 0.65)
+                    : fg.withValues(alpha: 0.14),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 17, color: active ? accent : muted),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: active ? accent : fg,
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Consumer<LocalLibraryService>(
+          builder: (context, lib, _) {
+            final isFav = lib.isFavourite(track.id);
+            return TvFocusable(
+              showBorder: false,
+              onActivate: () => lib.toggleFavourite(
+                track,
+                addonService: context.read<AddonService>(),
+              ),
+              child: IconButton(
+                tooltip: isFav ? 'Remove Favourite' : 'Favourite',
+                icon: Icon(
+                  isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  color: isFav ? accent : muted,
+                ),
+                onPressed: () => lib.toggleFavourite(
+                  track,
+                  addonService: context.read<AddonService>(),
+                ),
+              ),
+            );
+          },
+        ),
+        modeChip(s.lyrics, Icons.lyrics_outlined, 1),
+        modeChip(s.queue, Icons.queue_music_rounded, 0),
+      ],
     );
   }
 

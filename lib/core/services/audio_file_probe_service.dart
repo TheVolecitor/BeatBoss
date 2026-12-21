@@ -144,9 +144,9 @@ class AudioFileProbeService {
     if (!kIsWeb && activePlayer != null) {
       try {
         final state = activePlayer.state;
-        final src = state.audioParams;
-        final out = state.audioOutParams;
-        final meta = state.metadata;
+        final src = state.file.audioParams;
+        final out = state.output.audioOutParams;
+        final meta = state.file.metadata;
 
         metaTitle = _nonEmpty(meta['title'] ?? meta['TITLE']);
         metaArtist = _nonEmpty(
@@ -157,11 +157,11 @@ class AudioFileProbeService {
         );
         metaAlbum = _nonEmpty(meta['album'] ?? meta['ALBUM']);
 
-        if (state.duration > Duration.zero) {
-          duration = state.duration;
+        if (state.playback.duration > Duration.zero) {
+          duration = state.playback.duration;
         }
-        if (state.audioBitrate != null && state.audioBitrate! > 0) {
-          bitrateBps = state.audioBitrate!.round();
+        if (state.file.audioBitrate != null && state.file.audioBitrate! > 0) {
+          bitrateBps = state.file.audioBitrate!.round();
         }
 
         codec = _nonEmpty(src.codecName)?.toUpperCase() ??
@@ -172,7 +172,7 @@ class AudioFileProbeService {
             : null;
         bitDepth = _formatToBitDepth(src.format?.name);
         channels = _nonEmpty(src.hrChannels);
-        container = _nonEmpty(state.fileFormat)?.toUpperCase();
+        container = _nonEmpty(state.file.fileFormat)?.toUpperCase();
 
         codec ??= _nonEmpty(
                 await activePlayer.getRawProperty('audio-codec-name'))
@@ -192,9 +192,9 @@ class AudioFileProbeService {
         outputDriver = _nonEmpty(
               await activePlayer.getRawProperty('current-ao'),
             ) ??
-            _nonEmpty(state.audioDriver);
-        final devDesc = state.audioDevice.description.trim();
-        final devName = state.audioDevice.name.trim();
+            _nonEmpty(state.settings.audioDriver);
+        final devDesc = state.output.audioDevice.description.trim();
+        final devName = state.output.audioDevice.name.trim();
         outputDevice = devDesc.isNotEmpty
             ? devDesc
             : (devName.isNotEmpty ? devName : 'System Default');
@@ -205,18 +205,18 @@ class AudioFileProbeService {
         outputBitDepth = _formatToBitDepth(out.format?.name);
         outputChannels = _nonEmpty(out.hrChannels);
 
-        exclusiveMode = state.audioExclusive;
-        passthrough = state.audioSpdif.isNotEmpty
-            ? 'S/PDIF Bitstream (${state.audioSpdif.map((e) => e.name.toUpperCase()).join(', ')})'
+        exclusiveMode = state.settings.audioExclusive;
+        passthrough = state.settings.audioSpdif.isNotEmpty
+            ? 'S/PDIF Bitstream (${state.settings.audioSpdif.map((e) => e.name.toUpperCase()).join(', ')})'
             : 'PCM (Decoded)';
 
         final activeEffects =
-            state.audioEffects.where((e) => e.enabled).toList();
+            state.settings.audioEffects.where((e) => e.enabled).toList();
         dspSummary = activeEffects.isEmpty
             ? 'Bypassed (Direct)'
             : '${activeEffects.length} filter(s) active';
 
-        isBitPerfectPath = state.audioExclusive &&
+        isBitPerfectPath = state.settings.audioExclusive &&
             activeEffects.isEmpty &&
             sampleRateHz != null &&
             outputSampleRateHz != null &&
@@ -245,19 +245,19 @@ class AudioFileProbeService {
         final deadline = DateTime.now().add(const Duration(seconds: 6));
         while (DateTime.now().isBefore(deadline)) {
           final state = probePlayer.state;
-          if (state.duration > Duration.zero) {
-            duration = state.duration;
+          if (state.playback.duration > Duration.zero) {
+            duration = state.playback.duration;
           }
-          if (state.audioBitrate != null && state.audioBitrate! > 0) {
-            bitrateBps = state.audioBitrate!.round();
+          if (state.file.audioBitrate != null && state.file.audioBitrate! > 0) {
+            bitrateBps = state.file.audioBitrate!.round();
           }
-          if (state.audioParams.sampleRate != null &&
-              state.audioParams.sampleRate! > 0) {
-            sampleRateHz = state.audioParams.sampleRate;
+          if (state.file.audioParams.sampleRate != null &&
+              state.file.audioParams.sampleRate! > 0) {
+            sampleRateHz = state.file.audioParams.sampleRate;
           }
-          bitDepth ??= _formatToBitDepth(state.audioParams.format?.name);
-          channels ??= _nonEmpty(state.audioParams.hrChannels);
-          decoder ??= _nonEmpty(state.audioParams.codec);
+          bitDepth ??= _formatToBitDepth(state.file.audioParams.format?.name);
+          channels ??= _nonEmpty(state.file.audioParams.hrChannels);
+          decoder ??= _nonEmpty(state.file.audioParams.codec);
 
           final c =
               _nonEmpty(await probePlayer.getRawProperty('audio-codec-name'));
@@ -293,7 +293,7 @@ class AudioFileProbeService {
             _nonEmpty(await probePlayer.getRawProperty('audio-params/format')));
         channels ??= _nonEmpty(
             await probePlayer.getRawProperty('audio-params/hr-channels'));
-        final finalMeta = probePlayer.state.metadata;
+        final finalMeta = probePlayer.state.file.metadata;
         metaTitle ??= _nonEmpty(finalMeta['title'] ?? finalMeta['TITLE']);
         metaArtist ??= _nonEmpty(
           finalMeta['artist'] ??

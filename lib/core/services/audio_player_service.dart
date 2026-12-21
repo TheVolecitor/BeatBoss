@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'mpv_kit_bridge.dart' show Player, PcmFrame;
+import 'mpv_kit_bridge.dart' show Player, PcmFrame, FftFrame;
 
 import 'diagnostic_log_service.dart';
 import 'dart:async';
@@ -130,6 +130,7 @@ class AudioPlayerService with ChangeNotifier {
   String? get currentSourcePath => _handler.currentSourcePath;
   Player? get activePlayer => _handler.activePlayer;
   Stream<PcmFrame> get pcmStream => _handler.pcmStream;
+  Stream<FftFrame> get fftStream => _handler.fftStream;
   bool get isPlaying => _isPlaying;
   Duration get duration => _duration;
   Duration get position => _position;

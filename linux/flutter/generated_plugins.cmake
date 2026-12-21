@@ -4,6 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audiotags
+  file_selector_linux
   flutter_js
   flutter_secure_storage_linux
   mpv_audio_kit

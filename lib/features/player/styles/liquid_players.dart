@@ -18,6 +18,7 @@ import '../../../core/services/local_library_service.dart';
 import '../../../core/services/settings_service.dart';
 import '../../../core/services/web_pip.dart';
 import '../../../core/theme/liquid_theme.dart';
+import '../../../core/utils/device_spec.dart';
 import '../../../core/utils/platform_helper.dart';
 import '../../lyrics/lyrics_screen.dart';
 import '../../queue/queue_list.dart';
@@ -26,6 +27,7 @@ import '../../queue/queue_widgets.dart';
 import '../../shared/artist_navigation.dart';
 import '../../shared/marquee_text.dart';
 import '../../shared/track_menu.dart';
+import '../../shared/tv_focus_style.dart';
 import '../animated_artwork.dart';
 import '../artwork_theme.dart';
 import '../audio_stats_dialog.dart';
@@ -1081,7 +1083,7 @@ class LiquidDesktopFullscreenPlayer extends StatefulWidget {
 class _LiquidDesktopFullscreenPlayerState
     extends State<LiquidDesktopFullscreenPlayer> {
   String? _sidePane;
-  double _paneWidth = 380.0;
+  double _paneWidth = DeviceSpec.isTv ? 560.0 : 380.0;
 
   @override
   Widget build(BuildContext context) {
@@ -1159,24 +1161,38 @@ class _LiquidDesktopFullscreenPlayerState
                               horizontal: 20, vertical: 10),
                           child: Row(
                             children: [
-                              IconButton(
-                                onPressed: () =>
+                              TvFocusable(
+                                showBorder: false,
+                                onActivate: () =>
                                     Navigator.of(context, rootNavigator: true)
                                         .pop(),
-                                icon: Icon(CupertinoIcons.chevron_down,
-                                    color: muted),
+                                child: IconButton(
+                                  onPressed: () =>
+                                      Navigator.of(context, rootNavigator: true)
+                                          .pop(),
+                                  icon: Icon(CupertinoIcons.chevron_down,
+                                      color: muted),
+                                ),
                               ),
                               const Spacer(),
                               if (!kIsWeb)
-                                IconButton(
-                                  tooltip: 'Visualiser',
-                                  onPressed: () => Navigator.of(context).push(
+                                TvFocusable(
+                                  showBorder: false,
+                                  onActivate: () => Navigator.of(context).push(
                                     MaterialPageRoute(
                                         builder: (_) =>
                                             const VisualizerScreen()),
                                   ),
-                                  icon: Icon(Icons.graphic_eq_rounded,
-                                      color: muted, size: 21),
+                                  child: IconButton(
+                                    tooltip: 'Visualiser',
+                                    onPressed: () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                          builder: (_) =>
+                                              const VisualizerScreen()),
+                                    ),
+                                    icon: Icon(Icons.graphic_eq_rounded,
+                                        color: muted, size: 21),
+                                  ),
                                 ),
                               _LiquidPlayerMenuButton(
                                   track: track, player: player, color: muted),
@@ -1241,15 +1257,21 @@ class _LiquidDesktopFullscreenPlayerState
                                             ),
                                           ),
                                         ),
-                                        IconButton(
-                                          onPressed: () => context
+                                        TvFocusable(
+                                          showBorder: false,
+                                          onActivate: () => context
                                               .read<LocalLibraryService>()
                                               .toggleFavourite(track),
-                                          icon: Icon(
-                                            isFav
-                                                ? CupertinoIcons.heart_fill
-                                                : CupertinoIcons.heart,
-                                            color: isFav ? accent : muted,
+                                          child: IconButton(
+                                            onPressed: () => context
+                                                .read<LocalLibraryService>()
+                                                .toggleFavourite(track),
+                                            icon: Icon(
+                                              isFav
+                                                  ? CupertinoIcons.heart_fill
+                                                  : CupertinoIcons.heart,
+                                              color: isFav ? accent : muted,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -1273,73 +1295,94 @@ class _LiquidDesktopFullscreenPlayerState
                                         Selector<AudioPlayerService, bool>(
                                           selector: (_, p) => p.shuffleEnabled,
                                           builder: (_, shuffle, __) =>
-                                              IconButton(
-                                            tooltip: 'Shuffle',
-                                            onPressed: player.toggleShuffle,
-                                            icon: Icon(
-                                              CupertinoIcons.shuffle,
-                                              size: isCompact ? 18 : 20,
-                                              color: shuffle ? accent : muted,
+                                              TvFocusable(
+                                            showBorder: false,
+                                            onActivate: player.toggleShuffle,
+                                            child: IconButton(
+                                              tooltip: 'Shuffle',
+                                              onPressed: player.toggleShuffle,
+                                              icon: Icon(
+                                                CupertinoIcons.shuffle,
+                                                size: isCompact ? 18 : 20,
+                                                color: shuffle ? accent : muted,
+                                              ),
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 8),
-                                        IconButton(
-                                          onPressed: player.previousTrack,
-                                          icon: Icon(
-                                              CupertinoIcons.backward_fill,
-                                              size: isCompact ? 30 : 36,
-                                              color: fg),
-                                        ),
-                                        const SizedBox(width: 18),
-                                        GlassButton.custom(
-                                          onTap: player.togglePlayPause,
-                                          child: Padding(
-                                            padding: EdgeInsets.all(
-                                                isCompact ? 14 : 18),
-                                            child: snap.isBuffering
-                                                ? SizedBox(
-                                                    width: 28,
-                                                    height: 28,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                      strokeWidth: 2.5,
-                                                      color: fg,
-                                                    ),
-                                                  )
-                                                : Icon(
-                                                    snap.isPlaying
-                                                        ? CupertinoIcons
-                                                            .pause_fill
-                                                        : CupertinoIcons
-                                                            .play_fill,
-                                                    size: isCompact ? 32 : 38,
-                                                    color: fg,
-                                                  ),
+                                        TvFocusable(
+                                          showBorder: false,
+                                          onActivate: player.previousTrack,
+                                          child: IconButton(
+                                            onPressed: player.previousTrack,
+                                            icon: Icon(
+                                                CupertinoIcons.backward_fill,
+                                                size: isCompact ? 30 : 36,
+                                                color: fg),
                                           ),
                                         ),
                                         const SizedBox(width: 18),
-                                        IconButton(
-                                          onPressed: player.nextTrack,
-                                          icon: Icon(
-                                              CupertinoIcons.forward_fill,
-                                              size: isCompact ? 30 : 36,
-                                              color: fg),
+                                        TvFocusable(
+                                          showBorder: false,
+                                          autofocus: true,
+                                          onActivate: player.togglePlayPause,
+                                          child: GlassButton.custom(
+                                            onTap: player.togglePlayPause,
+                                            child: Padding(
+                                              padding: EdgeInsets.all(
+                                                  isCompact ? 14 : 18),
+                                              child: snap.isBuffering
+                                                  ? SizedBox(
+                                                      width: 28,
+                                                      height: 28,
+                                                      child:
+                                                          CircularProgressIndicator(
+                                                        strokeWidth: 2.5,
+                                                        color: fg,
+                                                      ),
+                                                    )
+                                                  : Icon(
+                                                      snap.isPlaying
+                                                          ? CupertinoIcons
+                                                              .pause_fill
+                                                          : CupertinoIcons
+                                                              .play_fill,
+                                                      size: isCompact ? 32 : 38,
+                                                      color: fg,
+                                                    ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 18),
+                                        TvFocusable(
+                                          showBorder: false,
+                                          onActivate: player.nextTrack,
+                                          child: IconButton(
+                                            onPressed: player.nextTrack,
+                                            icon: Icon(
+                                                CupertinoIcons.forward_fill,
+                                                size: isCompact ? 30 : 36,
+                                                color: fg),
+                                          ),
                                         ),
                                         const SizedBox(width: 8),
                                         Selector<AudioPlayerService, LoopMode>(
                                           selector: (_, p) => p.loopMode,
-                                          builder: (_, loop, __) => IconButton(
-                                            tooltip: 'Repeat',
-                                            onPressed: player.toggleLoop,
-                                            icon: Icon(
-                                              loop == LoopMode.one
-                                                  ? CupertinoIcons.repeat_1
-                                                  : CupertinoIcons.repeat,
-                                              size: isCompact ? 18 : 20,
-                                              color: loop != LoopMode.off
-                                                  ? accent
-                                                  : muted,
+                                          builder: (_, loop, __) => TvFocusable(
+                                            showBorder: false,
+                                            onActivate: player.toggleLoop,
+                                            child: IconButton(
+                                              tooltip: 'Repeat',
+                                              onPressed: player.toggleLoop,
+                                              icon: Icon(
+                                                loop == LoopMode.one
+                                                    ? CupertinoIcons.repeat_1
+                                                    : CupertinoIcons.repeat,
+                                                size: isCompact ? 18 : 20,
+                                                color: loop != LoopMode.off
+                                                    ? accent
+                                                    : muted,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -1350,48 +1393,77 @@ class _LiquidDesktopFullscreenPlayerState
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
-                                        IconButton(
-                                          tooltip: 'Lyrics',
-                                          onPressed: () => setState(() {
+                                        TvFocusable(
+                                          showBorder: false,
+                                          radius: 12,
+                                          onActivate: () => setState(() {
                                             _sidePane = _sidePane == 'lyrics'
                                                 ? null
                                                 : 'lyrics';
                                           }),
-                                          icon: Icon(Icons.lyrics_outlined,
-                                              size: 20,
-                                              color: _sidePane == 'lyrics'
-                                                  ? accent
-                                                  : muted),
+                                          child: IconButton(
+                                            tooltip: 'Lyrics',
+                                            onPressed: () => setState(() {
+                                              _sidePane = _sidePane == 'lyrics'
+                                                  ? null
+                                                  : 'lyrics';
+                                            }),
+                                            icon: Icon(Icons.lyrics_outlined,
+                                                size: 20,
+                                                color: _sidePane == 'lyrics'
+                                                    ? accent
+                                                    : muted),
+                                          ),
                                         ),
+                                        if (!DeviceSpec.isTv) ...[
+                                          const SizedBox(width: 24),
+                                          TvFocusable(
+                                            showBorder: false,
+                                            onActivate: kIsWeb
+                                                ? () =>
+                                                    WebPipService.toggle(player)
+                                                : () => context
+                                                    .read<DesktopTrayService>()
+                                                    .enterMiniPlayer(),
+                                            child: IconButton(
+                                              tooltip: kIsWeb
+                                                  ? 'Picture-in-Picture'
+                                                  : 'Miniplayer',
+                                              onPressed: kIsWeb
+                                                  ? () =>
+                                                      WebPipService.toggle(player)
+                                                  : () => context
+                                                      .read<DesktopTrayService>()
+                                                      .enterMiniPlayer(),
+                                              icon: Icon(
+                                                  Icons.picture_in_picture_alt,
+                                                  size: 20,
+                                                  color: muted),
+                                            ),
+                                          ),
+                                        ],
                                         const SizedBox(width: 24),
-                                        IconButton(
-                                          tooltip: kIsWeb
-                                              ? 'Picture-in-Picture'
-                                              : 'Miniplayer',
-                                          onPressed: kIsWeb
-                                              ? () =>
-                                                  WebPipService.toggle(player)
-                                              : () => context
-                                                  .read<DesktopTrayService>()
-                                                  .enterMiniPlayer(),
-                                          icon: Icon(
-                                              Icons.picture_in_picture_alt,
-                                              size: 20,
-                                              color: muted),
-                                        ),
-                                        const SizedBox(width: 24),
-                                        IconButton(
-                                          tooltip: 'Queue',
-                                          onPressed: () => setState(() {
+                                        TvFocusable(
+                                          showBorder: false,
+                                          radius: 12,
+                                          onActivate: () => setState(() {
                                             _sidePane = _sidePane == 'queue'
                                                 ? null
                                                 : 'queue';
                                           }),
-                                          icon: Icon(Icons.queue_music,
-                                              size: 21,
-                                              color: _sidePane == 'queue'
-                                                  ? accent
-                                                  : muted),
+                                          child: IconButton(
+                                            tooltip: 'Queue',
+                                            onPressed: () => setState(() {
+                                              _sidePane = _sidePane == 'queue'
+                                                  ? null
+                                                  : 'queue';
+                                            }),
+                                            icon: Icon(Icons.queue_music,
+                                                size: 21,
+                                                color: _sidePane == 'queue'
+                                                    ? accent
+                                                    : muted),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -1492,45 +1564,72 @@ class _LiquidDesktopFullscreenPlayerState
                                     horizontal: 10, vertical: 6),
                                 child: Row(
                                   children: [
-                                    TextButton(
-                                      onPressed: () =>
-                                          setState(() => _sidePane = 'queue'),
-                                      child: Text(
-                                        'Queue',
-                                        style: TextStyle(
-                                          color: _sidePane == 'queue'
-                                              ? accent
-                                              : muted,
-                                          fontWeight: FontWeight.w700,
+                                    if (!DeviceSpec.isTv) ...[
+                                      TextButton(
+                                        onPressed: () =>
+                                            setState(() => _sidePane = 'queue'),
+                                        child: Text(
+                                          'Queue',
+                                          style: TextStyle(
+                                            color: _sidePane == 'queue'
+                                                ? accent
+                                                : muted,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () =>
-                                          setState(() => _sidePane = 'lyrics'),
-                                      child: Text(
-                                        'Lyrics',
-                                        style: TextStyle(
-                                          color: _sidePane == 'lyrics'
-                                              ? accent
-                                              : muted,
-                                          fontWeight: FontWeight.w700,
+                                      TextButton(
+                                        onPressed: () => setState(
+                                            () => _sidePane = 'lyrics'),
+                                        child: Text(
+                                          'Lyrics',
+                                          style: TextStyle(
+                                            color: _sidePane == 'lyrics'
+                                                ? accent
+                                                : muted,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                    ] else
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 6),
+                                        child: Text(
+                                          _sidePane == 'queue'
+                                              ? 'Queue'
+                                              : 'Lyrics',
+                                          style: TextStyle(
+                                            color: accent,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
                                     const Spacer(),
                                     if (_sidePane == 'queue')
-                                      TextButton(
-                                        onPressed: player.clearQueueKeepCurrent,
-                                        child: Text('Clear',
-                                            style: TextStyle(color: accent)),
+                                      TvFocusable(
+                                        showBorder: false,
+                                        radius: 10,
+                                        onActivate: player.clearQueueKeepCurrent,
+                                        child: TextButton(
+                                          onPressed:
+                                              player.clearQueueKeepCurrent,
+                                          child: Text('Clear',
+                                              style: TextStyle(color: accent)),
+                                        ),
                                       ),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () =>
+                                    TvFocusable(
+                                      showBorder: false,
+                                      onActivate: () =>
                                           setState(() => _sidePane = null),
-                                      icon: Icon(CupertinoIcons.xmark,
-                                          size: 16, color: muted),
+                                      child: IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () =>
+                                            setState(() => _sidePane = null),
+                                        icon: Icon(CupertinoIcons.xmark,
+                                            size: 16, color: muted),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -1603,14 +1702,26 @@ class _LiquidSlider extends StatelessWidget {
             : 0.0;
         return Column(
           children: [
-            Slider(
-              value: val,
-              onChanged: (v) {
-                if (totalMs > 0) {
-                  player.seekTo(
-                      Duration(milliseconds: (v * totalMs).round()));
-                }
+            TvSeekBarWrapper(
+              onStepLeft: () {
+                if (totalMs <= 0) return;
+                final next = (pos.inMilliseconds - 10000).clamp(0, totalMs);
+                player.seekTo(Duration(milliseconds: next));
               },
+              onStepRight: () {
+                if (totalMs <= 0) return;
+                final next = (pos.inMilliseconds + 10000).clamp(0, totalMs);
+                player.seekTo(Duration(milliseconds: next));
+              },
+              child: Slider(
+                value: val,
+                onChanged: (v) {
+                  if (totalMs > 0) {
+                    player.seekTo(
+                        Duration(milliseconds: (v * totalMs).round()));
+                  }
+                },
+              ),
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -7,6 +7,7 @@ import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/services/stream_cache_service.dart';
 import '../../core/utils/app_toast.dart';
+import '../shared/expandable_search_button.dart';
 import '../shared/track_list_tile.dart';
 
 String _formatBytes(int bytes) {
@@ -19,8 +20,15 @@ String _formatBytes(int bytes) {
 
 /// The songs the player has cached while you listened. Only those songs are
 /// listed, and playing one plays through the list.
-class CacheScreen extends StatelessWidget {
+class CacheScreen extends StatefulWidget {
   const CacheScreen({super.key});
+
+  @override
+  State<CacheScreen> createState() => _CacheScreenState();
+}
+
+class _CacheScreenState extends State<CacheScreen> {
+  String _searchQuery = '';
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +36,16 @@ class CacheScreen extends StatelessWidget {
     final enabled =
         context.select<SettingsService, bool>((s) => s.localCacheEnabled);
     final scheme = Theme.of(context).colorScheme;
-    final tracks = cache.cachedTracks;
+    final allTracks = cache.cachedTracks;
+    final q = _searchQuery.trim().toLowerCase();
+    final tracks = q.isEmpty
+        ? allTracks
+        : allTracks
+            .where((t) =>
+                t.title.toLowerCase().contains(q) ||
+                t.artist.toLowerCase().contains(q) ||
+                (t.albumTitle?.toLowerCase().contains(q) ?? false))
+            .toList();
     final s = AppStrings.of(context);
 
     return Scaffold(
@@ -49,6 +66,11 @@ class CacheScreen extends StatelessWidget {
                       style: TextStyle(color: scheme.onSurfaceVariant),
                     ),
                   ),
+                  ExpandableSearchButton(
+                    hintText: 'Search cache...',
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                  ),
+                  const SizedBox(width: 8),
                   if (tracks.isNotEmpty)
                     ElevatedButton.icon(
                       onPressed: () =>

@@ -9,6 +9,7 @@ import '../../core/services/settings_service.dart';
 import '../../core/models/models.dart';
 
 import '../shared/track_list_tile.dart';
+import '../shared/expandable_search_button.dart';
 import '../shared/batch_download_dialog.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/utils/app_toast.dart';
@@ -23,6 +24,8 @@ class FavouritesScreen extends StatefulWidget {
 }
 
 class _FavouritesScreenState extends State<FavouritesScreen> {
+  String _searchQuery = '';
+
   @override
   void initState() {
     super.initState();
@@ -39,7 +42,16 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
     final player = context.read<AudioPlayerService>();
     final isDark = settings.isDarkMode;
     
-    final favourites = localLibrary.getFavourites();
+    final allFavourites = localLibrary.getFavourites();
+    final q = _searchQuery.trim().toLowerCase();
+    final favourites = q.isEmpty
+        ? allFavourites
+        : allFavourites
+            .where((t) =>
+                t.title.toLowerCase().contains(q) ||
+                t.artist.toLowerCase().contains(q) ||
+                (t.albumTitle?.toLowerCase().contains(q) ?? false))
+            .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,6 +61,11 @@ class _FavouritesScreenState extends State<FavouritesScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              ExpandableSearchButton(
+                hintText: 'Search favourites...',
+                onChanged: (v) => setState(() => _searchQuery = v),
+              ),
+              const SizedBox(width: 4),
               if (favourites.isNotEmpty)
                 IconButton(
                   icon: const Icon(Icons.play_arrow_rounded),

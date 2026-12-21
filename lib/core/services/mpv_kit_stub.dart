@@ -8,6 +8,7 @@ import 'package:web/web.dart' as web;
 /// so `flutter build web` / `flutter run -d chrome` compiles without `dart:ffi`.
 class MpvAudioKit {
   static void ensureInitialized() {}
+  static Future<Set<Spdif>> passthroughCodecs() async => const {};
 }
 
 enum LogLevel { none, fatal, error, warn, info, v, debug, trace }
@@ -83,6 +84,8 @@ class SampleFormat {
 }
 
 enum SpdifMode { none, auto }
+
+enum Spdif { ac3, eac3, dts, dtsHd, trueHd }
 
 class AudioEffect {
   final bool enabled;
@@ -217,6 +220,23 @@ class PcmFrame {
   });
 }
 
+class FftFrame {
+  final Float32List bins;
+  final Float32List bands;
+  final Duration timestamp;
+  final int sampleRate;
+  final double bandLowHz;
+  final double bandHighHz;
+  const FftFrame({
+    required this.bins,
+    required this.bands,
+    required this.timestamp,
+    required this.sampleRate,
+    required this.bandLowHz,
+    required this.bandHighHz,
+  });
+}
+
 class AudioParams {
   final SampleFormat? format;
   final int? sampleRate;
@@ -285,6 +305,12 @@ class PlayerState {
   Map<String, String> metadata = const {};
   List<AudioEffect> audioEffects = const [];
   bool? bitPerfect;
+
+  PlayerState get playback => this;
+  PlayerState get network => this;
+  PlayerState get file => this;
+  PlayerState get output => this;
+  PlayerState get settings => this;
 }
 
 class PlayerStream {
@@ -298,6 +324,7 @@ class PlayerStream {
   final _error = StreamController<PlayerError>.broadcast();
   final _endFile = StreamController<MpvFileEndedEvent>.broadcast();
   final _pcm = StreamController<PcmFrame>.broadcast();
+  final _fft = StreamController<FftFrame>.broadcast();
   final _audioParams = StreamController<AudioParams>.broadcast();
   final _audioDevices = StreamController<List<Device>>.broadcast();
   final _mediaSessionCommands =
@@ -313,6 +340,7 @@ class PlayerStream {
   Stream<PlayerError> get error => _error.stream;
   Stream<MpvFileEndedEvent> get endFile => _endFile.stream;
   Stream<PcmFrame> get pcm => _pcm.stream;
+  Stream<FftFrame> get fft => _fft.stream;
   Stream<AudioParams> get audioParams => _audioParams.stream;
   Stream<List<Device>> get audioDevices => _audioDevices.stream;
   Stream<MediaSessionCommand> get mediaSessionCommands =>
@@ -470,6 +498,8 @@ class Player {
   Future<void> setNetworkTimeout(Duration timeout) async {}
 
   Future<void> setAudioExclusive(bool exclusive) async {}
+
+  Future<void> setAudioSpdif(Set<Spdif> codecs) async {}
 
   Future<void> setProperty(String name, String value) async {}
 

@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -19,13 +20,16 @@ import '../../core/models/addon_models.dart';
 import '../../core/recommendations/rec_models.dart';
 import '../../core/recommendations/recommendation_service.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/device_spec.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import '../queue/queue_widgets.dart';
+import '../tv/tv_mini_player_sidebar.dart';
 import 'artist_navigation.dart';
 import 'media_card.dart';
 import 'shelf_section.dart';
 import 'track_list_tile.dart';
 import 'track_menu.dart';
+import 'tv_focus_style.dart';
 import 'batch_download_dialog.dart';
 import '../player/player_bar.dart';
 
@@ -331,14 +335,42 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     final settings = context.watch<SettingsService>();
     final isDark = settings.isDarkMode;
     final player = context.read<AudioPlayerService>();
-    final isDesktop = MediaQuery.of(context).size.width >= 768;
+    final isDesktop =
+        DeviceSpec.isTv || MediaQuery.of(context).size.width >= 768;
 
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: AppTheme.shellBackground(isDark, settings.uiStyle),
-      body: isDesktop
-        ? _buildDesktopSplitPane(context, isDark, player)
-        : _buildMobileView(context, isDark, player),
-      bottomNavigationBar: const PlayerBar(avoidBottomInset: true),
+      body: DeviceSpec.isTv
+          ? Row(
+              children: [
+                Expanded(
+                  child: ClipRect(
+                    child: _buildDesktopSplitPane(context, isDark, player),
+                  ),
+                ),
+                const TvMiniPlayerSidebar(),
+              ],
+            )
+          : (isDesktop
+              ? _buildDesktopSplitPane(context, isDark, player)
+              : _buildMobileView(context, isDark, player)),
+      bottomNavigationBar:
+          DeviceSpec.isTv ? null : const PlayerBar(avoidBottomInset: true),
+    );
+
+    if (!DeviceSpec.isTv) return scaffold;
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.escape ||
+                event.logicalKey == LogicalKeyboardKey.goBack)) {
+          Navigator.of(context).maybePop();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: scaffold,
     );
   }
 
@@ -392,19 +424,24 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          IconButton(
-                            onPressed: () => Navigator.maybePop(context),
-                            icon: Icon(
-                              switch (uiStyle) {
-                                AppUiStyle.aurora => Broken.arrow_left_2,
-                                AppUiStyle.mornye ||
-                                AppUiStyle.liquid =>
-                                  CupertinoIcons.back,
-                                AppUiStyle.beatboss ||
-                                AppUiStyle.monolith =>
-                                  Icons.arrow_back,
-                              },
-                              color: Colors.white,
+                          TvFocusable(
+                            showBorder: false,
+                            radius: 22,
+                            onActivate: () => Navigator.maybePop(context),
+                            child: IconButton(
+                              onPressed: () => Navigator.maybePop(context),
+                              icon: Icon(
+                                switch (uiStyle) {
+                                  AppUiStyle.aurora => Broken.arrow_left_2,
+                                  AppUiStyle.mornye ||
+                                  AppUiStyle.liquid =>
+                                    CupertinoIcons.back,
+                                  AppUiStyle.beatboss ||
+                                  AppUiStyle.monolith =>
+                                    Icons.arrow_back,
+                                },
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                           if (_tracks.isNotEmpty)

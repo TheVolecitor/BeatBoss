@@ -20,6 +20,7 @@ import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/models/models.dart';
 import '../shared/track_list_tile.dart';
+import '../shared/expandable_search_button.dart';
 import '../shared/batch_download_dialog.dart';
 import '../../core/utils/app_toast.dart';
 import 'package:silky_scroll/silky_scroll.dart';
@@ -51,6 +52,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   bool _reorderingHub = false;
   bool _reorderingPlaylists = false;
   String? _selectedPlaylistFolderId;
+  String _detailSearchQuery = '';
+  String _folderSearchQuery = '';
 
   @override
   void initState() {
@@ -122,6 +125,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _selectedLibrary = library;
       _isLocalSelected = isLocal;
       _libraryTracks = null;
+      _detailSearchQuery = '';
     });
 
     if (mounted) {
@@ -792,7 +796,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
   ) {
     final s = AppStrings.of(context);
     final folderService = context.watch<LocalFolderService>();
-    final tracks = folderService.getTracksForFolder(folder.id);
+    final allTracks = folderService.getTracksForFolder(folder.id);
+    final fq = _folderSearchQuery.trim().toLowerCase();
+    final tracks = fq.isEmpty
+        ? allTracks
+        : allTracks
+            .where((t) =>
+                t.title.toLowerCase().contains(fq) ||
+                t.artist.toLowerCase().contains(fq) ||
+                (t.albumTitle?.toLowerCase().contains(fq) ?? false))
+            .toList();
     final player = context.read<AudioPlayerService>();
 
     return Column(
@@ -802,6 +815,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           isDark,
           settings,
           actions: [
+            ExpandableSearchButton(
+              hintText: 'Search folder...',
+              onChanged: (v) => setState(() => _folderSearchQuery = v),
+            ),
             if (tracks.isNotEmpty)
               IconButton(
                 tooltip: s.playAll,
@@ -2516,7 +2533,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
   // ========== LIBRARY DETAILS ==========
   Widget _buildLibraryDetail(bool isDark, SettingsService settings) {
     final player = context.read<AudioPlayerService>();
-    final tracks = _libraryTracks;
+    final allTracks = _libraryTracks;
+    final dq = _detailSearchQuery.trim().toLowerCase();
+    final tracks = allTracks == null || dq.isEmpty
+        ? allTracks
+        : allTracks
+            .where((t) =>
+                t.title.toLowerCase().contains(dq) ||
+                t.artist.toLowerCase().contains(dq) ||
+                (t.albumTitle?.toLowerCase().contains(dq) ?? false))
+            .toList();
     final hasTracks = tracks != null && tracks.isNotEmpty;
     final s = AppStrings.of(context);
     final totalSecs = tracks?.fold<int>(
@@ -2575,6 +2601,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     ),
                   ],
                 ),
+              ),
+              ExpandableSearchButton(
+                hintText: 'Search playlist...',
+                onChanged: (v) => setState(() => _detailSearchQuery = v),
               ),
             ],
           ),

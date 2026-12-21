@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -18,6 +19,7 @@ import '../../core/models/models.dart';
 import '../../core/utils/app_toast.dart';
 import 'marquee_text.dart';
 import 'track_menu.dart';
+import 'tv_focus_style.dart';
 
 /// Reusable Track List Tile - used across search, library, favourites
 class TrackListTile extends StatelessWidget {
@@ -400,91 +402,118 @@ class TrackListTile extends StatelessWidget {
           ),
       );
 
-    return RepaintBoundary(
-      child: GestureDetector(
-        onSecondaryTapUp: (details) =>
-            _showContextMenu(context, details.globalPosition, localLibrary),
-        child: uiStyle == AppUiStyle.liquid
-            ? Padding(
-                padding: EdgeInsets.symmetric(vertical: isCompact ? 0 : 4),
-                child: LiquidGlassTheme.glassSurface(
-                  radius: isCompact ? 0.0 : effectiveRadius,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? AppTheme.primaryGreen.withValues(alpha: 0.14)
-                          : isCurrentTrack
-                              ? (isDark
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : Colors.black.withValues(alpha: 0.05))
-                              : Colors.transparent,
-                      borderRadius: tileRadius,
-                      border: isSelected
-                          ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
-                          : isCurrentTrack
-                              ? Border.all(
-                                  color: AppTheme.primaryGreen
-                                      .withValues(alpha: 0.35),
-                                  width: 1)
-                              : null,
-                    ),
-                    child: tileContent,
-                  ),
+    final tileBody = uiStyle == AppUiStyle.liquid
+        ? Padding(
+            padding: EdgeInsets.symmetric(vertical: isCompact ? 0 : 4),
+            child: LiquidGlassTheme.glassSurface(
+              radius: isCompact ? 0.0 : effectiveRadius,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? AppTheme.primaryGreen.withValues(alpha: 0.14)
+                      : isCurrentTrack
+                          ? (isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : Colors.black.withValues(alpha: 0.05))
+                          : Colors.transparent,
+                  borderRadius: tileRadius,
+                  border: isSelected
+                      ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
+                      : isCurrentTrack
+                          ? Border.all(
+                              color:
+                                  AppTheme.primaryGreen.withValues(alpha: 0.35),
+                              width: 1)
+                          : null,
                 ),
-              )
-            : Container(
-                margin: EdgeInsets.symmetric(
-                    vertical:
-                        (isCompact || uiStyle == AppUiStyle.mornye) ? 0 : 4),
-                decoration: uiStyle == AppUiStyle.mornye
-                    ? BoxDecoration(
-                        color: isSelected
-                            ? Theme.of(context)
-                                .colorScheme
-                                .primary
-                                .withValues(alpha: 0.12)
-                            : isCurrentTrack
-                                ? (isDark
-                                    ? Colors.white.withValues(alpha: 0.06)
-                                    : Colors.black.withValues(alpha: 0.04))
-                                : Colors.transparent,
-                        border: Border(
-                          bottom: BorderSide(
-                            color: (isDark ? Colors.white : Colors.black)
-                                .withValues(alpha: isDark ? 0.08 : 0.07),
-                            width: 0.5,
-                          ),
-                        ),
-                      )
-                    : BoxDecoration(
-                        color: isSelected
-                            ? AppTheme.primaryGreen.withValues(alpha: 0.14)
-                            : isCurrentTrack
-                                ? (isDark
-                                    ? Colors.white.withValues(alpha: 0.08)
-                                    : Colors.black.withValues(alpha: 0.05))
-                                : (uiStyle == AppUiStyle.aurora
-                                    ? Theme.of(context)
-                                        .colorScheme
-                                        .surfaceContainerHigh
-                                    : AppTheme.cardBackground(isDark, uiStyle)),
-                        borderRadius: tileRadius,
-                        border: isSelected
-                            ? Border.all(
-                                color: AppTheme.primaryGreen, width: 1.2)
-                            : isCurrentTrack
-                                ? Border.all(
-                                    color: AppTheme.primaryGreen
-                                        .withValues(alpha: 0.3),
-                                    width: 1)
-                                : uiStyle == AppUiStyle.monolith
-                                    ? Border.all(
-                                        color: MonolithTheme.border(isDark),
-                                        width: 1)
-                                    : null,
-                      ),
                 child: tileContent,
               ),
+            ),
+          )
+        : Container(
+            margin: EdgeInsets.symmetric(
+                vertical: (isCompact || uiStyle == AppUiStyle.mornye) ? 0 : 4),
+            decoration: uiStyle == AppUiStyle.mornye
+                ? BoxDecoration(
+                    color: isSelected
+                        ? Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withValues(alpha: 0.12)
+                        : isCurrentTrack
+                            ? (isDark
+                                ? Colors.white.withValues(alpha: 0.06)
+                                : Colors.black.withValues(alpha: 0.04))
+                            : Colors.transparent,
+                    border: Border(
+                      bottom: BorderSide(
+                        color: (isDark ? Colors.white : Colors.black)
+                            .withValues(alpha: isDark ? 0.08 : 0.07),
+                        width: 0.5,
+                      ),
+                    ),
+                  )
+                : BoxDecoration(
+                    color: isSelected
+                        ? AppTheme.primaryGreen.withValues(alpha: 0.14)
+                        : isCurrentTrack
+                            ? (isDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : Colors.black.withValues(alpha: 0.05))
+                            : (uiStyle == AppUiStyle.aurora
+                                ? Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerHigh
+                                : AppTheme.cardBackground(isDark, uiStyle)),
+                    borderRadius: tileRadius,
+                    border: isSelected
+                        ? Border.all(color: AppTheme.primaryGreen, width: 1.2)
+                        : isCurrentTrack
+                            ? Border.all(
+                                color: AppTheme.primaryGreen
+                                    .withValues(alpha: 0.3),
+                                width: 1)
+                            : uiStyle == AppUiStyle.monolith
+                                ? Border.all(
+                                    color: MonolithTheme.border(isDark),
+                                    width: 1)
+                                : null,
+                  ),
+            child: tileContent,
+          );
+
+    return RepaintBoundary(
+      child: TvFocusable(
+        radius: effectiveRadius,
+        onActivate: handleTap,
+        onLongPress: () {
+          final box = context.findRenderObject() as RenderBox?;
+          final pos = box != null
+              ? box.localToGlobal(box.size.center(Offset.zero))
+              : Offset.zero;
+          _showContextMenu(context, pos, localLibrary);
+        },
+        child: _TrackSwipeWrapper(
+          enabled: !isSelectionMode,
+          borderRadius: tileRadius,
+          uiStyle: uiStyle,
+          isDark: isDark,
+          onPlayNext: () {
+            player.playNext(track);
+            AppToast.show(context, 'Playing next: ${track.title}');
+          },
+          onAddToQueue: () {
+            player.addToQueue(track);
+            AppToast.show(context, 'Added to queue: ${track.title}');
+          },
+          child: GestureDetector(
+            onSecondaryTapUp: (details) =>
+                _showContextMenu(context, details.globalPosition, localLibrary),
+            onLongPressStart: (details) =>
+                _showContextMenu(context, details.globalPosition, localLibrary),
+            child: tileBody,
+          ),
+        ),
       ),
     );
   }
@@ -863,4 +892,146 @@ class _MusicVisualizerPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _MusicVisualizerPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.animation != animation;
+}
+
+/// Swipe-right gesture wrapper for [TrackListTile]:
+/// - Partial swipe right (52–131 px): Play Next
+/// - Full swipe right (>= 132 px): Add to Queue
+class _TrackSwipeWrapper extends StatefulWidget {
+  final bool enabled;
+  final BorderRadius borderRadius;
+  final AppUiStyle uiStyle;
+  final bool isDark;
+  final VoidCallback onPlayNext;
+  final VoidCallback onAddToQueue;
+  final Widget child;
+
+  const _TrackSwipeWrapper({
+    required this.enabled,
+    required this.borderRadius,
+    required this.uiStyle,
+    required this.isDark,
+    required this.onPlayNext,
+    required this.onAddToQueue,
+    required this.child,
+  });
+
+  @override
+  State<_TrackSwipeWrapper> createState() => _TrackSwipeWrapperState();
+}
+
+class _TrackSwipeWrapperState extends State<_TrackSwipeWrapper> {
+  static const double _playNextThreshold = 52.0;
+  static const double _addToQueueThreshold = 132.0;
+  static const double _maxDrag = 168.0;
+
+  double _offset = 0.0;
+  int _lastHapticTier = 0; // 0 = none, 1 = play next, 2 = add to queue
+
+  int get _tier => _offset >= _addToQueueThreshold
+      ? 2
+      : (_offset >= _playNextThreshold ? 1 : 0);
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (!widget.enabled) return;
+    final next = (_offset + details.delta.dx).clamp(0.0, _maxDrag);
+    if (next == _offset) return;
+    setState(() => _offset = next);
+    final tier = _tier;
+    if (tier != _lastHapticTier) {
+      _lastHapticTier = tier;
+      if (tier == 1) {
+        HapticFeedback.selectionClick();
+      } else if (tier == 2) {
+        HapticFeedback.mediumImpact();
+      }
+    }
+  }
+
+  void _onDragEnd(DragEndDetails details) {
+    if (!widget.enabled) return;
+    final tier = _tier;
+    setState(() {
+      _offset = 0.0;
+      _lastHapticTier = 0;
+    });
+    if (tier == 2) {
+      widget.onAddToQueue();
+    } else if (tier == 1) {
+      widget.onPlayNext();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final primary = Theme.of(context).colorScheme.primary;
+    final tier = _tier;
+    final isQueue = tier == 2;
+    final actionColor = isQueue ? Colors.blueAccent : primary;
+    final bgOpacity = (_offset / _addToQueueThreshold).clamp(0.0, 1.0);
+    final icon = isQueue
+        ? Icons.playlist_add_rounded
+        : Icons.queue_play_next_rounded;
+    final label = widget.uiStyle == AppUiStyle.monolith
+        ? (isQueue ? 'ADD TO QUEUE' : 'PLAY NEXT')
+        : (isQueue ? 'Add to Queue' : 'Play Next');
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: _onDragUpdate,
+      onHorizontalDragEnd: _onDragEnd,
+      onHorizontalDragCancel: () => setState(() {
+        _offset = 0.0;
+        _lastHapticTier = 0;
+      }),
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          if (_offset > 2)
+            Positioned.fill(
+              child: Container(
+                margin: EdgeInsets.symmetric(
+                  vertical: widget.uiStyle == AppUiStyle.mornye ? 0 : 4,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration: BoxDecoration(
+                  color: actionColor.withValues(alpha: 0.12 + 0.18 * bgOpacity),
+                  borderRadius: widget.borderRadius,
+                  border: widget.uiStyle == AppUiStyle.monolith
+                      ? Border.all(color: actionColor, width: 1)
+                      : null,
+                ),
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, color: actionColor, size: 20),
+                    if (_offset >= _playNextThreshold) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: actionColor,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          AnimatedContainer(
+            duration: _offset == 0
+                ? const Duration(milliseconds: 180)
+                : Duration.zero,
+            curve: Curves.easeOutCubic,
+            transform: Matrix4.translationValues(_offset, 0, 0),
+            child: widget.child,
+          ),
+        ],
+      ),
+    );
+  }
 }

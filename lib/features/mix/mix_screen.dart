@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 
@@ -9,10 +10,13 @@ import '../../core/recommendations/recommendation_service.dart';
 import '../../core/recommendations/resolved_shelf.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/utils/app_toast.dart';
+import '../../core/utils/device_spec.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import '../player/player_bar.dart';
 import '../shared/media_card.dart';
 import '../shared/track_list_tile.dart';
+import '../shared/tv_focus_style.dart';
+import '../tv/tv_mini_player_sidebar.dart';
 
 /// A recommended playlist ("mix"): a collage header with Play and Shuffle,
 /// and the songs below it. Songs are looked up in the addon as the screen
@@ -176,19 +180,44 @@ class _MixScreenState extends State<MixScreen> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final isDesktop = size.width >= 768 && size.height >= 520;
+    final isDesktop =
+        DeviceSpec.isTv || (size.width >= 768 && size.height >= 520);
 
-    return Scaffold(
+    final scaffold = Scaffold(
       extendBodyBehindAppBar: !isDesktop,
       appBar: isDesktop
           ? null
           : AppBar(backgroundColor: Colors.transparent, elevation: 0),
       body: ListenableBuilder(
         listenable: _resolved,
-        builder: (context, _) =>
-            isDesktop ? _desktop(context) : _mobile(context),
+        builder: (context, _) {
+          final content = isDesktop ? _desktop(context) : _mobile(context);
+          if (!DeviceSpec.isTv) return content;
+          return Row(
+            children: [
+              Expanded(child: ClipRect(child: content)),
+              const TvMiniPlayerSidebar(),
+            ],
+          );
+        },
       ),
-      bottomNavigationBar: const PlayerBar(avoidBottomInset: true),
+      bottomNavigationBar:
+          DeviceSpec.isTv ? null : const PlayerBar(avoidBottomInset: true),
+    );
+
+    if (!DeviceSpec.isTv) return scaffold;
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.escape ||
+                event.logicalKey == LogicalKeyboardKey.goBack)) {
+          Navigator.of(context).maybePop();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: scaffold,
     );
   }
 
@@ -306,7 +335,12 @@ class _MixScreenState extends State<MixScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const BackButton(),
+                  TvFocusable(
+                    showBorder: false,
+                    radius: 22,
+                    onActivate: () => Navigator.of(context).maybePop(),
+                    child: const BackButton(),
+                  ),
                   const Spacer(),
                   Center(child: _collage(240)),
                   const SizedBox(height: 28),

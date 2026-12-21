@@ -55,7 +55,7 @@ class AppUpdateInfo {
 
 class UpdateService extends ChangeNotifier {
   static const bool isFdroid = bool.fromEnvironment('FDROID', defaultValue: false);
-  static const String currentVersion = '2.0.7';
+  static const String currentVersion = '2.0.8';
   static const String manifestUrl =
       'https://beatboss.thevolecitor.qzz.io/version.js';
 
@@ -74,6 +74,18 @@ class UpdateService extends ChangeNotifier {
   String? _downloadedFilePath;
   CancelToken? _downloadCancelToken;
   bool _startupChecked = false;
+  List<String> _supportedAbis = const [];
+
+  Future<void> _loadSupportedAbis() async {
+    if (kIsWeb || !PlatformHelper.isAndroid || _supportedAbis.isNotEmpty) return;
+    try {
+      final list = await _androidUpdaterChannel
+          .invokeListMethod<String>('getSupportedAbis');
+      if (list != null && list.isNotEmpty) {
+        _supportedAbis = list.map((e) => e.toLowerCase()).toList();
+      }
+    } catch (_) {}
+  }
 
   UpdateService(this._settings)
       : _dio = Dio(
@@ -144,6 +156,8 @@ class UpdateService extends ChangeNotifier {
     if (kIsWeb || isFdroid) return null;
     if (!force && _startupChecked) return _availableUpdate;
     if (!force) _startupChecked = true;
+
+    await _loadSupportedAbis();
 
     _status = UpdateStatus.checking;
     _errorMessage = null;
@@ -431,8 +445,74 @@ class UpdateService extends ChangeNotifier {
     final norm = rawPlatform.trim().toLowerCase();
 
     switch (norm) {
+      case 'android-arm64-v8a':
+      case 'android_arm64_v8a':
+      case 'android-arm64':
+      case 'arm64-v8a':
+      case 'arm64':
+        return UpdateTarget(
+          platform: 'android-arm64-v8a',
+          label: 'Android APK (arm64-v8a)',
+          url: url,
+          sha256: sha256,
+          autoInstall: true,
+        );
+      case 'android-armeabi-v7a':
+      case 'android_armeabi_v7a':
+      case 'android-armabi-v7a':
+      case 'android-armv7':
+      case 'armeabi-v7a':
+      case 'armabi-v7a':
+      case 'armv7':
+        return UpdateTarget(
+          platform: 'android-armeabi-v7a',
+          label: 'Android APK (armeabi-v7a)',
+          url: url,
+          sha256: sha256,
+          autoInstall: true,
+        );
+      case 'android-universal':
+      case 'android_universal':
+      case 'universal':
+        return UpdateTarget(
+          platform: 'android-universal',
+          label: 'Android APK (Universal)',
+          url: url,
+          sha256: sha256,
+          autoInstall: true,
+        );
       case 'android':
       case 'apk':
+        final lowerUrl = url.toLowerCase();
+        if (lowerUrl.contains('arm64-v8a') || lowerUrl.contains('arm64')) {
+          return UpdateTarget(
+            platform: 'android-arm64-v8a',
+            label: 'Android APK (arm64-v8a)',
+            url: url,
+            sha256: sha256,
+            autoInstall: true,
+          );
+        }
+        if (lowerUrl.contains('armeabi-v7a') ||
+            lowerUrl.contains('armabi-v7a') ||
+            lowerUrl.contains('armv7')) {
+          return UpdateTarget(
+            platform: 'android-armeabi-v7a',
+            label: 'Android APK (armeabi-v7a)',
+            url: url,
+            sha256: sha256,
+            autoInstall: true,
+          );
+        }
+        if (lowerUrl.contains('universal')) {
+          return UpdateTarget(
+            platform: 'android-universal',
+            label: 'Android APK (Universal)',
+            url: url,
+            sha256: sha256,
+            autoInstall: true,
+          );
+        }
         return UpdateTarget(
           platform: 'android',
           label: 'Android APK',
@@ -506,7 +586,27 @@ class UpdateService extends ChangeNotifier {
     List<UpdateTarget> all,
   ) {
     if (PlatformHelper.isAndroid) {
-      return all.where((t) => t.platform == 'android').toList();
+      final androidTargets =
+          all.where((t) => t.platform.startsWith('android')).toList();
+      if (androidTargets.isEmpty) return const [];
+
+      // Prefer the device's highest-priority supported ABI (e.g. arm64-v8a on
+      // 64-bit phones, armeabi-v7a on 32-bit Android TV boxes).
+      for (final abi in _supportedAbis) {
+        final key = 'android-$abi';
+        final match = androidTargets.where((t) => t.platform == key).toList();
+        if (match.isNotEmpty) return match;
+      }
+
+      // Fallback: universal APK, then generic android target, then all.
+      final universal = androidTargets
+          .where((t) => t.platform == 'android-universal')
+          .toList();
+      if (universal.isNotEmpty) return universal;
+      final generic =
+          androidTargets.where((t) => t.platform == 'android').toList();
+      if (generic.isNotEmpty) return generic;
+      return androidTargets;
     }
     if (PlatformHelper.isWindows) {
       return all.where((t) => t.platform == 'windows').toList();

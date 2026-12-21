@@ -41,6 +41,7 @@ import 'core/recommendations/ytmusic_recommendation_provider.dart';
 import 'features/app_shell.dart';
 import 'features/player/mini_player_view.dart';
 import 'features/shared/theme_phase_transition.dart';
+import 'features/shared/tv_focus_reticle_overlay.dart';
 import 'features/shared/windows_title_bar.dart';
 
 import 'core/services/history_service.dart';
@@ -59,11 +60,13 @@ import 'core/services/youtube_music_addon_handler.dart';
 import 'core/services/local_library_service.dart';
 import 'core/services/navigation_service.dart';
 import 'core/services/update_service.dart';
+import 'core/utils/device_spec.dart';
 import 'core/utils/linux_memory_trim.dart';
 import 'core/utils/platform_helper.dart';
 
-void main() async {
+void main(List<String> args) async {
   try {
+    DeviceSpec.init(args: args);
     initLinuxMemoryTuning();
     WidgetsFlutterBinding.ensureInitialized();
 
@@ -379,7 +382,7 @@ class BeatBossApp extends StatelessWidget {
             (media.textScaler.scale(1.0) * settings.fontScale).clamp(0.7, 2.0);
         final isDark = settings.isDarkMode;
         final scaffoldBg = AppTheme.shellBackground(isDark, settings.uiStyle);
-        return AnnotatedRegion<SystemUiOverlayStyle>(
+        final content = AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
             statusBarIconBrightness:
@@ -432,9 +435,122 @@ class BeatBossApp extends StatelessWidget {
             ),
           ),
         );
+        return DeviceSpec.isTv
+            ? TvFocusReticleOverlay(child: content)
+            : content;
       },
+      shortcuts: DeviceSpec.isTv
+          ? <ShortcutActivator, Intent>{
+              ...WidgetsApp.defaultShortcuts,
+              const SingleActivator(LogicalKeyboardKey.arrowUp):
+                  const DirectionalFocusIntent(TraversalDirection.up),
+              const SingleActivator(LogicalKeyboardKey.arrowDown):
+                  const DirectionalFocusIntent(TraversalDirection.down),
+              const SingleActivator(LogicalKeyboardKey.arrowLeft):
+                  const DirectionalFocusIntent(TraversalDirection.left),
+              const SingleActivator(LogicalKeyboardKey.arrowRight):
+                  const DirectionalFocusIntent(TraversalDirection.right),
+              const SingleActivator(LogicalKeyboardKey.select):
+                  const ActivateIntent(),
+              const SingleActivator(LogicalKeyboardKey.enter):
+                  const ActivateIntent(),
+              const SingleActivator(LogicalKeyboardKey.numpadEnter):
+                  const ActivateIntent(),
+              const SingleActivator(LogicalKeyboardKey.goBack):
+                  const DismissIntent(),
+            }
+          : null,
       scrollBehavior: const _SmoothScrollBehavior(),
-      home: const AppShell(),
+      home: DeviceSpec.isTv
+          ? const _TvDpadEscapeGuard(child: AppShell())
+          : const AppShell(),
+    );
+  }
+}
+
+/// Intercepts `ArrowUp` / `ArrowDown` / `Escape` BEFORE `Slider` and
+/// `EditableText` can swallow them, so D-pad focus always escapes sliders
+/// and text boxes cleanly in TV mode (while Left/Right still adjust sliders).
+class _TvDpadEscapeGuard extends StatefulWidget {
+  final Widget child;
+  const _TvDpadEscapeGuard({required this.child});
+
+  @override
+  State<_TvDpadEscapeGuard> createState() => _TvDpadEscapeGuardState();
+}
+
+class _TvDpadEscapeGuardState extends State<_TvDpadEscapeGuard> {
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    final key = event.logicalKey;
+    final isUp = key == LogicalKeyboardKey.arrowUp;
+    final isDown = key == LogicalKeyboardKey.arrowDown;
+    final isEscape = key == LogicalKeyboardKey.escape ||
+        key == LogicalKeyboardKey.goBack;
+    if (!isUp && !isDown && !isEscape) return false;
+
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    if (primary == null || ctx == null) return false;
+
+    final isSlider = ctx.widget is Slider ||
+        ctx.findAncestorWidgetOfExactType<Slider>() != null;
+    final isEditable = ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+
+    if (isSlider && (isUp || isDown)) {
+      if (event is KeyDownEvent || event is KeyRepeatEvent) {
+        final direction =
+            isUp ? TraversalDirection.up : TraversalDirection.down;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (primary.context != null) {
+            primary.focusInDirection(direction);
+          }
+        });
+      }
+      // Swallow Down, Repeat, AND Up so Slider never receives a +1/-1 tick.
+      return true;
+    }
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    if (isEditable) {
+      if (isEscape) {
+        primary.unfocus();
+        primary.focusInDirection(TraversalDirection.up);
+        return true;
+      }
+      if (isUp || isDown) {
+        primary.focusInDirection(
+          isUp ? TraversalDirection.up : TraversalDirection.down,
+        );
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        focusColor: Colors.transparent,
+        hoverColor: Colors.transparent,
+      ),
+      child: FocusTraversalGroup(
+        policy: ReadingOrderTraversalPolicy(),
+        child: widget.child,
+      ),
     );
   }
 }

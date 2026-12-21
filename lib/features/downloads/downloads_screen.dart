@@ -8,11 +8,19 @@ import '../../core/services/settings_service.dart';
 
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/download_manager_service.dart';
+import '../../features/shared/expandable_search_button.dart';
 import '../../features/shared/track_list_tile.dart';
 
 /// Downloads Screen for offline listening
-class DownloadsScreen extends StatelessWidget {
+class DownloadsScreen extends StatefulWidget {
   const DownloadsScreen({super.key});
+
+  @override
+  State<DownloadsScreen> createState() => _DownloadsScreenState();
+}
+
+class _DownloadsScreenState extends State<DownloadsScreen> {
+  String _searchQuery = '';
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +29,16 @@ class DownloadsScreen extends StatelessWidget {
     final isDark = settings.isDarkMode;
 
     // Get list of tracks with metadata
-    final tracks = settings.getDownloadedTracksList();
+    final allTracks = settings.getDownloadedTracksList();
+    final q = _searchQuery.trim().toLowerCase();
+    final tracks = q.isEmpty
+        ? allTracks
+        : allTracks
+            .where((t) =>
+                t.title.toLowerCase().contains(q) ||
+                t.artist.toLowerCase().contains(q) ||
+                (t.albumTitle?.toLowerCase().contains(q) ?? false))
+            .toList();
 
     return Scaffold(
       backgroundColor: Colors.transparent, // Handled by AppShell
@@ -37,6 +54,11 @@ class DownloadsScreen extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  ExpandableSearchButton(
+                    hintText: 'Search downloads...',
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                  ),
+                  const SizedBox(width: 8),
                   // Play All Button (if tracks exist)
                   if (tracks.isNotEmpty)
                     ElevatedButton.icon(

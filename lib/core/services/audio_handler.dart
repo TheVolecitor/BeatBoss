@@ -10,6 +10,7 @@ import 'mpv_kit_bridge.dart' hide Track;
 import '../models/addon_models.dart';
 import '../models/models.dart';
 import '../recommendations/track_matching.dart';
+import '../utils/device_spec.dart';
 import '../utils/hive/hive_provider.dart';
 import 'addon_service.dart';
 import 'android_home_widget_service.dart';
@@ -17,6 +18,7 @@ import 'dash_native_parser.dart';
 import 'dash_service_stub.dart'
     if (dart.library.js_interop) 'dash_service_web.dart';
 import 'dash_stream_audio_source.dart';
+import 'diagnostic_log_service.dart';
 import 'download_manager_service.dart';
 import 'hrir_service.dart';
 import 'queue_model.dart';
@@ -136,6 +138,31 @@ class AppAudioHandler {
     _pcmSub = null;
   }
 
+  StreamSubscription<FftFrame>? _fftSub;
+  late final StreamController<FftFrame> _fftController =
+      StreamController<FftFrame>.broadcast(
+    onListen: _attachFftTap,
+    onCancel: _detachFftTap,
+  );
+
+  void _attachFftTap() {
+    _fftSub?.cancel();
+    _fftSub = null;
+    final p = _playerInstance;
+    if (p == null) return;
+    _fftSub = p.stream.fft.listen(
+      (frame) {
+        if (!_fftController.isClosed) _fftController.add(frame);
+      },
+      onError: (_) {},
+    );
+  }
+
+  void _detachFftTap() {
+    _fftSub?.cancel();
+    _fftSub = null;
+  }
+
   String? get activeAudioSource {
     final srUrl = _currentStreamResult?.url.trim();
     if (srUrl != null &&
@@ -153,6 +180,7 @@ class AppAudioHandler {
   Stream<QueueSnapshot> get queueStream => _queueController.stream;
   Stream<Duration> get positionStream => _positionController.stream;
   Stream<PcmFrame> get pcmStream => _pcmController.stream;
+  Stream<FftFrame> get fftStream => _fftController.stream;
 
   final QueueModel _q = QueueModel();
   LoopMode _loopMode = LoopMode.off;
@@ -218,10 +246,10 @@ class AppAudioHandler {
       final tracksToSave = _q.tracks.take(200).map((t) => t.toJson()).toList();
       final clampedIndex = _q.currentIndex.clamp(0, tracksToSave.length - 1);
       final pos = _pendingRestorePosition ??
-          (_playerInstance?.state.position ?? Duration.zero);
+          (_playerInstance?.state.playback.position ?? Duration.zero);
       final dur = _restoredDuration > Duration.zero
           ? _restoredDuration
-          : (_playerInstance?.state.duration ?? Duration.zero);
+          : (_playerInstance?.state.playback.duration ?? Duration.zero);
       await box.put('session', {
         'tracks': tracksToSave,
         'index': clampedIndex,
@@ -386,7 +414,7 @@ class AppAudioHandler {
     _homeWidget.setCommandHandler((cmd) {
       switch (cmd) {
         case 'play_pause':
-          if (_playerInstance?.state.playWhenReady ?? false) {
+          if (_playerInstance?.state.playback.playWhenReady ?? false) {
             pause();
           } else {
             play();
@@ -427,14 +455,16 @@ class AppAudioHandler {
         ),
       );
       await p.setCache(const CacheSettings(mode: Cache.yes, onDisk: false));
-      await p.setNetworkTimeout(const Duration(seconds: 30));
+      await p.setNetworkTimeout(const Duration(seconds: 10));
       await _applyAudioOptionsTo(p);
     } catch (e) {
       print('[AudioHandler] Failed to configure player: $e');
+      DiagnosticLogService.logError('[AudioHandler] Failed to configure player: $e');
     }
   }
 
   bool _lastHrirActive = false;
+  Set<Spdif>? _cachedPassthroughCodecs;
 
   bool _isSpatialAudioParams(AudioParams? params) {
     if (params == null) return false;
@@ -463,7 +493,7 @@ class AppAudioHandler {
         return true;
       }
     }
-    return _isSpatialAudioParams(_playerInstance?.state.audioParams);
+    return _isSpatialAudioParams(_playerInstance?.state.file.audioParams);
   }
 
   Future<void> _applyAudioOptionsTo(Player p) async {
@@ -480,6 +510,24 @@ class AppAudioHandler {
       await p.setAudioExclusive(bitPerfect);
     } catch (e) {
       print('[AudioHandler] setAudioExclusive($bitPerfect) failed: $e');
+    }
+
+    // On Android TV / Fire TV / Google TV, enable HDMI passthrough for
+    // hardware-supported surround codecs (AC3, E-AC3, DTS) unless DSP/HRIR
+    // is actively processing the stream.
+    if (!kIsWeb && DeviceSpec.isTv && PlatformHelper.isAndroid) {
+      try {
+        if (bitPerfect ||
+            (!_settingsService.hrirEnabled &&
+                !_settingsService.equalizerEnabled)) {
+          _cachedPassthroughCodecs ??= await MpvAudioKit.passthroughCodecs();
+          await p.setAudioSpdif(_cachedPassthroughCodecs!);
+        } else {
+          await p.setAudioSpdif(const {});
+        }
+      } catch (e) {
+        print('[AudioHandler] setAudioSpdif failed: $e');
+      }
     }
 
     if (bitPerfect) {
@@ -504,10 +552,12 @@ class AppAudioHandler {
     final autoLoudnormForSpatial = shouldApplyHrir &&
         isSpatial &&
         _settingsService.hrirSpatialAutoLoudnorm;
+    double hrirMakeupGainDb = 0.0;
     if (shouldApplyHrir) {
-      // When auto-loudnorm is active, keep headphone pre-gain at 0 dB so it
-      // doesn't clip into loudnorm/alimiter on Android.
-      final effectiveGain = autoLoudnormForSpatial
+      // Keep headphone convolution pre-gain at 0 dB so FFmpeg's headphone
+      // filter never clips; apply user makeup gain after convolution before
+      // alimiter (unless auto-loudnorm is handling loudness).
+      hrirMakeupGainDb = autoLoudnormForSpatial
           ? 0.0
           : _settingsService.hrirGainDb +
               (isSpatial && !_settingsService.hrirSpatialAutoLoudnorm
@@ -517,7 +567,7 @@ class AppAudioHandler {
         path: hrirPath,
         channels: _settingsService.hrirChannels,
         sampleRate: _settingsService.hrirSampleRate,
-        gainDb: effectiveGain,
+        gainDb: 0.0,
       );
     }
     _lastHrirActive = hrirFilter != null;
@@ -534,6 +584,8 @@ class AppAudioHandler {
             enabled: true,
             strength: _settingsService.hrirCrossfeed,
           ),
+        if (hrirMakeupGainDb.abs() > 0.05)
+          RawAudioEffect('volume=${hrirMakeupGainDb.toStringAsFixed(2)}dB'),
         const AlimiterEffect(enabled: true, limit: 0.95),
       ],
       if (_settingsService.loudnessNormalization || autoLoudnormForSpatial)
@@ -580,6 +632,9 @@ class AppAudioHandler {
     if (_pcmController.hasListener) {
       _attachPcmTap();
     }
+    if (_fftController.hasListener) {
+      _attachFftTap();
+    }
 
     _subscriptions.add(p.stream.playWhenReady.listen((isPlaying) {
       _broadcastState();
@@ -610,7 +665,7 @@ class AppAudioHandler {
         final track = _q.tracks[_q.currentIndex];
         _homeWidget.update(
           track: track,
-          isPlaying: p.state.playWhenReady,
+          isPlaying: p.state.playback.playWhenReady,
         );
       }
     }));
@@ -620,19 +675,24 @@ class AppAudioHandler {
         _positionController.add(pos);
         _checkPrefetch(pos);
         _maybeStartCrossfade(pos);
-        if (p.state.playWhenReady) {
+        if (p.state.playback.playWhenReady) {
           unawaited(saveSession());
         }
         if (_q.currentIndex >= 0 && _q.currentIndex < _q.length) {
           _homeWidget.updateProgress(
             position: pos,
-            duration: p.state.duration,
+            duration: p.state.playback.duration,
           );
         }
       }
     }));
 
     _subscriptions.add(p.stream.completed.listen((completed) {
+      if (completed) {
+        DiagnosticLogService.logInfo(
+          '[AudioHandler] stream.completed=true switching=$_isSwitchingTrack advancing=$_isAdvancing idx=${_q.currentIndex}/${_q.length} loop=$_loopMode',
+        );
+      }
       if (completed && !_isSwitchingTrack) {
         _handleTrackCompletion();
       }
@@ -640,6 +700,7 @@ class AppAudioHandler {
 
     _subscriptions.add(p.stream.error.listen((err) {
       print('[AudioHandler] Player error: ${err.message}');
+      DiagnosticLogService.logError('[AudioHandler] Player error: ${err.message}');
     }));
 
     _subscriptions.add(p.stream.audioParams.listen((params) {
@@ -673,9 +734,10 @@ class AppAudioHandler {
           }
           break;
         case MediaSessionCommandStop():
+          DiagnosticLogService.logInfo('[AudioHandler] MediaSessionCommandStop received');
           stop();
           break;
-        default:
+        case _:
           break;
       }
     }));
@@ -683,18 +745,19 @@ class AppAudioHandler {
 
   void _broadcastState() {
     final s = _playerInstance?.state;
-    final isPlaying = s?.playWhenReady ?? false;
-    final isBuffering = s?.buffering ?? false;
+    final isPlaying = s?.playback.playWhenReady ?? false;
+    final isBuffering = s?.network.buffering ?? false;
     final position = _isSwitchingTrack
         ? Duration.zero
         : (_currentSourcePath == null && _pendingRestorePosition != null
             ? _pendingRestorePosition!
-            : (s?.position ?? Duration.zero));
-    final rawDur = s?.duration ?? Duration.zero;
+            : (s?.playback.position ?? Duration.zero));
+    final rawDur = s?.playback.duration ?? Duration.zero;
     final duration = rawDur > Duration.zero
         ? rawDur
         : (_currentSourcePath == null ? _restoredDuration : Duration.zero);
-    final buffered = _isSwitchingTrack ? Duration.zero : (s?.buffer ?? Duration.zero);
+    final buffered =
+        _isSwitchingTrack ? Duration.zero : (s?.network.buffer ?? Duration.zero);
 
     _playbackController.add(
       PlaybackSnapshot(
@@ -704,7 +767,7 @@ class AppAudioHandler {
         position: position,
         duration: duration,
         bufferedPosition: buffered,
-        speed: _isSwitchingTrack ? 0.0 : (s?.rate ?? 1.0),
+        speed: _isSwitchingTrack ? 0.0 : (s?.settings.rate ?? 1.0),
         queueIndex: _q.currentIndex >= 0 ? _q.currentIndex : null,
         loopMode: _loopMode,
         shuffleEnabled: _q.isShuffled,
@@ -728,9 +791,15 @@ class AppAudioHandler {
     final p = _playerInstance;
     if (p == null) return;
 
-    final cover = track.albumCover;
-    final parsedCover = (cover != null && cover.isNotEmpty) ? Uri.tryParse(cover) : null;
-    final artwork = parsedCover != null
+    final cover = track.albumCover?.trim();
+    final parsedCover =
+        (cover != null && cover.isNotEmpty) ? Uri.tryParse(cover) : null;
+    final hasValidCoverUri = parsedCover != null &&
+        parsedCover.hasScheme &&
+        ((parsedCover.scheme == 'http' || parsedCover.scheme == 'https')
+            ? parsedCover.host.isNotEmpty
+            : (parsedCover.scheme == 'file' || parsedCover.scheme == 'asset'));
+    final artwork = hasValidCoverUri
         ? MediaSessionArtwork.uri(parsedCover)
         : MediaSessionArtwork.embedded;
 
@@ -787,7 +856,7 @@ class AppAudioHandler {
 
   void _checkPrefetch(Duration position) async {
     if (!_settingsService.enablePrefetch) return;
-    final dur = _playerInstance?.state.duration ?? Duration.zero;
+    final dur = _playerInstance?.state.playback.duration ?? Duration.zero;
     if (dur.inSeconds == 0) return;
     if (_q.isEmpty || _q.currentIndex < 0 || !_q.hasNext) return;
     if (_isPrefetching) return;
@@ -839,6 +908,7 @@ class AppAudioHandler {
         }
       } catch (e) {
         print('[AudioHandler] Prefetch failed: $e');
+        DiagnosticLogService.logWarning('[AudioHandler] Prefetch failed: $e');
       } finally {
         _isPrefetching = false;
       }
@@ -862,23 +932,32 @@ class AppAudioHandler {
 
   Future<void> _advanceAfterCompletion() async {
     final requestId = _lastRequestId;
+    DiagnosticLogService.logInfo(
+      '[AudioHandler] _advanceAfterCompletion idx=${_q.currentIndex}/${_q.length} hasNext=${_q.hasNext} loop=$_loopMode autoplayAllowed=$_autoplayAllowed',
+    );
 
     if (!_q.hasNext && _loopMode != LoopMode.all) {
       await _ensureUpcoming();
-      if (requestId != _lastRequestId) return;
+      if (requestId != _lastRequestId) {
+        DiagnosticLogService.logInfo('[AudioHandler] _advanceAfterCompletion cancelled (requestId changed)');
+        return;
+      }
     }
 
     if (_q.hasNext) {
       _q.currentIndex++;
       final nextTrack = _q.tracks[_q.currentIndex];
-      if (_tryPromoteGapless(nextTrack)) return;
+      if (await _tryPromoteGapless(nextTrack)) return;
       await _playQueueItem(_q.currentIndex);
     } else if (_loopMode == LoopMode.all && _q.isNotEmpty) {
       _q.currentIndex = 0;
       final nextTrack = _q.tracks[0];
-      if (_tryPromoteGapless(nextTrack)) return;
+      if (await _tryPromoteGapless(nextTrack)) return;
       await _playQueueItem(0);
     } else {
+      DiagnosticLogService.logWarning(
+        '[AudioHandler] Queue ended with no upcoming track (idx=${_q.currentIndex}/${_q.length}, loop=$_loopMode, autoplayAllowed=$_autoplayAllowed, seeds=${_userSeeds.length})',
+      );
       await stop();
       _q.clear();
       _broadcastQueue();
@@ -920,14 +999,17 @@ class AppAudioHandler {
           .toList();
       if (fresh.isEmpty) {
         _autoplayRetryAfter = DateTime.now().add(_autoplayBackoff);
+        DiagnosticLogService.logWarning('[Autoplay] Returned 0 fresh tracks (backoff 60s)');
         return;
       }
       _autoplayRetryAfter = null;
       _q.appendAutoplay(fresh);
+      DiagnosticLogService.logInfo('[Autoplay] Appended ${fresh.length} tracks (queue len=${_q.length})');
       _broadcastQueue();
     }).catchError((Object e) {
       _autoplayRetryAfter = DateTime.now().add(_autoplayBackoff);
       print('[Autoplay] failed: $e');
+      DiagnosticLogService.logError('[Autoplay] failed: $e');
     }).whenComplete(() {
       if (identical(_pendingAutoplay, pending)) _pendingAutoplay = null;
     });
@@ -1029,8 +1111,8 @@ class AppAudioHandler {
   }
 
   Future<void> seekBy(Duration delta) async {
-    final cur = _playerInstance?.state.position ?? Duration.zero;
-    final dur = _playerInstance?.state.duration ?? Duration.zero;
+    final cur = _playerInstance?.state.playback.position ?? Duration.zero;
+    final dur = _playerInstance?.state.playback.duration ?? Duration.zero;
     var target = cur + delta;
     if (target < Duration.zero) target = Duration.zero;
     if (dur > Duration.zero && target > dur) target = dur;
@@ -1047,8 +1129,8 @@ class AppAudioHandler {
     }
   }
 
-  Future<void> skipToNext() async {
-    _failureStreak = 0;
+  Future<void> skipToNext({bool resetFailureStreak = true}) async {
+    if (resetFailureStreak) _failureStreak = 0;
     if (_q.isEmpty) return;
 
     if (!_q.hasNext && _loopMode != LoopMode.all) {
@@ -1068,7 +1150,7 @@ class AppAudioHandler {
     _failureStreak = 0;
     if (_q.isEmpty) return;
 
-    final currentPos = _playerInstance?.state.position ?? Duration.zero;
+    final currentPos = _playerInstance?.state.playback.position ?? Duration.zero;
     if (!_isSwitchingTrack &&
         _currentSourcePath != null &&
         currentPos.inSeconds > 3) {
@@ -1122,6 +1204,9 @@ class AppAudioHandler {
     _userSeeds = picked != null ? [picked] : [];
 
     _q.replace(tracks, index: pendingIndex, shuffled: _q.isShuffled);
+    DiagnosticLogService.logInfo(
+      '[AudioHandler] setRequestQueue count=${tracks.length} index=$pendingIndex radio=$radio shuffle=${_q.isShuffled}',
+    );
     _broadcastQueue();
 
     if (_q.isNotEmpty) {
@@ -1178,7 +1263,7 @@ class AppAudioHandler {
   }
 
   void _releaseCacheHandle() {
-    _activeHandle?.release(_playerInstance?.state.position ?? Duration.zero);
+    _activeHandle?.release(_playerInstance?.state.playback.position ?? Duration.zero);
     _activeHandle = null;
   }
 
@@ -1197,7 +1282,7 @@ class AppAudioHandler {
     if (!_q.updateTrack(index, updated)) return;
     _broadcastQueue();
     if (index == _q.currentIndex) {
-      final playerDur = _playerInstance?.state.duration ?? Duration.zero;
+      final playerDur = _playerInstance?.state.playback.duration ?? Duration.zero;
       final trackDur = playerDur > Duration.zero
           ? playerDur
           : (updated.duration != null && updated.duration! > 0)
@@ -1208,7 +1293,7 @@ class AppAudioHandler {
       await _updateMediaSession(updated, duration: trackDur);
       _homeWidget.update(
         track: updated,
-        isPlaying: _playerInstance?.state.playWhenReady ?? true,
+        isPlaying: _playerInstance?.state.playback.playWhenReady ?? true,
       );
     }
   }
@@ -1326,13 +1411,14 @@ class AppAudioHandler {
         play: true,
       );
       if (requestId != _lastRequestId) return false;
-      if (_player.state.duration > Duration.zero && !result.isCompleted) {
+      if (_player.state.playback.duration > Duration.zero && !result.isCompleted) {
         result.complete(true);
       }
       return await result.future.timeout(
         const Duration(seconds: 4),
         onTimeout: () =>
-            _player.state.duration > Duration.zero || _player.state.playing,
+            _player.state.playback.duration > Duration.zero ||
+            _player.state.playback.playing,
       );
     } catch (e) {
       print('[AudioHandler] Direct MPD open threw: $e');
@@ -1340,6 +1426,69 @@ class AppAudioHandler {
     } finally {
       await errSub.cancel();
       await durSub.cancel();
+    }
+  }
+
+  /// Waits briefly after `_player.open(...)` to detect mpv errors or streams
+  /// that hang forever without starting (so we can fall back to the next addon
+  /// or next track).
+  Future<({bool started, String? error})> _waitForPlaybackStart(
+    int requestId, {
+    Duration timeout = const Duration(seconds: 7),
+  }) async {
+    if (requestId != _lastRequestId) {
+      return (started: false, error: 'cancelled');
+    }
+    if (_player.state.playback.playing ||
+        _player.state.playback.duration > Duration.zero ||
+        _player.state.playback.position > Duration.zero) {
+      return (started: true, error: null);
+    }
+
+    final completer = Completer<({bool started, String? error})>();
+    late final StreamSubscription<dynamic> errSub;
+    late final StreamSubscription<Duration> durSub;
+    late final StreamSubscription<Duration> posSub;
+    late final StreamSubscription<bool> playSub;
+
+    void finish(bool started, [String? error]) {
+      if (!completer.isCompleted) {
+        completer.complete((started: started, error: error));
+      }
+    }
+
+    errSub = _player.stream.error.listen((err) {
+      finish(false, err.message);
+    });
+    playSub = _player.stream.playing.listen((isPlaying) {
+      if (isPlaying) finish(true);
+    });
+    durSub = _player.stream.duration.listen((dur) {
+      if (dur > Duration.zero) finish(true);
+    });
+    posSub = _player.stream.position.listen((pos) {
+      if (pos > Duration.zero) finish(true);
+    });
+
+    try {
+      return await completer.future.timeout(
+        timeout,
+        onTimeout: () {
+          final s = _player.state;
+          final ok = s.playback.playing ||
+              s.playback.duration > Duration.zero ||
+              s.playback.position > Duration.zero;
+          return (
+            started: ok,
+            error: ok ? null : 'Playback timed out after ${timeout.inSeconds}s',
+          );
+        },
+      );
+    } finally {
+      await errSub.cancel();
+      await playSub.cancel();
+      await durSub.cancel();
+      await posSub.cancel();
     }
   }
 
@@ -1424,231 +1573,308 @@ class AppAudioHandler {
         _currentStreamResult = _buildLocalStreamResult(track, audioUrl);
       }
 
-      if (audioUrl == null) {
-        AddonStreamResult? streamResult;
-        if (_prefetchCache.containsKey(track.id)) {
-          streamResult = _prefetchCache.remove(track.id);
-          audioUrl = streamResult?.url;
-        } else {
-          streamResult = await _addonService
-              .getStreamResult(
-                track.addonTrackId ?? track.id,
-                addonId: track.addonId,
-                isrc: track.isrc,
-                title: track.title,
-                artist: track.artist,
-              )
-              .timeout(const Duration(seconds: 25), onTimeout: () => null);
-          audioUrl = streamResult?.url;
-        }
-        if (requestId != _lastRequestId) return;
-        _currentStreamResult = streamResult;
+      final excludedAddons = <String>{};
+      const maxAddonAttempts = 5;
+      String? lastAttemptError;
 
-        if (!kIsWeb && streamResult != null && audioUrl != null) {
-          final fmt = streamResult.format?.toLowerCase();
-          final man = streamResult.manifest?.toLowerCase();
-          final isDash = man == 'dash' ||
-              fmt == 'dash' ||
-              audioUrl.contains('<MPD') ||
-              audioUrl.contains('.mpd');
-          if (!isDash && _streamCache.isEnabled) {
-            ProxyCacheHandle? handle;
-            if (_prefetchedHandleTrackId == track.id && _prefetchedHandle != null) {
-              handle = _prefetchedHandle;
-              _prefetchedHandle = null;
-              _prefetchedHandleTrackId = null;
-            } else {
-              final streamHeaders = <String, String>{
-                'User-Agent': 'BeatBoss/1.0 (Flutter)',
-                if (streamResult.headers != null) ...streamResult.headers!,
-              };
-              handle = await _streamCache.open(
-                track,
-                audioUrl,
-                format: fmt,
-                quality: streamResult.quality,
-                headers: streamHeaders,
-              );
+      for (var attempt = 0; attempt < maxAddonAttempts; attempt++) {
+        if (requestId != _lastRequestId) return;
+
+        if (!isLocalFile) {
+          audioUrl = null;
+          _currentStreamResult = null;
+          _resolvedProviderAddonId = null;
+          _currentSourcePath = null;
+          _releaseCacheHandle();
+          await _stopDashProxy();
+          if (requestId != _lastRequestId) return;
+
+          AddonStreamResult? streamResult;
+          if (attempt == 0 && _prefetchCache.containsKey(track.id)) {
+            streamResult = _prefetchCache.remove(track.id);
+            audioUrl = streamResult?.url;
+          } else {
+            streamResult = await _addonService
+                .getStreamResult(
+                  track.addonTrackId ?? track.id,
+                  addonId: track.addonId,
+                  isrc: track.isrc,
+                  title: track.title,
+                  artist: track.artist,
+                  excludeAddonIds: excludedAddons,
+                )
+                .timeout(const Duration(seconds: 25), onTimeout: () => null);
+            audioUrl = streamResult?.url;
+          }
+          if (requestId != _lastRequestId) return;
+          _currentStreamResult = streamResult;
+
+          if (audioUrl == null || audioUrl.trim().isEmpty) {
+            if (excludedAddons.isEmpty) {
+              throw Exception('Empty audio URL returned');
             }
-            if (handle != null) {
-              audioUrl = handle.playbackUrl;
-              _activeHandle = handle;
+            break;
+          }
+
+          if (!kIsWeb && streamResult != null) {
+            final fmt = streamResult.format?.toLowerCase();
+            final man = streamResult.manifest?.toLowerCase();
+            final isDash = man == 'dash' ||
+                fmt == 'dash' ||
+                audioUrl.contains('<MPD') ||
+                audioUrl.contains('.mpd');
+            if (!isDash && _streamCache.isEnabled) {
+              ProxyCacheHandle? handle;
+              if (attempt == 0 &&
+                  _prefetchedHandleTrackId == track.id &&
+                  _prefetchedHandle != null) {
+                handle = _prefetchedHandle;
+                _prefetchedHandle = null;
+                _prefetchedHandleTrackId = null;
+              } else {
+                final streamHeaders = <String, String>{
+                  'User-Agent': 'BeatBoss/1.0 (Flutter)',
+                  if (streamResult.headers != null) ...streamResult.headers!,
+                };
+                handle = await _streamCache.open(
+                  track,
+                  audioUrl,
+                  format: fmt,
+                  quality: streamResult.quality,
+                  headers: streamHeaders,
+                );
+              }
+              if (handle != null) {
+                audioUrl = handle.playbackUrl;
+                _activeHandle = handle;
+              }
             }
           }
         }
-      }
 
-      if (requestId != _lastRequestId) return;
-      if (audioUrl == null || audioUrl.trim().isEmpty) {
-        throw Exception('Empty audio URL returned');
-      }
+        if (requestId != _lastRequestId) return;
+        if (audioUrl == null || audioUrl.trim().isEmpty) {
+          throw Exception('Empty audio URL returned');
+        }
 
-      if (_currentStreamResult?.providerAddonId != null) {
-        _resolvedProviderAddonId = _currentStreamResult!.providerAddonId;
-      }
-      var activeTrack = _mergeStreamMetadata(track, _currentStreamResult);
-      if (!identical(activeTrack, track)) {
-        await _applyTrackMetadata(index, activeTrack);
-      }
-      if (_needsArtworkUpgrade(
-        activeTrack,
-        providerAddonId: _currentStreamResult?.providerAddonId,
-      )) {
-        unawaited(_enrichArtworkInBackground(
-          requestId,
-          index,
+        if (_currentStreamResult?.providerAddonId != null) {
+          _resolvedProviderAddonId = _currentStreamResult!.providerAddonId;
+        }
+        var activeTrack = _mergeStreamMetadata(track, _currentStreamResult);
+        if (!identical(activeTrack, track)) {
+          await _applyTrackMetadata(index, activeTrack);
+        }
+        if (_needsArtworkUpgrade(
           activeTrack,
           providerAddonId: _currentStreamResult?.providerAddonId,
-        ));
-      }
+        )) {
+          unawaited(_enrichArtworkInBackground(
+            requestId,
+            index,
+            activeTrack,
+            providerAddonId: _currentStreamResult?.providerAddonId,
+          ));
+        }
 
-      _currentSourcePath = audioUrl;
+        _currentSourcePath = audioUrl;
 
-      // DASH check
-      final sr = _currentStreamResult;
-      final isDashStream = sr != null &&
-          (sr.manifest?.toLowerCase() == 'dash' ||
-              sr.format?.toLowerCase() == 'dash' ||
-              audioUrl.contains('<MPD') ||
-              audioUrl.contains('.mpd'));
+        // DASH check
+        final sr = _currentStreamResult;
+        final isDashStream = sr != null &&
+            (sr.manifest?.toLowerCase() == 'dash' ||
+                sr.format?.toLowerCase() == 'dash' ||
+                audioUrl.contains('<MPD') ||
+                audioUrl.contains('.mpd'));
 
-      if (isDashStream) {
-        if (!kIsWeb && audioUrl.startsWith('http')) {
-          final directOk =
-              await _tryOpenDirectDash(requestId, audioUrl, activeTrack);
+        if (isDashStream) {
+          if (!kIsWeb && audioUrl.startsWith('http')) {
+            final directOk =
+                await _tryOpenDirectDash(requestId, audioUrl, activeTrack);
+            if (requestId != _lastRequestId) return;
+            if (directOk) {
+              _isDashActive = false;
+              _isSwitchingTrack = false;
+              _failureStreak = 0;
+              _broadcastState();
+              return;
+            }
+            print('[AudioHandler] Direct MPD failed; falling back to DashStreamProxy');
+          }
+
+          String? mpdXml;
+          if (audioUrl.trimLeft().startsWith('<MPD') ||
+              audioUrl.trimLeft().startsWith('<?xml')) {
+            mpdXml = audioUrl;
+          } else if (audioUrl.startsWith('data:')) {
+            final idx = audioUrl.indexOf(',');
+            if (idx != -1) {
+              final meta = audioUrl.substring(0, idx);
+              final body = audioUrl.substring(idx + 1);
+              mpdXml = meta.contains('base64')
+                  ? utf8.decode(base64Decode(body))
+                  : Uri.decodeComponent(body);
+            }
+          } else {
+            final resp = await http.get(Uri.parse(audioUrl));
+            if (resp.statusCode == 200) {
+              mpdXml = resp.body;
+            }
+          }
+
           if (requestId != _lastRequestId) return;
-          if (directOk) {
-            _isDashActive = false;
-            _isSwitchingTrack = false;
-            _failureStreak = 0;
-            _broadcastState();
-            return;
+
+          if (mpdXml != null) {
+            if (kIsWeb) {
+              _isDashActive = true;
+              final manifestUri =
+                  await DashService.getManifestUri(audioUrl, trackId: track.id);
+              DashService.init(manifestUri, '');
+              _startPositionPolling();
+              _isSwitchingTrack = false;
+              _failureStreak = 0;
+              _broadcastState();
+              return;
+            } else {
+              final manifest = await DashNativeParser.parse(
+                mpdXml,
+                baseUrlHint: audioUrl.startsWith('http') ? audioUrl : null,
+              );
+              final proxy = DashStreamProxy(manifest);
+              final localUri = await proxy.start();
+              _dashProxy = proxy;
+              if (requestId != _lastRequestId) {
+                await proxy.stop();
+                return;
+              }
+              _isDashActive = false;
+              await _player.open(
+                Media(
+                  localUri.toString(),
+                  extras: _mediaExtras(activeTrack),
+                ),
+                play: true,
+              );
+              final startResult = await _waitForPlaybackStart(requestId);
+              if (requestId != _lastRequestId) return;
+              if (!startResult.started) {
+                lastAttemptError = startResult.error;
+                final failedAddon =
+                    _currentStreamResult?.providerAddonId ?? track.addonId;
+                DiagnosticLogService.logWarning(
+                  '[AudioHandler] DASH stream stalled/failed on addon=$failedAddon for "${activeTrack.title}": ${startResult.error}',
+                );
+                if (failedAddon != null &&
+                    failedAddon.isNotEmpty &&
+                    excludedAddons.add(failedAddon)) {
+                  continue;
+                }
+                break;
+              }
+              final restorePos = _pendingRestorePosition;
+              _pendingRestorePosition = null;
+              _restoredDuration = Duration.zero;
+              if (restorePos != null && restorePos > Duration.zero) {
+                try {
+                  await _player.seek(restorePos);
+                } catch (_) {}
+              }
+              _isSwitchingTrack = false;
+              _failureStreak = 0;
+              _broadcastState();
+              return;
+            }
           }
-          print('[AudioHandler] Direct MPD failed; falling back to DashStreamProxy');
         }
 
-        String? mpdXml;
-        if (audioUrl.trimLeft().startsWith('<MPD') ||
-            audioUrl.trimLeft().startsWith('<?xml')) {
-          mpdXml = audioUrl;
-        } else if (audioUrl.startsWith('data:')) {
-          final idx = audioUrl.indexOf(',');
-          if (idx != -1) {
-            final meta = audioUrl.substring(0, idx);
-            final body = audioUrl.substring(idx + 1);
-            mpdXml = meta.contains('base64')
-                ? utf8.decode(base64Decode(body))
-                : Uri.decodeComponent(body);
-          }
-        } else {
-          final resp = await http.get(Uri.parse(audioUrl));
-          if (resp.statusCode == 200) {
-            mpdXml = resp.body;
-          }
-        }
+        _isDashActive = false;
+        _stopPositionPolling();
 
         if (requestId != _lastRequestId) return;
 
-        if (mpdXml != null) {
-          if (kIsWeb) {
-            _isDashActive = true;
-            final manifestUri =
-                await DashService.getManifestUri(audioUrl, trackId: track.id);
-            DashService.init(manifestUri, '');
-            _startPositionPolling();
-            _isSwitchingTrack = false;
-            _failureStreak = 0;
-            _broadcastState();
-            return;
-          } else {
-            final manifest = await DashNativeParser.parse(
-              mpdXml,
-              baseUrlHint: audioUrl.startsWith('http') ? audioUrl : null,
+        if (_settingsService.hrirEnabled && !_settingsService.bitPerfectMode) {
+          await _applyAudioOptionsTo(_player);
+        }
+
+        final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
+        final decKey = _currentStreamResult?.decryptionKey?.trim();
+        final extraHeaders = _currentStreamResult?.headers;
+        final mediaHeaders = isLocalFile
+            ? null
+            : <String, String>{
+                'User-Agent': 'BeatBoss/1.0 (Flutter)',
+                if (extraHeaders != null)
+                  for (final e in extraHeaders.entries)
+                    e.key: e.value.replaceAll(RegExp(r'[\r\n,\x00]'), ''),
+              };
+        await _player.open(
+          Media(
+            mediaUri,
+            httpHeaders: mediaHeaders,
+            demuxerLavfOptions: (decKey != null && decKey.isNotEmpty)
+                ? {'decryption_key': decKey}
+                : null,
+            extras: _mediaExtras(activeTrack),
+          ),
+          play: true,
+        );
+
+        if (!kIsWeb && !isLocalFile) {
+          final startResult = await _waitForPlaybackStart(requestId);
+          if (requestId != _lastRequestId) return;
+          if (!startResult.started) {
+            lastAttemptError = startResult.error;
+            final failedAddon =
+                _currentStreamResult?.providerAddonId ?? track.addonId;
+            DiagnosticLogService.logWarning(
+              '[AudioHandler] Stream stalled/failed on addon=$failedAddon for "${activeTrack.title}": ${startResult.error}',
             );
-            final proxy = DashStreamProxy(manifest);
-            final localUri = await proxy.start();
-            _dashProxy = proxy;
-            if (requestId != _lastRequestId) {
-              await proxy.stop();
-              return;
+            try {
+              await _player.stop();
+            } catch (_) {}
+            if (failedAddon != null &&
+                failedAddon.isNotEmpty &&
+                excludedAddons.add(failedAddon)) {
+              continue;
             }
-            _isDashActive = false;
-            await _player.open(
-              Media(
-                localUri.toString(),
-                extras: _mediaExtras(activeTrack),
-              ),
-              play: true,
-            );
-            final restorePos = _pendingRestorePosition;
-            _pendingRestorePosition = null;
-            _restoredDuration = Duration.zero;
-            if (restorePos != null && restorePos > Duration.zero) {
-              try {
-                await _player.seek(restorePos);
-              } catch (_) {}
-            }
-            _isSwitchingTrack = false;
-            _failureStreak = 0;
-            _broadcastState();
-            return;
+            break;
           }
         }
+
+        final restorePos = _pendingRestorePosition;
+        _pendingRestorePosition = null;
+        _restoredDuration = Duration.zero;
+        if (restorePos != null && restorePos > Duration.zero) {
+          try {
+            await _player.seek(restorePos);
+          } catch (_) {}
+        }
+
+        if (requestId != _lastRequestId) return;
+        _isSwitchingTrack = false;
+        _failureStreak = 0;
+        DiagnosticLogService.logInfo(
+          '[AudioHandler] Opened idx=$index/${_q.length} "${activeTrack.title}" (local=$isLocalFile, addon=${_currentStreamResult?.providerAddonId ?? activeTrack.addonId}, fmt=${_currentStreamResult?.format})',
+        );
+        _broadcastState();
+        return;
       }
 
-      _isDashActive = false;
-      _stopPositionPolling();
-
-      if (requestId != _lastRequestId) return;
-
-      if (_settingsService.hrirEnabled && !_settingsService.bitPerfectMode) {
-        await _applyAudioOptionsTo(_player);
-      }
-
-      final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
-      final decKey = _currentStreamResult?.decryptionKey?.trim();
-      final extraHeaders = _currentStreamResult?.headers;
-      final mediaHeaders = isLocalFile
-          ? null
-          : <String, String>{
-              'User-Agent': 'BeatBoss/1.0 (Flutter)',
-              if (extraHeaders != null)
-                for (final e in extraHeaders.entries)
-                  e.key: e.value.replaceAll(RegExp(r'[\r\n,\x00]'), ''),
-            };
-      await _player.open(
-        Media(
-          mediaUri,
-          httpHeaders: mediaHeaders,
-          demuxerLavfOptions: (decKey != null && decKey.isNotEmpty)
-              ? {'decryption_key': decKey}
-              : null,
-          extras: _mediaExtras(activeTrack),
-        ),
-        play: true,
+      throw Exception(
+        lastAttemptError ??
+            'All addons failed or stalled for "${track.title}"',
       );
-      final restorePos = _pendingRestorePosition;
-      _pendingRestorePosition = null;
-      _restoredDuration = Duration.zero;
-      if (restorePos != null && restorePos > Duration.zero) {
-        try {
-          await _player.seek(restorePos);
-        } catch (_) {}
-      }
-
-      if (requestId != _lastRequestId) return;
-      _isSwitchingTrack = false;
-      _failureStreak = 0;
-      _broadcastState();
     } catch (e) {
       if (requestId != _lastRequestId) return;
       _isSwitchingTrack = false;
       print('[AudioHandler] Failed to play ${track.title}: $e');
+      DiagnosticLogService.logError(
+        '[AudioHandler] Failed to play "${track.title}" (idx=$index/${_q.length}, addon=${track.addonId}, streak=${_failureStreak + 1}): $e',
+      );
       _failureStreak++;
       if (_failureStreak < 3 && _q.hasNext) {
         await Future.delayed(const Duration(milliseconds: 500));
         if (requestId == _lastRequestId) {
-          await skipToNext();
+          await skipToNext(resetFailureStreak: false);
         }
       } else {
         _broadcastState();
@@ -1727,7 +1953,7 @@ class AppAudioHandler {
     }
     if (_loopMode == LoopMode.one) return;
 
-    final dur = _playerInstance?.state.duration;
+    final dur = _playerInstance?.state.playback.duration;
     if (dur == null || dur.inSeconds <= 3) return;
     if (!_q.hasNext && _loopMode != LoopMode.all) return;
 
@@ -1821,12 +2047,23 @@ class AppAudioHandler {
       await prewarmed.setVolume((_userVolume * 100.0).clamp(0.0, 100.0));
 
       final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
+      final decKey = nextStreamResult?.decryptionKey?.trim();
+      final extraHeaders = nextStreamResult?.headers;
+      final mediaHeaders = isLocalFile
+          ? null
+          : <String, String>{
+              'User-Agent': 'BeatBoss/1.0 (Flutter)',
+              if (extraHeaders != null)
+                for (final e in extraHeaders.entries)
+                  e.key: e.value.replaceAll(RegExp(r'[\r\n,\x00]'), ''),
+            };
       await prewarmed.open(
         Media(
           mediaUri,
-          httpHeaders: isLocalFile
-              ? null
-              : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+          httpHeaders: mediaHeaders,
+          demuxerLavfOptions: (decKey != null && decKey.isNotEmpty)
+              ? {'decryption_key': decKey}
+              : null,
           extras: _mediaExtras(nextTrack),
         ),
         play: false,
@@ -1843,8 +2080,12 @@ class AppAudioHandler {
       _gaplessTrackId = nextTrack.id;
       _gaplessStreamResult = nextStreamResult;
       _gaplessSourcePath = audioUrl;
+      DiagnosticLogService.logInfo(
+        '[AudioHandler] Gapless ready for idx=$nextIndex "${nextTrack.title}" (local=$isLocalFile)',
+      );
     } catch (e) {
       print('[AudioHandler] Gapless prewarm failed: $e');
+      DiagnosticLogService.logError('[AudioHandler] Gapless prewarm failed for "${nextTrack.title}": $e');
       if (prewarmed != null && _gaplessPlayer != prewarmed) {
         prewarmed.dispose().catchError((_) {});
       }
@@ -1853,7 +2094,7 @@ class AppAudioHandler {
     }
   }
 
-  bool _tryPromoteGapless(Track nextTrack) {
+  Future<bool> _tryPromoteGapless(Track nextTrack) async {
     final gp = _gaplessPlayer;
     if (gp == null ||
         _gaplessTrackId != nextTrack.id ||
@@ -1874,6 +2115,16 @@ class AppAudioHandler {
     }
     _subscriptions.clear();
 
+    // Release the OS media session from the outgoing player BEFORE claiming it
+    // on the promoted player (mpv_audio_kit 0.8.3 enforces one owner/process
+    // and throws MediaSessionException otherwise; on Android releasing and
+    // re-acquiring within 2s keeps audio focus).
+    if (outgoing != null) {
+      try {
+        await outgoing.setMediaSession(null);
+      } catch (_) {}
+    }
+
     _playerInstance = gp;
     _lastRequestId++;
     final int promoteId = _lastRequestId;
@@ -1892,7 +2143,10 @@ class AppAudioHandler {
         : Duration.zero;
     _setupPlayerListeners(gp);
     unawaited(gp.play());
-    unawaited(_updateMediaSession(activeNext, duration: trackDur));
+    await _updateMediaSession(activeNext, duration: trackDur);
+    DiagnosticLogService.logInfo(
+      '[AudioHandler] Gapless promoted idx=${_q.currentIndex}/${_q.length} "${activeNext.title}"',
+    );
     _currentTrackController
         .add(CurrentTrackEvent(track: activeNext, duration: trackDur));
     _homeWidget.update(track: activeNext, isPlaying: true);
@@ -1912,7 +2166,6 @@ class AppAudioHandler {
       ));
     }
     if (outgoing != null) {
-      outgoing.setMediaSession(null).catchError((_) {});
       outgoing.stop().catchError((_) {});
       outgoing.dispose().catchError((_) {});
     }
@@ -1986,12 +2239,23 @@ class AppAudioHandler {
       await incoming.setVolume(0.0);
 
       final mediaUri = isLocalFile ? Uri.file(audioUrl).toString() : audioUrl;
+      final decKey = nextStreamResult?.decryptionKey?.trim();
+      final extraHeaders = nextStreamResult?.headers;
+      final mediaHeaders = isLocalFile
+          ? null
+          : <String, String>{
+              'User-Agent': 'BeatBoss/1.0 (Flutter)',
+              if (extraHeaders != null)
+                for (final e in extraHeaders.entries)
+                  e.key: e.value.replaceAll(RegExp(r'[\r\n,\x00]'), ''),
+            };
       await incoming.open(
         Media(
           mediaUri,
-          httpHeaders: isLocalFile
-              ? null
-              : const {'User-Agent': 'BeatBoss/1.0 (Flutter)'},
+          httpHeaders: mediaHeaders,
+          demuxerLavfOptions: (decKey != null && decKey.isNotEmpty)
+              ? {'decryption_key': decKey}
+              : null,
           extras: _mediaExtras(nextTrack),
         ),
         play: true,
@@ -2037,6 +2301,9 @@ class AppAudioHandler {
           : Duration.zero;
       _setupPlayerListeners(incoming);
       await _updateMediaSession(activeNext, duration: trackDur);
+      DiagnosticLogService.logInfo(
+        '[AudioHandler] Crossfade promoted idx=$nextIndex/${_q.length} "${activeNext.title}" (sec=$crossfadeSec)',
+      );
       _currentTrackController
           .add(CurrentTrackEvent(track: activeNext, duration: trackDur));
       _homeWidget.update(
@@ -2062,9 +2329,9 @@ class AppAudioHandler {
         ));
       }
 
-      final outDur = outgoing.state.duration;
-      final outRemainingMs = outDur > outgoing.state.position
-          ? (outDur - outgoing.state.position).inMilliseconds
+      final outDur = outgoing.state.playback.duration;
+      final outRemainingMs = outDur > outgoing.state.playback.position
+          ? (outDur - outgoing.state.playback.position).inMilliseconds
           : crossfadeSec * 1000;
       final totalMs = outRemainingMs.clamp(500, crossfadeSec * 1000);
       final startedAt = DateTime.now();
@@ -2108,6 +2375,7 @@ class AppAudioHandler {
       });
     } catch (e) {
       print('[AudioHandler] Crossfade failed: $e');
+      DiagnosticLogService.logError('[AudioHandler] Crossfade failed for "${nextTrack.title}": $e');
       _isCrossfading = false;
       _crossfadeTimer?.cancel();
       _crossfadeTimer = null;
@@ -2209,11 +2477,13 @@ class AppAudioHandler {
     }
     _subscriptions.clear();
     _detachPcmTap();
+    _detachFftTap();
     if (_playerInstance != null) {
       await _playerInstance!.dispose();
       _playerInstance = null;
     }
     await _pcmController.close();
+    await _fftController.close();
     await _playbackController.close();
     await _currentTrackController.close();
     await _queueController.close();

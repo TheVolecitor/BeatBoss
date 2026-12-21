@@ -15,8 +15,10 @@ import '../../core/theme/mornye_theme.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/lyrics_script_service.dart';
 import '../../core/services/settings_service.dart';
+import '../../core/utils/device_spec.dart';
 import '../player/artwork_theme.dart';
 import '../shared/marquee_text.dart';
+import '../shared/tv_focus_style.dart';
 import '../shared/universal_image.dart';
 import 'lyrics_card_sheet.dart';
 
@@ -523,7 +525,7 @@ class _LyricsListState extends State<LyricsList> {
           bool dualScript,
         })>(
       (s) => (
-        fontSize: s.lyricsFontSize,
+        fontSize: s.lyricsFontSize + (DeviceSpec.isTv ? 5.0 : 0.0),
         dimOpacity: s.lyricsDimOpacity,
         centered: s.lyricsCentered,
         wordSync: s.wordSyncedLyrics,
@@ -694,28 +696,30 @@ class _LyricsListState extends State<LyricsList> {
     final scrollCtrl = _activeScrollController;
     if (!mounted || scrollCtrl == null || !scrollCtrl.hasClients) return;
 
+    final align = DeviceSpec.isTv ? 0.50 : 0.40;
     final ctx = _itemKeys[index]?.currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
-        alignment: 0.40,
-        duration: const Duration(milliseconds: 420),
+        alignment: align,
+        duration: const Duration(milliseconds: 380),
         curve: Curves.easeOutCubic,
       );
       return;
     }
 
     // Fallback when target row hasn't been laid out yet in SliverList.
-    final baseSize = context.read<SettingsService>().lyricsFontSize;
+    final baseSize =
+        context.read<SettingsService>().lyricsFontSize + (DeviceSpec.isTv ? 5.0 : 0.0);
     final approxLineHeight = 28.0 + (baseSize + 2) * 1.4;
     final headerHeight = widget.showHeader ? 90.0 : 0.0;
     final viewportHeight = scrollCtrl.position.viewportDimension;
-    var target = headerHeight + (index * approxLineHeight) - viewportHeight * 0.40;
+    var target = headerHeight + (index * approxLineHeight) - viewportHeight * align;
     target = target.clamp(0.0, scrollCtrl.position.maxScrollExtent);
 
     scrollCtrl.animateTo(
       target,
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 380),
       curve: Curves.easeOutCubic,
     );
   }
@@ -954,7 +958,7 @@ class _LyricRowState extends State<_LyricRow>
       );
     }
 
-    return MouseRegion(
+    final row = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -1012,6 +1016,13 @@ class _LyricRowState extends State<_LyricRow>
         ),
       ),
     );
+    if (!DeviceSpec.isTv) return row;
+    return TvFocusable(
+      showBorder: true,
+      radius: uiStyle == AppUiStyle.monolith ? 0 : 14,
+      onActivate: widget.onTap,
+      child: row,
+    );
   }
 }
 
@@ -1034,6 +1045,13 @@ class _LyricsQuickBar extends StatefulWidget {
 
 class _LyricsQuickBarState extends State<_LyricsQuickBar> {
   bool _expanded = false;
+
+  void _showTvLyricsSettingsDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => _TvLyricsSettingsDialog(isDark: widget.isDark),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1059,6 +1077,94 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
     final bg =
         (widget.isDark ? Colors.white : Colors.black).withValues(alpha: 0.06);
     final primary = Theme.of(context).colorScheme.primary;
+
+    if (DeviceSpec.isTv) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 10, 6),
+        child: Row(
+          children: [
+            Text(
+              'Lyrics',
+              style: TextStyle(
+                fontFamily: settings.uiStyle == AppUiStyle.mornye
+                    ? 'Google Sans Flex'
+                    : (settings.uiStyle == AppUiStyle.aurora
+                        ? 'LexendDeca'
+                        : null),
+                color: widget.isDark ? Colors.white : Colors.black,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            if (widget.scriptLoading) ...[
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: primary,
+                ),
+              ),
+            ],
+            const Spacer(),
+            TvFocusable(
+              showBorder: false,
+              radius: isMonolith ? 0 : 18,
+              onActivate: () => _showTvLyricsSettingsDialog(context),
+              child: InkWell(
+                borderRadius: actionRadius,
+                onTap: () => _showTvLyricsSettingsDialog(context),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: actionRadius,
+                    border: Border.all(
+                      color: (widget.isDark ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.12),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.tune_rounded, size: 15, color: fg),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Settings',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: fg,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (widget.onClose != null) ...[
+              const SizedBox(width: 6),
+              TvFocusable(
+                showBorder: false,
+                onActivate: widget.onClose,
+                child: IconButton(
+                  icon: Icon(
+                      settings.uiStyle == AppUiStyle.mornye
+                          ? CupertinoIcons.xmark
+                          : Icons.close_rounded,
+                      size: 20),
+                  color: fg,
+                  tooltip: 'Close Lyrics (Esc)',
+                  onPressed: widget.onClose,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 10, 4),
@@ -1322,6 +1428,326 @@ class _LyricsQuickBarState extends State<_LyricsQuickBar> {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _TvLyricsSettingsDialog extends StatelessWidget {
+  final bool isDark;
+
+  const _TvLyricsSettingsDialog({required this.isDark});
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    final addonService = context.watch<AddonService>();
+    final player = context.watch<AudioPlayerService>();
+    final primary = Theme.of(context).colorScheme.primary;
+    final uiStyle = settings.uiStyle;
+    final isMonolith = uiStyle == AppUiStyle.monolith;
+    final radius =
+        isMonolith ? 0.0 : (uiStyle == AppUiStyle.mornye ? 20.0 : 16.0);
+    final chipRadius = isMonolith ? 0.0 : 10.0;
+    final fg = isDark ? Colors.white : Colors.black;
+    final muted = fg.withValues(alpha: 0.65);
+    final surface = isDark ? const Color(0xFF1A1D24) : Colors.white;
+    final chipBg = fg.withValues(alpha: 0.08);
+    final fontFamily = uiStyle == AppUiStyle.mornye
+        ? 'Google Sans Flex'
+        : (uiStyle == AppUiStyle.aurora ? 'LexendDeca' : null);
+
+    final lyricsAddons = addonService.installedAddons
+        .where((a) => a.supportsLyrics && addonService.isAddonEnabled(a.id))
+        .toList();
+    final selectedProviderId = player.preferredLyricsAddonId;
+
+    Widget sectionTitle(String text) => Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 8),
+          child: Text(
+            text.toUpperCase(),
+            style: TextStyle(
+              fontFamily: fontFamily,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.9,
+              color: muted,
+            ),
+          ),
+        );
+
+    Widget toggleRow({
+      required String label,
+      required IconData icon,
+      required bool value,
+      required VoidCallback onTap,
+    }) =>
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: TvFocusable(
+            showBorder: true,
+            radius: chipRadius,
+            onActivate: onTap,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(chipRadius),
+              onTap: onTap,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: chipBg,
+                  borderRadius: BorderRadius.circular(chipRadius),
+                ),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 18, color: value ? primary : muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontFamily: fontFamily,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: fg,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      value ? 'ON' : 'OFF',
+                      style: TextStyle(
+                        fontFamily: fontFamily,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: value ? primary : muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+    return Dialog(
+      backgroundColor: surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: BorderSide(color: fg.withValues(alpha: 0.14)),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.tune_rounded, color: primary, size: 22),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Lyrics Settings',
+                    style: TextStyle(
+                      fontFamily: fontFamily,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
+                  ),
+                  const Spacer(),
+                  TvFocusable(
+                    showBorder: false,
+                    autofocus: true,
+                    onActivate: () => Navigator.of(context).pop(),
+                    child: IconButton(
+                      icon: Icon(Icons.close_rounded, color: muted),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                ],
+              ),
+              if (lyricsAddons.isNotEmpty) ...[
+                sectionTitle('Lyrics Source'),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedProviderId ?? '__auto__',
+                  dropdownColor: surface,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: chipBg,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(chipRadius),
+                      borderSide:
+                          BorderSide(color: fg.withValues(alpha: 0.14)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(chipRadius),
+                      borderSide:
+                          BorderSide(color: fg.withValues(alpha: 0.14)),
+                    ),
+                  ),
+                  style: TextStyle(
+                    fontFamily: fontFamily,
+                    fontSize: 14,
+                    color: fg,
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: '__auto__',
+                      child: Text('Auto (Priority)'),
+                    ),
+                    for (final addon in lyricsAddons)
+                      DropdownMenuItem<String>(
+                        value: addon.id,
+                        child: Text(addonService.displayNameFor(addon)),
+                      ),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    player.reloadLyricsWithProvider(
+                        val == '__auto__' ? null : val);
+                  },
+                ),
+              ],
+              sectionTitle('Script / Transliteration'),
+              DropdownButtonFormField<String>(
+                initialValue: settings.lyricsScriptMode,
+                dropdownColor: surface,
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: chipBg,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(chipRadius),
+                    borderSide: BorderSide(color: fg.withValues(alpha: 0.14)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(chipRadius),
+                    borderSide: BorderSide(color: fg.withValues(alpha: 0.14)),
+                  ),
+                ),
+                style: TextStyle(
+                  fontFamily: fontFamily,
+                  fontSize: 14,
+                  color: fg,
+                ),
+                items: [
+                  for (final m in LyricsScriptService.modes)
+                    DropdownMenuItem<String>(
+                      value: m.id,
+                      child: Text(m.label),
+                    ),
+                ],
+                onChanged: (val) {
+                  if (val != null) settings.setLyricsScriptMode(val);
+                },
+              ),
+              sectionTitle('Display'),
+              if (settings.lyricsScriptMode != 'original')
+                toggleRow(
+                  label: 'Dual Script (Original + Transliteration)',
+                  icon: Icons.view_agenda_outlined,
+                  value: settings.lyricsDualScript,
+                  onTap: () =>
+                      settings.setLyricsDualScript(!settings.lyricsDualScript),
+                ),
+              toggleRow(
+                label: 'Word-Synced Lyrics',
+                icon: Icons.subtitles_rounded,
+                value: settings.wordSyncedLyrics,
+                onTap: () =>
+                    settings.setWordSyncedLyrics(!settings.wordSyncedLyrics),
+              ),
+              toggleRow(
+                label: 'Center Align Lyrics',
+                icon: Icons.format_align_center_rounded,
+                value: settings.lyricsCentered,
+                onTap: () =>
+                    settings.setLyricsCentered(!settings.lyricsCentered),
+              ),
+              sectionTitle('Font Size'),
+              Row(
+                children: [
+                  TvFocusable(
+                    showBorder: true,
+                    radius: chipRadius,
+                    onActivate: () => settings
+                        .setLyricsFontSize(settings.lyricsFontSize - 2),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(chipRadius),
+                      onTap: () => settings
+                          .setLyricsFontSize(settings.lyricsFontSize - 2),
+                      child: Container(
+                        width: 44,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: chipBg,
+                          borderRadius: BorderRadius.circular(chipRadius),
+                        ),
+                        child: Icon(Icons.remove_rounded, color: fg),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Text(
+                    '${settings.lyricsFontSize.round()} px',
+                    style: TextStyle(
+                      fontFamily: fontFamily,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  TvFocusable(
+                    showBorder: true,
+                    radius: chipRadius,
+                    onActivate: () => settings
+                        .setLyricsFontSize(settings.lyricsFontSize + 2),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(chipRadius),
+                      onTap: () => settings
+                          .setLyricsFontSize(settings.lyricsFontSize + 2),
+                      child: Container(
+                        width: 44,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: chipBg,
+                          borderRadius: BorderRadius.circular(chipRadius),
+                        ),
+                        child: Icon(Icons.add_rounded, color: fg),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TvFocusable(
+                  showBorder: true,
+                  radius: chipRadius,
+                  onActivate: () => Navigator.of(context).pop(),
+                  child: TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(
+                      'Done',
+                      style: TextStyle(
+                        fontFamily: fontFamily,
+                        fontWeight: FontWeight.w700,
+                        color: primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

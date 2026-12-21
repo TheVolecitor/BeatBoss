@@ -34,6 +34,7 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
   double _animTo = 0.0;
   bool _isAnimating = false;
   int _pendingEntryDir = 0; // +1 = slide in from right, -1 = slide in from left
+  double _lastWidth = 320.0;
 
   @override
   void initState() {
@@ -54,7 +55,7 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
   void didUpdateWidget(ArtworkSwipeDeck oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.trackKey != oldWidget.trackKey && _pendingEntryDir != 0) {
-      final width = context.size?.width ?? 320.0;
+      final width = _lastWidth;
       final dir = _pendingEntryDir;
       _pendingEntryDir = 0;
       _animateTo(from: dir * width, to: 0.0);
@@ -154,45 +155,54 @@ class _ArtworkSwipeDeckState extends State<ArtworkSwipeDeck>
 
   @override
   Widget build(BuildContext context) {
-    final width = (context.size?.width ?? 320.0).clamp(160.0, 600.0);
-    final progress = (_dragDx.abs() / width).clamp(0.0, 1.0);
-    final opacity = (1.0 - progress * 0.45).clamp(0.0, 1.0);
-    final scale = (1.0 - progress * 0.06).clamp(0.92, 1.0);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rawWidth =
+            constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : _lastWidth;
+        _lastWidth = rawWidth;
+        final width = rawWidth.clamp(160.0, 600.0);
+        final progress = (_dragDx.abs() / width).clamp(0.0, 1.0);
+        final opacity = (1.0 - progress * 0.45).clamp(0.0, 1.0);
+        final scale = (1.0 - progress * 0.06).clamp(0.92, 1.0);
 
-    return Listener(
-      onPointerDown: (_) {
-        _pointerDx = 0.0;
-        _pointerDy = 0.0;
-        _lockedHorizontal = false;
-        _aborted = false;
-      },
-      onPointerMove: (e) {
-        _pointerDx += e.delta.dx;
-        _pointerDy += e.delta.dy;
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: _onDragStart,
-        onHorizontalDragUpdate: _onDragUpdate,
-        onHorizontalDragEnd: _onDragEnd,
-        onHorizontalDragCancel: () {
-          _lockedHorizontal = false;
-          _aborted = false;
-          _animateTo(from: _dragDx, to: 0.0);
-        },
-        child: ClipRect(
-          child: Transform.translate(
-            offset: Offset(_dragDx, 0),
-            child: Transform.scale(
-              scale: scale,
-              child: Opacity(
-                opacity: opacity,
-                child: widget.child,
+        return Listener(
+          onPointerDown: (_) {
+            _pointerDx = 0.0;
+            _pointerDy = 0.0;
+            _lockedHorizontal = false;
+            _aborted = false;
+          },
+          onPointerMove: (e) {
+            _pointerDx += e.delta.dx;
+            _pointerDy += e.delta.dy;
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: _onDragStart,
+            onHorizontalDragUpdate: _onDragUpdate,
+            onHorizontalDragEnd: _onDragEnd,
+            onHorizontalDragCancel: () {
+              _lockedHorizontal = false;
+              _aborted = false;
+              _animateTo(from: _dragDx, to: 0.0);
+            },
+            child: ClipRect(
+              child: Transform.translate(
+                offset: Offset(_dragDx, 0),
+                child: Transform.scale(
+                  scale: scale,
+                  child: Opacity(
+                    opacity: opacity,
+                    child: widget.child,
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

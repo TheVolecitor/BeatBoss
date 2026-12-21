@@ -70,6 +70,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyUseLastFmRecommendations = 'use_lastfm_recs';
   static const String _keyRecProvider = 'rec_provider';
   static const String _keyAutoplayProvider = 'autoplay_provider';
+  static const String _keySearchSuggestionsEnabled = 'search_suggestions_enabled';
   static const String _keyResolveMethod = 'primary_resolve_method';
   static const String _keyUseAddonCatalogRecs = 'use_addon_catalog_recs';
   static const String _keyAutoplaySimilar = 'autoplay_similar';
@@ -841,6 +842,14 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether YouTube Music autocomplete suggestions appear while typing in Search.
+  bool get searchSuggestionsEnabled =>
+      _box.get(_keySearchSuggestionsEnabled, defaultValue: true);
+  Future<void> setSearchSuggestionsEnabled(bool value) async {
+    await _box.put(_keySearchSuggestionsEnabled, value);
+    notifyListeners();
+  }
+
   /// Autoplay / radio source: `'auto'` (follow home source / fallback) or a
   /// specific `RecommendationProvider.id`.
   static const String autoplayAuto = 'auto';
@@ -1104,7 +1113,7 @@ class SettingsService extends ChangeNotifier {
       (_box.get(_keyHrirGainDb, defaultValue: 5.0) as num?)?.toDouble() ?? 5.0;
 
   Future<void> setHrirGainDb(double value) async {
-    await _box.put(_keyHrirGainDb, value.clamp(0.0, 15.0));
+    await _box.put(_keyHrirGainDb, value.clamp(-12.0, 15.0));
     notifyListeners();
   }
 

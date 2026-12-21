@@ -4,11 +4,13 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audiotags
+  file_selector_windows
   flutter_js
   flutter_secure_storage_windows
   mpv_audio_kit
   permission_handler_windows
   screen_retriever_windows
+  speech_to_text_windows
   tray_manager
   url_launcher_windows
   share_plus

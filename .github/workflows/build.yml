@@ -140,8 +140,7 @@ jobs:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_B64" ]; then
-            mkdir -p "$HOME/.android"
-            echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "$ANDROID_KEYSTORE_B64" | base64 -d > android/app/ci-keystore.jks
           fi
 
       - name: Build Split & Universal APKs

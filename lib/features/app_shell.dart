@@ -19,17 +19,23 @@ import '../core/utils/app_toast.dart';
 import '../core/services/audio_player_service.dart';
 import '../core/services/settings_service.dart';
 import '../core/services/addon_service.dart';
+import '../core/services/download_manager_service.dart';
 import '../core/services/import_service.dart';
 import '../core/services/navigation_service.dart';
 import '../core/services/update_service.dart';
+import '../core/utils/device_spec.dart';
 import 'home/home_screen.dart';
 import 'library/library_screen.dart';
 import 'settings/settings_screen.dart';
 import 'search/search_screen.dart';
 import 'addons/addons_screen.dart';
+import 'player/desktop_fullscreen_player.dart';
 import 'player/player_bar.dart';
 import 'player/styles/liquid_players.dart';
+import 'shared/batch_download_dialog.dart';
 import 'shared/update_dialog.dart';
+import 'tv/tv_mini_player_sidebar.dart';
+import 'tv/tv_top_nav_bar.dart';
 
 /// Main App Shell - responsive layout with sidebar + viewport + player bar
 /// Mirrors original DabFletApp layout exactly
@@ -113,8 +119,8 @@ class _AppShellState extends State<AppShell> {
     });
     _liquidDockMinimized.value = false;
     
-    // Auto-focus search field if navigating to search tab
-    if (index == 3) {
+    // Auto-focus search field if navigating to search tab (not on TV so D-pad doesn't get trapped)
+    if (index == 3 && !DeviceSpec.isTv) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _searchKey.currentState?.focusSearch();
       });
@@ -186,11 +192,12 @@ class _AppShellState extends State<AppShell> {
     final settings = context.watch<SettingsService>();
     final isDark = settings.isDarkMode;
     final screenWidth = MediaQuery.of(context).size.width;
-    final isMobile = screenWidth < _mobileBreakpoint;
+    final isMobile = !DeviceSpec.isTv && screenWidth < _mobileBreakpoint;
 
     return Focus(
       focusNode: _appFocusNode,
-      autofocus: true,
+      autofocus: !DeviceSpec.isTv,
+      canRequestFocus: !DeviceSpec.isTv,
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
@@ -201,6 +208,26 @@ class _AppShellState extends State<AppShell> {
 
         // 2. Otherwise, handle shortcuts
         final player = context.read<AudioPlayerService>();
+
+        if (DeviceSpec.isTv) {
+          switch (event.logicalKey) {
+            case LogicalKeyboardKey.mediaPlayPause:
+              player.togglePlayPause();
+              return KeyEventResult.handled;
+            case LogicalKeyboardKey.mediaTrackNext:
+              player.nextTrack();
+              return KeyEventResult.handled;
+            case LogicalKeyboardKey.mediaTrackPrevious:
+              player.previousTrack();
+              return KeyEventResult.handled;
+            case LogicalKeyboardKey.escape:
+            case LogicalKeyboardKey.goBack:
+              _handleBack();
+              return KeyEventResult.handled;
+          }
+          // Let arrows/enter/space drive D-pad focus traversal in TV mode.
+          return KeyEventResult.ignored;
+        }
 
         switch (event.logicalKey) {
           case LogicalKeyboardKey.space:
@@ -256,13 +283,17 @@ class _AppShellState extends State<AppShell> {
                             )
                           : _buildDesktopLayout(isDark),
                     ),
-                    // Player bar at bottom - sits flush (Liquid mobile uses dynamic dock)
-                    if (!(isMobile && settings.uiStyle == AppUiStyle.liquid))
+                    // Player bar at bottom - sits flush (Liquid mobile uses dynamic dock;
+                    // TV mode uses the top pill nav bar "Now Playing" button instead)
+                    if (!DeviceSpec.isTv &&
+                        !(isMobile && settings.uiStyle == AppUiStyle.liquid))
                       PlayerBar(avoidBottomInset: !isMobile),
                   ],
                 ),
                 // Overlay for Background Imports
                 _buildBackgroundImportOverlay(),
+                // Overlay for Background Batch Downloads
+                _buildBackgroundBatchDownloadOverlay(),
                 // Liquid Glass mobile dock floats in Stack so its collapse/expand
                 // animation never mutates Scaffold bottom inset or interrupts scroll.
                 if (isMobile && settings.uiStyle == AppUiStyle.liquid)
@@ -282,6 +313,137 @@ class _AppShellState extends State<AppShell> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildBackgroundBatchDownloadOverlay() {
+    return Consumer2<DownloadManagerService, ImportService>(
+      builder: (context, dl, importService, child) {
+        if (!dl.isBatchBackgrounded ||
+            (!dl.isBatchDownloading && dl.batchTotal == 0)) {
+          return const SizedBox.shrink();
+        }
+        final topOffset =
+            (importService.isImporting && importService.isBackgrounded)
+                ? 110.0
+                : 12.0;
+        final isMonolith =
+            context.select<SettingsService, AppUiStyle>((s) => s.uiStyle) ==
+                AppUiStyle.monolith;
+        final radius = isMonolith ? 0.0 : 12.0;
+
+        return Positioned(
+          top: topOffset,
+          right: 12,
+          child: Material(
+            elevation: 8,
+            borderRadius: BorderRadius.circular(radius),
+            color: Theme.of(context).cardColor,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              width: 300,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primary
+                      .withValues(alpha: 0.45),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        dl.isBatchDownloading
+                            ? Icons.downloading_rounded
+                            : Icons.download_done_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          dl.isBatchDownloading
+                              ? 'Downloading (${dl.batchCompleted}/${dl.batchTotal})'
+                              : dl.batchStatus,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                      if (dl.isBatchDownloading)
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                          tooltip: 'Open progress',
+                          onPressed: () {
+                            showDialog(
+                              context: context,
+                              builder: (_) => const BatchDownloadDialog(
+                                tracks: [],
+                                attachToRunning: true,
+                              ),
+                            );
+                          },
+                        ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        icon: Icon(
+                          dl.isBatchDownloading
+                              ? Icons.stop_rounded
+                              : Icons.close_rounded,
+                          size: 17,
+                        ),
+                        tooltip: dl.isBatchDownloading ? 'Stop' : 'Dismiss',
+                        onPressed: dl.isBatchDownloading
+                            ? dl.stopBatchDownload
+                            : dl.dismissBatchStatus,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(
+                    value: dl.batchProgress,
+                    minHeight: 4,
+                    backgroundColor: Colors.grey.withValues(alpha: 0.25),
+                    valueColor: AlwaysStoppedAnimation(
+                      Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  if (dl.isBatchDownloading && dl.batchStatus.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      dl.batchStatus,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.color
+                            ?.withValues(alpha: 0.75),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -369,6 +531,45 @@ class _AppShellState extends State<AppShell> {
 
   Widget _buildDesktopLayout(bool isDark) {
     final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    if (DeviceSpec.isTv) {
+      // Deezer TV-inspired top-down layout with restored RHS mini-player sidebar.
+      // "Now Playing" (and the sidebar Fullscreen button) open the real existing
+      // DesktopFullscreenPlayer (all 5 themes preserved).
+      return Container(
+        color: AppTheme.shellBackground(isDark, uiStyle),
+        child: Column(
+          children: [
+            TvTopNavBar(
+              selectedIndex: _selectedIndex,
+              onSelect: _onNavTap,
+              onOpenNowPlaying: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DesktopFullscreenPlayer(),
+                  ),
+                );
+              },
+            ),
+            Expanded(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ClipRect(
+                      child: SlideIndexedStack(
+                        index: _selectedIndex,
+                        children: _screens,
+                      ),
+                    ),
+                  ),
+                  const TvMiniPlayerSidebar(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Container(
       color: AppTheme.shellBackground(isDark, uiStyle),
       child: Row(

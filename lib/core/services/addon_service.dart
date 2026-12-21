@@ -626,11 +626,13 @@ class AddonService extends ChangeNotifier {
     String? isrc,
     String? title,
     String? artist,
+    Set<String>? excludeAddonIds,
   }) async {
     final isImported = addonId == 'imported' || trackId.startsWith('imp_');
+    final excluded = excludeAddonIds ?? const <String>{};
 
     // 1. If explicit addon provided, try it first
-    if (addonId != null && !isImported) {
+    if (addonId != null && !isImported && !excluded.contains(addonId)) {
       final manifest = _getManifest(addonId);
       if (manifest != null && isAddonEnabled(manifest.id) && manifest.supportsStream) {
         final res = await _tryStreamResult(manifest, trackId);
@@ -640,6 +642,7 @@ class AddonService extends ChangeNotifier {
 
     // 2. Otherwise iterate top-to-bottom prioritizing based on reorderable list
     for (final manifest in _installedAddons) {
+      if (excluded.contains(manifest.id)) continue;
       if (addonId != null && !isImported && manifest.id == addonId) continue;
       if (isAddonEnabled(manifest.id) && manifest.supportsStream) {
         var targetId = trackId;

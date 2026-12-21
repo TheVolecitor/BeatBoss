@@ -170,6 +170,43 @@ class YtMusicInnerTube {
     }
   }
 
+  /// Fetches real-time autocomplete search suggestions from YouTube Music
+  /// (`music/get_search_suggestions`). Returns an empty list on web/error.
+  Future<List<String>> getSearchSuggestions(String query, {int limit = 8}) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    final json = await _post('music/get_search_suggestions', {
+      'input': trimmed,
+    });
+    if (json == null) return const [];
+
+    final contents = json['contents'] as List?;
+    if (contents == null) return const [];
+
+    final seen = <String>{};
+    final out = <String>[];
+    for (final section in contents) {
+      if (section is! Map) continue;
+      final items = section['searchSuggestionsSectionRenderer']?['contents']
+          as List?;
+      if (items == null) continue;
+      for (final item in items) {
+        if (item is! Map) continue;
+        final suggestion = item['searchSuggestionRenderer'] as Map? ??
+            item['historySuggestionRenderer'] as Map?;
+        if (suggestion == null) continue;
+        final text = _runsText(suggestion['suggestion']?['runs']).trim();
+        if (text.isEmpty) continue;
+        final key = text.toLowerCase();
+        if (seen.add(key)) {
+          out.add(text);
+          if (out.length >= limit) return out;
+        }
+      }
+    }
+    return out;
+  }
+
   /// Searches YouTube Music (`WEB_REMIX`) and returns tracks, albums,
   /// artists, and playlists. Songs are placed before music videos.
   Future<AddonSearchResult> search(

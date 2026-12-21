@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../shared/voice_search_button.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
@@ -12,6 +16,8 @@ import '../../core/theme/mornye_theme.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
+import '../../core/services/ytmusic_innertube.dart';
+import '../../core/utils/device_spec.dart';
 import '../../core/models/models.dart';
 import '../../core/models/addon_models.dart';
 import '../shared/track_list_tile.dart';
@@ -21,6 +27,8 @@ import '../../core/services/history_service.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import '../shared/addon_detail_screen.dart';
 import '../shared/horizontal_scroll_wrapper.dart';
+import '../shared/tv_focus_style.dart';
+import '../tv/tv_osk_keyboard.dart';
 
 /// Search Screen - searches active addon and displays unified results
 class SearchScreen extends StatefulWidget {
@@ -33,28 +41,123 @@ class SearchScreen extends StatefulWidget {
 
 class SearchScreenState extends State<SearchScreen> {
   final TextEditingController _searchController = TextEditingController();
-  final FocusNode _focusNode = FocusNode();
+  late final FocusNode _focusNode = FocusNode(
+    onKeyEvent: (node, event) {
+      if (!DeviceSpec.isTv || event is! KeyDownEvent) {
+        return KeyEventResult.ignored;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        FocusScope.of(context).focusInDirection(TraversalDirection.down);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        FocusScope.of(context).focusInDirection(TraversalDirection.up);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.escape ||
+          event.logicalKey == LogicalKeyboardKey.goBack) {
+        node.unfocus();
+        FocusScope.of(context).focusInDirection(TraversalDirection.left);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+  );
 
   AddonSearchResult? _results;
   bool _isLoading = false;
   String? _error;
   String _searchFilter = 'all';
 
+  final YtMusicInnerTube _ytm = YtMusicInnerTube();
+  Timer? _suggestTimer;
+  List<String> _suggestions = const [];
+  bool _showSuggestions = false;
+  int _suggestSeq = 0;
+
   @override
   void dispose() {
+    _suggestTimer?.cancel();
     _searchController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _clearSuggestions() {
+    _suggestTimer?.cancel();
+    _suggestSeq++;
+    if (_suggestions.isNotEmpty || _showSuggestions) {
+      setState(() {
+        _suggestions = const [];
+        _showSuggestions = false;
+      });
+    }
+  }
+
+  void _onQueryChanged(String value) {
+    final trimmed = value.trim();
+    final enabled = context.read<SettingsService>().searchSuggestionsEnabled;
+    if (!enabled || trimmed.isEmpty) {
+      _clearSuggestions();
+      setState(() {});
+      return;
+    }
+
+    setState(() => _showSuggestions = true);
+    _suggestTimer?.cancel();
+    final seq = ++_suggestSeq;
+    _suggestTimer = Timer(const Duration(milliseconds: 500), () async {
+      final list = await _ytm.getSearchSuggestions(trimmed);
+      if (!mounted || seq != _suggestSeq) return;
+      if (_searchController.text.trim() != trimmed) return;
+      if (!context.read<SettingsService>().searchSuggestionsEnabled) return;
+      setState(() {
+        _suggestions = list;
+        _showSuggestions = list.isNotEmpty;
+      });
+    });
   }
 
   void focusSearch() {
     _focusNode.requestFocus();
   }
 
-  Future<void> _search(String query) async {
-    if (query.isEmpty) return;
+  void _appendOskKey(String key) {
+    final next = '${_searchController.text}$key';
+    _searchController.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    _onQueryChanged(next);
+  }
 
-    context.read<HistoryService>().addSearch(query);
+  void _handleOskBackspace() {
+    final current = _searchController.text;
+    if (current.isEmpty) return;
+    final runes = current.runes.toList()..removeLast();
+    final next = String.fromCharCodes(runes);
+    _searchController.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    if (next.trim().isEmpty) {
+      setState(() => _results = null);
+    }
+    _onQueryChanged(next);
+  }
+
+  void _clearQuery() {
+    _searchController.clear();
+    _clearSuggestions();
+    setState(() => _results = null);
+  }
+
+  Future<void> _search(String query) async {
+    final cleaned = query.trim();
+    if (cleaned.isEmpty) return;
+
+    _clearSuggestions();
+    context.read<HistoryService>().addSearch(cleaned);
 
     setState(() {
       _isLoading = true;
@@ -63,7 +166,7 @@ class SearchScreenState extends State<SearchScreen> {
 
     try {
       final addonService = context.read<AddonService>();
-      final results = await addonService.search(query);
+      final results = await addonService.search(cleaned);
 
       setState(() {
         _results = results;
@@ -103,202 +206,457 @@ class SearchScreenState extends State<SearchScreen> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
-        topInset > 14 ? topInset + 6 : 20,
+        DeviceSpec.isTv ? 10 : (topInset > 14 ? topInset + 6 : 20),
         20,
-        20,
+        DeviceSpec.isTv ? 12 : 20,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    icon: Icon(switch (settings.uiStyle) {
-                      AppUiStyle.aurora => Broken.arrow_left_2,
-                      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.back,
-                      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.arrow_back,
-                    }),
-                    color: isDark ? Colors.white : Colors.black,
-                    onPressed: () => widget.onNavigate?.call(0),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    settings.uiStyle == AppUiStyle.monolith
-                        ? AppStrings.of(context).search.toUpperCase()
-                        : AppStrings.of(context).search,
-                    style: TextStyle(
-                      fontFamily: settings.uiStyle == AppUiStyle.mornye
-                          ? 'Google Sans Flex'
-                          : settings.uiStyle == AppUiStyle.monolith
-                              ? 'LexendDeca'
-                              : null,
+          if (!DeviceSpec.isTv) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      icon: Icon(switch (settings.uiStyle) {
+                        AppUiStyle.aurora => Broken.arrow_left_2,
+                        AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.back,
+                        AppUiStyle.beatboss || AppUiStyle.monolith => Icons.arrow_back,
+                      }),
                       color: isDark ? Colors.white : Colors.black,
-                      fontSize:
-                          settings.uiStyle == AppUiStyle.mornye ? 32 : 28,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: settings.uiStyle == AppUiStyle.mornye
-                          ? -0.6
-                          : (settings.uiStyle == AppUiStyle.monolith ? 1.4 : 0),
+                      onPressed: () => widget.onNavigate?.call(0),
                     ),
-                  ),
-                ],
-              ),
-              if (settings.uiStyle == AppUiStyle.liquid)
-                GlassButton.custom(
-                  onTap: () => PlaylistImportDialog.show(context),
-                  style: GlassButtonStyle.prominent,
-                  shape: const LiquidRoundedSuperellipse(borderRadius: 19),
-                  height: 38,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(CupertinoIcons.plus_circle, size: 17),
-                        const SizedBox(width: 6),
-                        Text(
-                          AppStrings.of(context).importLabel,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else if (settings.uiStyle == AppUiStyle.aurora)
-                FilledButton.tonalIcon(
-                  onPressed: () => PlaylistImportDialog.show(context),
-                  icon: const Icon(Broken.music_playlist, size: 18),
-                  label: Text(AppStrings.of(context).importLabel),
-                  style: FilledButton.styleFrom(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                  ),
-                )
-              else
-                ElevatedButton.icon(
-                  onPressed: () => PlaylistImportDialog.show(context),
-                  icon: Icon(
-                    settings.uiStyle == AppUiStyle.mornye
-                        ? CupertinoIcons.plus_circle
-                        : Icons.playlist_add,
-                    color: settings.uiStyle == AppUiStyle.mornye
-                        ? Colors.white
-                        : Colors.black,
-                  ),
-                  label: Text(AppStrings.of(context).importLabel.toUpperCase(),
+                    const SizedBox(width: 8),
+                    Text(
+                      settings.uiStyle == AppUiStyle.monolith
+                          ? AppStrings.of(context).search.toUpperCase()
+                          : AppStrings.of(context).search,
                       style: TextStyle(
-                          color: settings.uiStyle == AppUiStyle.mornye
-                              ? Colors.white
-                              : Colors.black,
-                          fontWeight: FontWeight.bold)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: settings.uiStyle == AppUiStyle.mornye
-                        ? Theme.of(context).colorScheme.primary
-                        : AppTheme.primaryGreen,
-                    foregroundColor: settings.uiStyle == AppUiStyle.mornye
-                        ? Colors.white
-                        : Colors.black,
-                  ),
-                ),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-          
-          if (addonService.activeAddon != null)
-            _buildAddonSelector(context, addonService, isDark),
-
-          const SizedBox(height: 12),
-
-          if (settings.uiStyle == AppUiStyle.liquid)
-            GlassSearchBar(
-              surfaceStyle: GlassSurfaceStyle.solid,
-              controller: _searchController,
-              focusNode: _focusNode,
-              autofocus: true,
-              placeholder: AppStrings.of(context).searchHint,
-              onChanged: (value) => setState(() {}),
-              onSubmitted: _search,
-              onCancel: () {
-                _searchController.clear();
-                setState(() => _results = null);
-              },
-            )
-          else
-            TextField(
-            controller: _searchController,
-            focusNode: _focusNode,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: AppStrings.of(context).searchHint,
-              filled: settings.uiStyle != AppUiStyle.beatboss,
-              fillColor: settings.uiStyle == AppUiStyle.mornye
-                  ? MornyeTheme.controlFill(isDark)
-                  : settings.uiStyle == AppUiStyle.aurora
-                      ? Theme.of(context).colorScheme.surfaceContainerHigh
-                      : settings.uiStyle == AppUiStyle.monolith
-                          ? (isDark ? const Color(0xFF0A0A0A) : Colors.white)
-                          : null,
-              border: settings.uiStyle == AppUiStyle.beatboss
-                  ? null
-                  : OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        switch (settings.uiStyle) {
-                          AppUiStyle.monolith => 0.0,
-                          AppUiStyle.aurora => 24.0,
-                          AppUiStyle.liquid => 16.0,
-                          AppUiStyle.mornye || AppUiStyle.beatboss => 12.0,
-                        },
+                        fontFamily: settings.uiStyle == AppUiStyle.mornye
+                            ? 'Google Sans Flex'
+                            : settings.uiStyle == AppUiStyle.monolith
+                                ? 'LexendDeca'
+                                : null,
+                        color: isDark ? Colors.white : Colors.black,
+                        fontSize:
+                            settings.uiStyle == AppUiStyle.mornye ? 32 : 28,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: settings.uiStyle == AppUiStyle.mornye
+                            ? -0.6
+                            : (settings.uiStyle == AppUiStyle.monolith ? 1.4 : 0),
                       ),
-                      borderSide: settings.uiStyle == AppUiStyle.monolith
-                          ? BorderSide(
-                              color: isDark
-                                  ? const Color(0xFF2A2A2A)
-                                  : const Color(0xFFD0D0D0),
-                            )
-                          : BorderSide.none,
                     ),
-              prefixIcon: Icon(switch (settings.uiStyle) {
-                AppUiStyle.aurora => Broken.search_normal_1,
-                AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.search,
-                AppUiStyle.beatboss || AppUiStyle.monolith => Icons.search,
-              }),
-              suffixIcon: _searchController.text.isNotEmpty
-                  ? IconButton(
-                      icon: Icon(settings.uiStyle == AppUiStyle.mornye
-                          ? CupertinoIcons.clear_circled_solid
-                          : Icons.clear),
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() {
-                          _results = null;
-                        });
-                      },
-                    )
-                  : null,
+                  ],
+                ),
+                if (settings.uiStyle == AppUiStyle.liquid)
+                  GlassButton.custom(
+                    onTap: () => PlaylistImportDialog.show(context),
+                    style: GlassButtonStyle.prominent,
+                    shape: const LiquidRoundedSuperellipse(borderRadius: 19),
+                    height: 38,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(CupertinoIcons.plus_circle, size: 17),
+                          const SizedBox(width: 6),
+                          Text(
+                            AppStrings.of(context).importLabel,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (settings.uiStyle == AppUiStyle.aurora)
+                  FilledButton.tonalIcon(
+                    onPressed: () => PlaylistImportDialog.show(context),
+                    icon: const Icon(Broken.music_playlist, size: 18),
+                    label: Text(AppStrings.of(context).importLabel),
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                  )
+                else
+                  ElevatedButton.icon(
+                    onPressed: () => PlaylistImportDialog.show(context),
+                    icon: Icon(
+                      settings.uiStyle == AppUiStyle.mornye
+                          ? CupertinoIcons.plus_circle
+                          : Icons.playlist_add,
+                      color: settings.uiStyle == AppUiStyle.mornye
+                          ? Colors.white
+                          : Colors.black,
+                    ),
+                    label: Text(AppStrings.of(context).importLabel.toUpperCase(),
+                        style: TextStyle(
+                            color: settings.uiStyle == AppUiStyle.mornye
+                                ? Colors.white
+                                : Colors.black,
+                            fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: settings.uiStyle == AppUiStyle.mornye
+                          ? Theme.of(context).colorScheme.primary
+                          : AppTheme.primaryGreen,
+                      foregroundColor: settings.uiStyle == AppUiStyle.mornye
+                          ? Colors.white
+                          : Colors.black,
+                    ),
+                  ),
+              ],
             ),
-            onSubmitted: _search,
-            onChanged: (value) => setState(() {}),
-          ),
+            const SizedBox(height: 12),
+          ],
 
-          const SizedBox(height: 20),
-
-          Expanded(
-            child: _buildResults(isDark),
-          ),
+          if (DeviceSpec.isTv)
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final lhsWidth =
+                      (constraints.maxWidth * 0.44).clamp(360.0, 460.0);
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FocusTraversalGroup(
+                        child: SizedBox(
+                          width: lhsWidth,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildSearchBarRow(context, settings, isDark),
+                                const SizedBox(height: 12),
+                                TvOskKeyboard(
+                                  isDark: isDark,
+                                  uiStyle: settings.uiStyle,
+                                  onKeyTap: _appendOskKey,
+                                  onBackspace: _handleOskBackspace,
+                                  onClear: _clearQuery,
+                                  onSubmit: () =>
+                                      _search(_searchController.text),
+                                ),
+                                if (addonService.activeAddon != null) ...[
+                                  const SizedBox(height: 14),
+                                  _buildTvAddonSelectorCard(
+                                    context,
+                                    addonService,
+                                    isDark,
+                                    settings.uiStyle,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        child: FocusTraversalGroup(
+                          child: _buildResults(isDark, settings.uiStyle),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            )
+          else ...[
+            if (addonService.activeAddon != null)
+              _buildAddonSelector(
+                context,
+                addonService,
+                isDark,
+                settings.uiStyle,
+              ),
+            const SizedBox(height: 12),
+            _buildSearchBarRow(context, settings, isDark),
+            const SizedBox(height: 20),
+            Expanded(
+              child: _buildResults(isDark, settings.uiStyle),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildAddonSelector(BuildContext context, AddonService addonService, bool isDark) {
+  Widget _buildSearchBarRow(
+    BuildContext context,
+    SettingsService settings,
+    bool isDark,
+  ) {
+    return Row(
+      children: [
+        Expanded(
+          child: settings.uiStyle == AppUiStyle.liquid
+              ? GlassSearchBar(
+                  surfaceStyle: GlassSurfaceStyle.solid,
+                  controller: _searchController,
+                  focusNode: _focusNode,
+                  autofocus: !DeviceSpec.isTv,
+                  placeholder: AppStrings.of(context).searchHint,
+                  onChanged: _onQueryChanged,
+                  onSubmitted: (q) {
+                    _search(q);
+                    if (DeviceSpec.isTv) {
+                      FocusScope.of(context)
+                          .focusInDirection(TraversalDirection.down);
+                    }
+                  },
+                  onCancel: _clearQuery,
+                )
+              : TextField(
+                  controller: _searchController,
+                  focusNode: _focusNode,
+                  autofocus: !DeviceSpec.isTv,
+                  decoration: InputDecoration(
+                    hintText: AppStrings.of(context).searchHint,
+                    filled: settings.uiStyle != AppUiStyle.beatboss,
+                    fillColor: settings.uiStyle == AppUiStyle.mornye
+                        ? MornyeTheme.controlFill(isDark)
+                        : settings.uiStyle == AppUiStyle.aurora
+                            ? Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHigh
+                            : settings.uiStyle == AppUiStyle.monolith
+                                ? (isDark
+                                    ? const Color(0xFF0A0A0A)
+                                    : Colors.white)
+                                : null,
+                    border: settings.uiStyle == AppUiStyle.beatboss
+                        ? null
+                        : OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              switch (settings.uiStyle) {
+                                AppUiStyle.monolith => 0.0,
+                                AppUiStyle.aurora => 24.0,
+                                AppUiStyle.liquid => 16.0,
+                                AppUiStyle.mornye ||
+                                AppUiStyle.beatboss =>
+                                  12.0,
+                              },
+                            ),
+                            borderSide: settings.uiStyle == AppUiStyle.monolith
+                                ? BorderSide(
+                                    color: isDark
+                                        ? const Color(0xFF2A2A2A)
+                                        : const Color(0xFFD0D0D0),
+                                  )
+                                : BorderSide.none,
+                          ),
+                    prefixIcon: Icon(switch (settings.uiStyle) {
+                      AppUiStyle.aurora => Broken.search_normal_1,
+                      AppUiStyle.mornye ||
+                      AppUiStyle.liquid =>
+                        CupertinoIcons.search,
+                      AppUiStyle.beatboss ||
+                      AppUiStyle.monolith =>
+                        Icons.search,
+                    }),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(settings.uiStyle == AppUiStyle.mornye
+                                ? CupertinoIcons.clear_circled_solid
+                                : Icons.clear),
+                            onPressed: _clearQuery,
+                          )
+                        : null,
+                  ),
+                  onSubmitted: (q) {
+                    _search(q);
+                    if (DeviceSpec.isTv) {
+                      FocusScope.of(context)
+                          .focusInDirection(TraversalDirection.down);
+                    }
+                  },
+                  onChanged: _onQueryChanged,
+                ),
+        ),
+        const SizedBox(width: 8),
+        VoiceSearchButton(
+          size: settings.uiStyle == AppUiStyle.liquid ? 42 : 48,
+          onPartialResult: (words) {
+            if (!mounted) return;
+            _clearSuggestions();
+            _searchController.text = words;
+            _searchController.selection = TextSelection.fromPosition(
+              TextPosition(offset: words.length),
+            );
+            setState(() {});
+          },
+          onResult: (result) {
+            final cleaned = result.trim();
+            if (cleaned.isEmpty || !mounted) return;
+            _clearSuggestions();
+            _searchController.text = cleaned;
+            _searchController.selection = TextSelection.fromPosition(
+              TextPosition(offset: cleaned.length),
+            );
+            _search(cleaned);
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTvAddonSelectorCard(
+    BuildContext context,
+    AddonService addonService,
+    bool isDark,
+    AppUiStyle uiStyle,
+  ) {
     final active = addonService.activeAddon!;
-    final uiStyle =
-        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final scheme = Theme.of(context).colorScheme;
+    final accent = scheme.primary;
+    final isMonolith = uiStyle == AppUiStyle.monolith;
+    final radius = switch (uiStyle) {
+      AppUiStyle.monolith => 0.0,
+      AppUiStyle.aurora => 16.0,
+      AppUiStyle.liquid => 16.0,
+      AppUiStyle.mornye => 12.0,
+      AppUiStyle.beatboss => 12.0,
+    };
+    final badgeRadius = isMonolith ? 0.0 : 10.0;
+    final fontFamily = switch (uiStyle) {
+      AppUiStyle.mornye || AppUiStyle.liquid => 'Google Sans Flex',
+      AppUiStyle.monolith || AppUiStyle.aurora => 'LexendDeca',
+      AppUiStyle.beatboss => null,
+    };
+    final bg = switch (uiStyle) {
+      AppUiStyle.monolith => isDark ? const Color(0xFF0A0A0A) : Colors.white,
+      AppUiStyle.aurora => scheme.surfaceContainerHigh,
+      AppUiStyle.mornye => MornyeTheme.cardBackground(isDark),
+      AppUiStyle.beatboss => isDark ? AppTheme.darkCard : AppTheme.lightCard,
+      AppUiStyle.liquid => isDark
+          ? Colors.white.withValues(alpha: 0.08)
+          : Colors.white.withValues(alpha: 0.72),
+    };
+    final border = switch (uiStyle) {
+      AppUiStyle.monolith => Border.all(
+          color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFD0D0D0),
+          width: 1.0,
+        ),
+      AppUiStyle.mornye => Border.all(
+          color: MornyeTheme.hairlineBorder(isDark),
+          width: 0.6,
+        ),
+      AppUiStyle.liquid => Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.14)
+              : Colors.black12,
+          width: 0.8,
+        ),
+      AppUiStyle.beatboss => Border.all(
+          color: isDark ? Colors.white12 : Colors.black12,
+          width: 0.8,
+        ),
+      AppUiStyle.aurora => null,
+    };
+
+    return TvFocusable(
+      radius: radius,
+      showBorder: true,
+      onActivate: () => _showAddonPicker(context, addonService),
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(radius),
+          border: border,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            canRequestFocus: false,
+            borderRadius: BorderRadius.circular(radius),
+            onTap: () => _showAddonPicker(context, addonService),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
+                      borderRadius: BorderRadius.circular(badgeRadius),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: active.icon != null
+                        ? (active.icon!.startsWith('assets/')
+                            ? Image.asset(active.icon!, fit: BoxFit.cover)
+                            : Image.network(
+                                active.icon!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Icon(
+                                  Icons.extension_rounded,
+                                  color: accent,
+                                  size: 20,
+                                ),
+                              ))
+                        : Icon(
+                            Icons.extension_rounded,
+                            color: accent,
+                            size: 20,
+                          ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'SEARCHING VIA',
+                          style: TextStyle(
+                            fontFamily: fontFamily,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.0,
+                            color: isDark ? Colors.white54 : Colors.black54,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          addonService.displayNameFor(active),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: fontFamily,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : Colors.black,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 22,
+                    color: isDark ? Colors.white70 : Colors.black54,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAddonSelector(
+    BuildContext context,
+    AddonService addonService,
+    bool isDark,
+    AppUiStyle uiStyle,
+  ) {
+    final active = addonService.activeAddon!;
     final isMonolith = uiStyle == AppUiStyle.monolith;
     if (uiStyle == AppUiStyle.liquid) {
       return GlassButton.custom(
@@ -382,6 +740,134 @@ class SearchScreenState extends State<SearchScreen> {
   }
 
   void _showAddonPicker(BuildContext context, AddonService addonService) {
+    final searchAddons = addonService.installedAddons
+        .where((a) => a.supportsSearch && addonService.isAddonEnabled(a.id))
+        .toList();
+
+    if (DeviceSpec.isTv) {
+      final settings = context.read<SettingsService>();
+      final isDark = settings.isDarkMode;
+      final isMonolith = settings.uiStyle == AppUiStyle.monolith;
+      final accent = Theme.of(context).colorScheme.primary;
+      final radius = isMonolith ? 0.0 : 16.0;
+      showDialog(
+        context: context,
+        builder: (dialogCtx) => Dialog(
+          backgroundColor: isDark
+              ? (isMonolith ? const Color(0xFF0A0A0A) : const Color(0xFF1A1D24))
+              : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radius),
+            side: BorderSide(
+              color: isDark ? Colors.white12 : Colors.black12,
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isMonolith ? 'SEARCH PROVIDER' : 'Search Provider',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: isMonolith ? 1.0 : 0,
+                      color: isDark ? Colors.white : Colors.black,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final addon in searchAddons) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TvFocusable(
+                        radius: isMonolith ? 0.0 : 12.0,
+                        showBorder: true,
+                        autofocus: addonService.activeAddonId == addon.id,
+                        onActivate: () {
+                          addonService.setActiveAddon(addon.id);
+                          Navigator.pop(dialogCtx);
+                          if (_searchController.text.isNotEmpty) {
+                            _search(_searchController.text);
+                          }
+                        },
+                        child: Material(
+                          color: addonService.activeAddonId == addon.id
+                              ? accent.withValues(alpha: 0.14)
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.05)
+                                  : Colors.black.withValues(alpha: 0.04)),
+                          borderRadius:
+                              BorderRadius.circular(isMonolith ? 0.0 : 12.0),
+                          child: InkWell(
+                            canRequestFocus: false,
+                            borderRadius:
+                                BorderRadius.circular(isMonolith ? 0.0 : 12.0),
+                            onTap: () {
+                              addonService.setActiveAddon(addon.id);
+                              Navigator.pop(dialogCtx);
+                              if (_searchController.text.isNotEmpty) {
+                                _search(_searchController.text);
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              child: Row(
+                                children: [
+                                  addon.icon != null
+                                      ? (addon.icon!.startsWith('assets/')
+                                          ? Image.asset(addon.icon!,
+                                              width: 24, height: 24)
+                                          : Image.network(
+                                              addon.icon!,
+                                              width: 24,
+                                              height: 24,
+                                              errorBuilder: (_, __, ___) =>
+                                                  const Icon(Icons.extension),
+                                            ))
+                                      : const Icon(Icons.extension),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      addonService.displayNameFor(addon),
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight:
+                                            addonService.activeAddonId ==
+                                                    addon.id
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black,
+                                      ),
+                                    ),
+                                  ),
+                                  if (addonService.activeAddonId == addon.id)
+                                    Icon(Icons.check_rounded, color: accent),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -428,7 +914,251 @@ class SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Widget _buildResults(bool isDark) {
+  Widget _buildSuggestionsList(bool isDark, AppUiStyle uiStyle) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent = scheme.primary;
+    final searchIcon = switch (uiStyle) {
+      AppUiStyle.aurora => Broken.search_normal_1,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.search,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.search_rounded,
+    };
+    final fillIcon = switch (uiStyle) {
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.arrow_up_left,
+      _ => Icons.north_west_rounded,
+    };
+    final fontFamily = switch (uiStyle) {
+      AppUiStyle.mornye => 'Google Sans Flex',
+      AppUiStyle.monolith => 'LexendDeca',
+      AppUiStyle.aurora => 'LexendDeca',
+      AppUiStyle.liquid => 'Google Sans Flex',
+      AppUiStyle.beatboss => null,
+    };
+
+    void runSuggestion(String suggestion) {
+      _searchController.text = suggestion;
+      _searchController.selection = TextSelection.fromPosition(
+        TextPosition(offset: suggestion.length),
+      );
+      _search(suggestion);
+    }
+
+    void fillSuggestion(String suggestion) {
+      _searchController.text = suggestion;
+      _searchController.selection = TextSelection.fromPosition(
+        TextPosition(offset: suggestion.length),
+      );
+      _onQueryChanged(suggestion);
+    }
+
+    final header = Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Icon(searchIcon, size: 16, color: accent),
+          const SizedBox(width: 8),
+          Text(
+            uiStyle == AppUiStyle.monolith ? 'SUGGESTIONS' : 'Suggestions',
+            style: TextStyle(
+              fontFamily: fontFamily,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              letterSpacing: uiStyle == AppUiStyle.monolith ? 1.1 : 0,
+              color: isDark ? Colors.white60 : Colors.black54,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (uiStyle == AppUiStyle.liquid) {
+      return ListView(
+        padding: EdgeInsets.only(
+          bottom: LiquidGlassTheme.scrollBottomClearance(context, base: 16),
+        ),
+        children: [
+          header,
+          RepaintBoundary(
+            child: GlassGroupedSection(
+              surfaceStyle: GlassSurfaceStyle.solid,
+              margin: EdgeInsets.zero,
+              children: [
+                for (final suggestion in _suggestions)
+                  TvFocusable(
+                    radius: 12,
+                    showBorder: true,
+                    onActivate: () => runSuggestion(suggestion),
+                    child: GlassListTile(
+                      leading: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(searchIcon, size: 16, color: accent),
+                      ),
+                      title: Text(
+                        suggestion,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: fontFamily,
+                          fontWeight: FontWeight.w500,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.92)
+                              : Colors.black87,
+                        ),
+                      ),
+                      trailing: IconButton(
+                        icon: Icon(
+                          fillIcon,
+                          size: 16,
+                          color: isDark ? Colors.white38 : Colors.black38,
+                        ),
+                        onPressed: () => fillSuggestion(suggestion),
+                      ),
+                      onTap: () => runSuggestion(suggestion),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    final double cardRadius = switch (uiStyle) {
+      AppUiStyle.monolith => 0.0,
+      AppUiStyle.aurora => 16.0,
+      AppUiStyle.mornye => 12.0,
+      AppUiStyle.liquid => 12.0,
+      AppUiStyle.beatboss => 12.0,
+    };
+    final double badgeRadius = switch (uiStyle) {
+      AppUiStyle.monolith => 0.0,
+      AppUiStyle.aurora => 12.0,
+      AppUiStyle.mornye => 9.0,
+      AppUiStyle.liquid => 10.0,
+      AppUiStyle.beatboss => 9.0,
+    };
+    final Color cardBg = switch (uiStyle) {
+      AppUiStyle.monolith => isDark ? const Color(0xFF0A0A0A) : Colors.white,
+      AppUiStyle.aurora => scheme.surfaceContainerHigh,
+      AppUiStyle.mornye => MornyeTheme.cardBackground(isDark),
+      AppUiStyle.beatboss => isDark ? AppTheme.darkCard : AppTheme.lightCard,
+      AppUiStyle.liquid => Colors.transparent,
+    };
+    final Border? cardBorder = switch (uiStyle) {
+      AppUiStyle.monolith => Border.all(
+          color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFD0D0D0),
+          width: 1.0,
+        ),
+      AppUiStyle.mornye => Border.all(
+          color: MornyeTheme.hairlineBorder(isDark),
+          width: 0.6,
+        ),
+      AppUiStyle.beatboss => Border.all(
+          color: isDark ? Colors.white10 : Colors.black12,
+          width: 0.8,
+        ),
+      AppUiStyle.aurora || AppUiStyle.liquid => null,
+    };
+
+    return ListView.builder(
+      itemCount: _suggestions.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) return header;
+        final suggestion = _suggestions[index - 1];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: TvFocusable(
+            radius: cardRadius,
+            showBorder: true,
+            onActivate: () => runSuggestion(suggestion),
+            child: Container(
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(cardRadius),
+                border: cardBorder,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  canRequestFocus: false,
+                  borderRadius: BorderRadius.circular(cardRadius),
+                  onTap: () => runSuggestion(suggestion),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(
+                              alpha: isDark ? 0.14 : 0.10,
+                            ),
+                            borderRadius: BorderRadius.circular(badgeRadius),
+                          ),
+                          child: Icon(
+                            searchIcon,
+                            size: 17,
+                            color: accent,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            suggestion,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: fontFamily,
+                              fontSize: 15,
+                              fontWeight: uiStyle == AppUiStyle.mornye
+                                  ? FontWeight.w500
+                                  : FontWeight.w400,
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.92)
+                                  : Colors.black87,
+                            ),
+                          ),
+                        ),
+                        ExcludeFocus(
+                          excluding: DeviceSpec.isTv,
+                          child: IconButton(
+                            icon: Icon(
+                              fillIcon,
+                              size: 16,
+                              color: isDark ? Colors.white38 : Colors.black38,
+                            ),
+                            tooltip: 'Fill search box',
+                            onPressed: () => fillSuggestion(suggestion),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildResults(bool isDark, AppUiStyle uiStyle) {
+    final settings = context.read<SettingsService>();
+    if (_showSuggestions &&
+        _suggestions.isNotEmpty &&
+        settings.searchSuggestionsEnabled) {
+      return _buildSuggestionsList(isDark, uiStyle);
+    }
+
     if (_isLoading) {
       return Center(child: CircularProgressIndicator(color: AppTheme.primaryGreen));
     }
@@ -529,11 +1259,82 @@ class SearchScreenState extends State<SearchScreen> {
               ),
             ),
             Expanded(
-              child: context.read<SettingsService>().uiStyle == AppUiStyle.liquid
-                  ? ListView(
+              child: Builder(
+                builder: (context) {
+                  final scheme = Theme.of(context).colorScheme;
+                  final accent = scheme.primary;
+                  final fontFamily = switch (uiStyle) {
+                    AppUiStyle.mornye => 'Google Sans Flex',
+                    AppUiStyle.monolith => 'LexendDeca',
+                    AppUiStyle.aurora => 'LexendDeca',
+                    AppUiStyle.liquid => 'Google Sans Flex',
+                    AppUiStyle.beatboss => null,
+                  };
+                  final double cardRadius = switch (uiStyle) {
+                    AppUiStyle.monolith => 0.0,
+                    AppUiStyle.aurora => 16.0,
+                    AppUiStyle.liquid => 16.0,
+                    AppUiStyle.mornye => 12.0,
+                    AppUiStyle.beatboss => 12.0,
+                  };
+                  final double badgeRadius = switch (uiStyle) {
+                    AppUiStyle.monolith => 0.0,
+                    AppUiStyle.aurora => 10.0,
+                    AppUiStyle.liquid => 10.0,
+                    AppUiStyle.mornye => 8.0,
+                    AppUiStyle.beatboss => 8.0,
+                  };
+                  final Color cardBg = switch (uiStyle) {
+                    AppUiStyle.monolith =>
+                      isDark ? const Color(0xFF0A0A0A) : Colors.white,
+                    AppUiStyle.aurora => scheme.surfaceContainerHigh,
+                    AppUiStyle.mornye => MornyeTheme.cardBackground(isDark),
+                    AppUiStyle.beatboss =>
+                      isDark ? AppTheme.darkCard : AppTheme.lightCard,
+                    AppUiStyle.liquid => Colors.transparent,
+                  };
+                  final Border? cardBorder = switch (uiStyle) {
+                    AppUiStyle.monolith => Border.all(
+                        color: isDark
+                            ? const Color(0xFF2A2A2A)
+                            : const Color(0xFFD0D0D0),
+                        width: 1.0,
+                      ),
+                    AppUiStyle.mornye => Border.all(
+                        color: MornyeTheme.hairlineBorder(isDark),
+                        width: 0.6,
+                      ),
+                    AppUiStyle.beatboss => Border.all(
+                        color: isDark ? Colors.white10 : Colors.black12,
+                        width: 0.8,
+                      ),
+                    AppUiStyle.aurora || AppUiStyle.liquid => null,
+                  };
+                  final historyIcon = switch (uiStyle) {
+                    AppUiStyle.aurora => Broken.clock,
+                    AppUiStyle.mornye || AppUiStyle.liquid =>
+                      CupertinoIcons.clock,
+                    AppUiStyle.beatboss || AppUiStyle.monolith =>
+                      Icons.history_rounded,
+                  };
+                  final fillIcon = switch (uiStyle) {
+                    AppUiStyle.mornye || AppUiStyle.liquid =>
+                      CupertinoIcons.arrow_up_left,
+                    _ => Icons.north_west_rounded,
+                  };
+                  final closeIcon = switch (uiStyle) {
+                    AppUiStyle.mornye || AppUiStyle.liquid =>
+                      CupertinoIcons.xmark,
+                    _ => Icons.close_rounded,
+                  };
+
+                  if (uiStyle == AppUiStyle.liquid) {
+                    return ListView(
                       padding: EdgeInsets.only(
-                        bottom: LiquidGlassTheme.scrollBottomClearance(context,
-                            base: 16),
+                        bottom: LiquidGlassTheme.scrollBottomClearance(
+                          context,
+                          base: 16,
+                        ),
                       ),
                       children: [
                         RepaintBoundary(
@@ -542,72 +1343,177 @@ class SearchScreenState extends State<SearchScreen> {
                             margin: EdgeInsets.zero,
                             children: [
                               for (final term in recents)
-                                GlassListTile(
-                                  leading: const Icon(CupertinoIcons.clock),
-                                title: Text(term),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      icon: Icon(
-                                        CupertinoIcons.arrow_up_left,
-                                        size: 16,
-                                        color: isDark
-                                            ? Colors.white38
-                                            : Colors.black38,
-                                      ),
-                                      onPressed: () =>
-                                          _searchController.text = term,
+                                TvFocusable(
+                                  radius: 12,
+                                  showBorder: true,
+                                  onActivate: () {
+                                    _searchController.text = term;
+                                    _search(term);
+                                  },
+                                  child: GlassListTile(
+                                    leading: Icon(historyIcon, color: accent),
+                                    title: Text(
+                                      term,
+                                      style: TextStyle(fontFamily: fontFamily),
                                     ),
-                                    IconButton(
-                                      icon: Icon(
-                                        CupertinoIcons.xmark,
-                                        size: 15,
-                                        color: isDark
-                                            ? Colors.white38
-                                            : Colors.black38,
+                                    trailing: ExcludeFocus(
+                                      excluding: DeviceSpec.isTv,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            icon: Icon(
+                                              fillIcon,
+                                              size: 16,
+                                              color: isDark
+                                                  ? Colors.white38
+                                                  : Colors.black38,
+                                            ),
+                                            onPressed: () {
+                                              _searchController.text = term;
+                                              _onQueryChanged(term);
+                                            },
+                                          ),
+                                          IconButton(
+                                            icon: Icon(
+                                              closeIcon,
+                                              size: 15,
+                                              color: isDark
+                                                  ? Colors.white38
+                                                  : Colors.black38,
+                                            ),
+                                            onPressed: () =>
+                                                history.removeSearch(term),
+                                          ),
+                                        ],
                                       ),
-                                      onPressed: () =>
-                                          history.removeSearch(term),
                                     ),
-                                  ],
+                                    onTap: () {
+                                      _searchController.text = term;
+                                      _search(term);
+                                    },
+                                  ),
                                 ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+
+                  return ListView.builder(
+                    itemCount: recents.length,
+                    itemBuilder: (context, index) {
+                      final term = recents[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: TvFocusable(
+                          radius: cardRadius,
+                          showBorder: true,
+                          onActivate: () {
+                            _searchController.text = term;
+                            _search(term);
+                          },
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(cardRadius),
+                              border: cardBorder,
+                            ),
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: InkWell(
+                                canRequestFocus: false,
+                                borderRadius: BorderRadius.circular(cardRadius),
                                 onTap: () {
                                   _searchController.text = term;
                                   _search(term);
                                 },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          color: accent.withValues(
+                                            alpha: isDark ? 0.14 : 0.10,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            badgeRadius,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          historyIcon,
+                                          size: 17,
+                                          color: accent,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          term,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontFamily: fontFamily,
+                                            fontSize: 15,
+                                            fontWeight:
+                                                uiStyle == AppUiStyle.mornye
+                                                    ? FontWeight.w500
+                                                    : FontWeight.w400,
+                                            color: isDark
+                                                ? Colors.white
+                                                    .withValues(alpha: 0.92)
+                                                : Colors.black87,
+                                          ),
+                                        ),
+                                      ),
+                                      ExcludeFocus(
+                                        excluding: DeviceSpec.isTv,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              icon: Icon(
+                                                fillIcon,
+                                                size: 16,
+                                                color: isDark
+                                                    ? Colors.white38
+                                                    : Colors.black38,
+                                              ),
+                                              onPressed: () {
+                                                _searchController.text = term;
+                                                _onQueryChanged(term);
+                                              },
+                                            ),
+                                            IconButton(
+                                              icon: Icon(
+                                                closeIcon,
+                                                size: 17,
+                                                color: isDark
+                                                    ? Colors.white38
+                                                    : Colors.black38,
+                                              ),
+                                              onPressed: () =>
+                                                  history.removeSearch(term),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                          ],
+                            ),
+                          ),
                         ),
-                        ),
-                      ],
-                    )
-                  : ListView.builder(
-                itemCount: recents.length,
-                itemBuilder: (context, index) {
-                  final term = recents[index];
-                  return Material(
-                    type: MaterialType.transparency,
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.history, color: isDark ? Colors.white54 : Colors.black45),
-                      title: Text(term, style: TextStyle(color: isDark ? Colors.white70 : Colors.black87)),
-                      onTap: () {
-                        _searchController.text = term;
-                        _search(term);
-                      },
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                              icon: Icon(Icons.north_west, size: 16, color: isDark ? Colors.white30 : Colors.black26),
-                              onPressed: () { _searchController.text = term; }),
-                          IconButton(
-                              icon: Icon(Icons.close_rounded, size: 17, color: isDark ? Colors.white30 : Colors.black26),
-                              onPressed: () => history.removeSearch(term)),
-                        ],
-                      ),
-                    ),
+                      );
+                    },
                   );
                 },
               ),
@@ -626,8 +1532,6 @@ class SearchScreenState extends State<SearchScreen> {
     // Map AddonTrack to Track for the player queue
     final allMappedTracks =
         _results!.tracks.map((t) => _mapToAddonTrack(t)).toList();
-    final uiStyle =
-        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
 
     if (uiStyle == AppUiStyle.aurora) {
       return _buildAuroraSearchResults(isDark, allMappedTracks);
@@ -1223,28 +2127,35 @@ class AddonAlbumCard extends StatelessWidget {
           : const Icon(Icons.album, size: 60, color: Colors.white24),
     );
 
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => AddonDetailScreen(
-              id: album.id,
-              type: AddonDetailType.album,
-              addonId: album.addonId,
-              initialTitle: album.title,
-              initialArtwork: album.artworkURL,
-            ),
+    void openAlbum() {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AddonDetailScreen(
+            id: album.id,
+            type: AddonDetailType.album,
+            addonId: album.addonId,
+            initialTitle: album.title,
+            initialArtwork: album.artworkURL,
           ),
-        );
-      },
-      child: uiStyle == AppUiStyle.liquid
-          ? Container(
-              width: 144,
-              margin: const EdgeInsets.only(right: 14),
-              child: LiquidGlassTheme.glassSurface(
-                radius: 16.0,
-                padding: const EdgeInsets.all(8),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 14),
+      child: TvFocusable(
+        radius: coverRadius,
+        showBorder: true,
+        onActivate: openAlbum,
+        child: GestureDetector(
+          onTap: openAlbum,
+          child: uiStyle == AppUiStyle.liquid
+              ? SizedBox(
+                  width: 144,
+                  child: LiquidGlassTheme.glassSurface(
+                    radius: 16.0,
+                    padding: const EdgeInsets.all(8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1282,7 +2193,6 @@ class AddonAlbumCard extends StatelessWidget {
             )
           : Container(
               width: 144,
-              margin: const EdgeInsets.only(right: 14),
               padding: uiStyle == AppUiStyle.aurora
                   ? const EdgeInsets.all(10)
                   : EdgeInsets.zero,
@@ -1337,6 +2247,8 @@ class AddonAlbumCard extends StatelessWidget {
           ],
         ),
       ),
+        ),
+      ),
     );
   }
 }
@@ -1349,25 +2261,32 @@ class AddonArtistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => AddonDetailScreen(
-              id: artist.id,
-              type: AddonDetailType.artist,
-              addonId: artist.addonId,
-              initialTitle: artist.name,
-              initialArtwork: artist.artworkURL,
-            ),
+    void openArtist() {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AddonDetailScreen(
+            id: artist.id,
+            type: AddonDetailType.artist,
+            addonId: artist.addonId,
+            initialTitle: artist.name,
+            initialArtwork: artist.artworkURL,
           ),
-        );
-      },
-      child: Container(
-        width: 100,
-        margin: const EdgeInsets.only(right: 15),
-        child: Column(
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 15),
+      child: TvFocusable(
+        radius: 16,
+        showBorder: true,
+        onActivate: openArtist,
+        child: GestureDetector(
+          onTap: openArtist,
+          child: SizedBox(
+            width: 100,
+            child: Column(
           children: [
             Container(
               width: 100,
@@ -1424,6 +2343,8 @@ class AddonArtistCard extends StatelessWidget {
           ],
         ),
       ),
+        ),
+      ),
     );
   }
 }
@@ -1436,27 +2357,35 @@ class AddonPlaylistCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => AddonDetailScreen(
-              id: playlist.id,
-              type: AddonDetailType.playlist,
-              addonId: playlist.addonId,
-              initialTitle: playlist.title,
-              initialArtwork: playlist.artworkURL,
-            ),
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    void openPlaylist() {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AddonDetailScreen(
+            id: playlist.id,
+            type: AddonDetailType.playlist,
+            addonId: playlist.addonId,
+            initialTitle: playlist.title,
+            initialArtwork: playlist.artworkURL,
           ),
-        );
-      },
-      child: context.select<SettingsService, AppUiStyle>((s) => s.uiStyle) ==
-              AppUiStyle.liquid
-          ? Container(
-              width: 144,
-              margin: const EdgeInsets.only(right: 14),
-              child: LiquidGlassTheme.glassSurface(
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 14),
+      child: TvFocusable(
+        radius: uiStyle == AppUiStyle.monolith ? 0.0 : 12.0,
+        showBorder: true,
+        onActivate: openPlaylist,
+        child: GestureDetector(
+          onTap: openPlaylist,
+          child: uiStyle == AppUiStyle.liquid
+              ? SizedBox(
+                  width: 144,
+                  child: LiquidGlassTheme.glassSurface(
                 radius: 16.0,
                 padding: const EdgeInsets.all(8),
                 child: Column(
@@ -1584,6 +2513,8 @@ class AddonPlaylistCard extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
         ),
       ),
     );

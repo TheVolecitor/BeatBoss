@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'dart:async';
 
 import 'settings_service.dart';
+import 'addon_service.dart';
 import 'stream_cache_service.dart';
 import '../models/models.dart';
 import '../utils/platform_helper.dart'; // compile-time conditional
@@ -431,5 +432,166 @@ class DownloadManagerService extends ChangeNotifier {
       print('[Download] Delete error: $e');
       return false;
     }
+  }
+
+  // ========== Background Batch Download Runner ==========
+
+  bool _isBatchDownloading = false;
+  bool _isBatchBackgrounded = false;
+  bool _batchStopRequested = false;
+  int _batchCompleted = 0;
+  int _batchFailed = 0;
+  int _batchTotal = 0;
+  String _batchStatus = '';
+
+  bool get isBatchDownloading => _isBatchDownloading;
+  bool get isBatchBackgrounded => _isBatchBackgrounded;
+  bool get batchStopRequested => _batchStopRequested;
+  int get batchCompleted => _batchCompleted;
+  int get batchFailed => _batchFailed;
+  int get batchTotal => _batchTotal;
+  String get batchStatus => _batchStatus;
+  double get batchProgress =>
+      _batchTotal > 0 ? (_batchCompleted + _batchFailed) / _batchTotal : 0.0;
+
+  void setBatchBackgrounded(bool value) {
+    if (_isBatchBackgrounded != value) {
+      _isBatchBackgrounded = value;
+      notifyListeners();
+    }
+  }
+
+  void stopBatchDownload() {
+    _batchStopRequested = true;
+    _batchStatus = 'Stopping...';
+    cancelAllDownloads();
+    notifyListeners();
+  }
+
+  void dismissBatchStatus() {
+    if (!_isBatchDownloading) {
+      _isBatchBackgrounded = false;
+      _batchStopRequested = false;
+      _batchCompleted = 0;
+      _batchFailed = 0;
+      _batchTotal = 0;
+      _batchStatus = '';
+      notifyListeners();
+    }
+  }
+
+  bool _looksRateLimited(String message) {
+    final lower = message.toLowerCase();
+    return lower.contains('429') ||
+        lower.contains('too many requests') ||
+        lower.contains('rate limit') ||
+        lower.contains('rate-limit') ||
+        lower.contains('ratelimit') ||
+        lower.contains('quota');
+  }
+
+  /// Runs a playlist/batch download in a worker pool managed by this service
+  /// so it continues seamlessly even when the dialog is closed/backgrounded.
+  Future<void> startBatchDownload({
+    required List<Track> tracks,
+    required AddonService addonService,
+    int concurrency = 5,
+    String? primaryAddonId,
+    int rateLimitWaitSeconds = 10,
+    int maxRetries = 3,
+  }) async {
+    if (_isBatchDownloading || tracks.isEmpty) return;
+
+    final workers = concurrency.clamp(1, 10);
+    final retries = maxRetries.clamp(1, 10);
+    final waitSec = rateLimitWaitSeconds.clamp(1, 120);
+
+    _isBatchDownloading = true;
+    _isBatchBackgrounded = false;
+    _batchStopRequested = false;
+    _batchCompleted = 0;
+    _batchFailed = 0;
+    _batchTotal = tracks.length;
+    _batchStatus = 'Starting batch download...';
+    notifyListeners();
+
+    int nextIndex = 0;
+
+    Future<void> runWorker() async {
+      while (!_batchStopRequested) {
+        final idx = nextIndex++;
+        if (idx >= tracks.length) return;
+        final track = tracks[idx];
+        final addonToUse = primaryAddonId ?? track.addonId;
+
+        bool succeeded = false;
+        for (int attempt = 1; attempt <= retries && !_batchStopRequested; attempt++) {
+          try {
+            _batchStatus = attempt == 1
+                ? 'Downloading ${track.title}'
+                : 'Retrying ${track.title} ($attempt/$retries)';
+            notifyListeners();
+
+            final streamResult = await addonService.getStreamResult(
+              track.addonTrackId ?? track.id,
+              addonId: addonToUse,
+              isrc: track.isrc,
+              title: track.title,
+              artist: track.artist,
+            );
+            final streamUrl = streamResult?.url;
+            if (streamUrl == null || streamUrl.isEmpty) {
+              throw Exception('Empty stream URL returned');
+            }
+
+            final ok = await downloadTrack(
+              track: streamResult!.enrichTrack(track),
+              streamUrl: streamUrl,
+            );
+            if (ok) {
+              succeeded = true;
+              break;
+            }
+            final errText = _lastErrors[track.id] ?? 'Download failed';
+            if (_looksRateLimited(errText) && attempt < retries && !_batchStopRequested) {
+              _batchStatus = 'Rate limited — waiting ${waitSec}s (${track.title})';
+              notifyListeners();
+              await Future<void>.delayed(Duration(seconds: waitSec));
+              continue;
+            }
+          } catch (e) {
+            final msg = e.toString();
+            if (_looksRateLimited(msg) && attempt < retries && !_batchStopRequested) {
+              _batchStatus = 'Rate limited — waiting ${waitSec}s (${track.title})';
+              notifyListeners();
+              await Future<void>.delayed(Duration(seconds: waitSec));
+              continue;
+            }
+          }
+          if (!succeeded && attempt < retries && !_batchStopRequested) {
+            await Future<void>.delayed(const Duration(seconds: 1));
+          }
+        }
+
+        if (_batchStopRequested) return;
+        if (succeeded) {
+          _batchCompleted++;
+        } else {
+          _batchFailed++;
+        }
+        notifyListeners();
+      }
+    }
+
+    await Future.wait(List.generate(
+      workers < tracks.length ? workers : tracks.length,
+      (_) => runWorker(),
+    ));
+
+    _isBatchDownloading = false;
+    _batchStatus = _batchStopRequested
+        ? 'Stopped ($_batchCompleted done, $_batchFailed failed)'
+        : 'Done: $_batchCompleted downloaded, $_batchFailed skipped/failed';
+    notifyListeners();
   }
 }
