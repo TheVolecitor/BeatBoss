@@ -842,6 +842,7 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
   final FocusScopeNode _bodyScope = FocusScopeNode(debugLabel: 'settings_body');
   final FocusNode _backFocusNode =
       FocusNode(debugLabel: TvFocusable.focusDebugLabel);
+  int _lastStepMs = 0;
 
   @override
   void initState() {
@@ -896,6 +897,11 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
       }
       return false;
     }
+
+    // Prevent double-stepping (1 -> 3 -> 5) from rapid duplicate key events.
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastStepMs < 110) return true;
+    _lastStepMs = nowMs;
 
     return _stepVertical(isDown: isDown);
   }
@@ -1489,7 +1495,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                         ),
                       ),
                       Expanded(
-                        child: Slider(
+                        child: _TvSafeSlider(
                           value: settings.fontScale,
                           min: 0.80,
                           max: 1.40,
@@ -1659,7 +1665,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               subtitle: Text('${settings.seekbarHeight.toStringAsFixed(1)} px'),
               trailing: SizedBox(
                 width: 150,
-                child: Slider(
+                child: _TvSafeSlider(
                   value: settings.seekbarHeight,
                   min: 2.0,
                   max: 6.0,
@@ -1677,7 +1683,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                     Text('${settings.wavyAmplitude.toStringAsFixed(1)} px'),
                 trailing: SizedBox(
                   width: 150,
-                  child: Slider(
+                  child: _TvSafeSlider(
                     value: settings.wavyAmplitude,
                     min: 1.5,
                     max: 6.0,
@@ -3198,7 +3204,7 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Scan the QR code with BeatBoss (Send over Internet) or open beatboss-tv-sync.pages.dev and enter:',
+                          'On your other device, go to Settings > Devices & Backup > Connect a device to scan the QR code, or open beatboss-tv-sync.pages.dev and enter:',
                           textAlign:
                               isPortrait ? TextAlign.center : TextAlign.start,
                           style: TextStyle(
@@ -5086,45 +5092,86 @@ class _ThemeStylePickerGrid extends StatelessWidget {
                   block(h: 8, color: accent.withValues(alpha: 0.35)),
                 ],
               ))
-        // Mobile portrait silhouette: header + cards + bottom dock
+        // Mobile portrait silhouette: accurate compact wireframe per theme
         : Column(
             children: [
               Row(
                 children: [
-                  block(h: 6, w: 28, color: accent),
+                  block(h: 4, w: isMonolith ? 22 : 18, color: accent),
                   const Spacer(),
-                  block(h: 6, w: 6, radius: isMonolith ? 0 : 99),
+                  block(h: 4, w: 4, radius: isMonolith ? 0 : 99),
                 ],
               ),
-              const SizedBox(height: 6),
-              Expanded(
-                child: Row(
-                  children: [
-                    Expanded(child: block()),
-                    const SizedBox(width: 4),
-                    Expanded(child: block()),
-                  ],
+              const SizedBox(height: 4),
+              if (isAurora || isLiquid) ...[
+                // Hero / ambient card on top for Aurora & Liquid
+                Expanded(
+                  flex: 3,
+                  child: block(
+                    color: isLiquid
+                        ? accent.withValues(alpha: 0.24)
+                        : surface,
+                    radius: isLiquid ? 7 : 8,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 3),
+                Expanded(
+                  flex: 2,
+                  child: Row(
+                    children: [
+                      Expanded(child: block(radius: isLiquid ? 5 : 6)),
+                      const SizedBox(width: 3),
+                      Expanded(child: block(radius: isLiquid ? 5 : 6)),
+                    ],
+                  ),
+                ),
+              ] else ...[
+                // 2-up grid + track rows for Classic / Mornye / Monolith
+                Expanded(
+                  child: Row(
+                    children: [
+                      Expanded(child: block()),
+                      const SizedBox(width: 3),
+                      Expanded(child: block()),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 3),
+                block(h: 6),
+                const SizedBox(height: 2.5),
+                block(h: 6),
+              ],
               const SizedBox(height: 4),
-              block(h: 9),
-              const SizedBox(height: 4),
-              block(h: 9),
-              const SizedBox(height: 6),
+              // Mini player strip (BeatBoss / Mornye / Monolith)
+              if (!isLiquid && !isAurora) ...[
+                block(
+                  h: 5,
+                  color: isMonolith
+                      ? accent.withValues(alpha: 0.55)
+                      : accent.withValues(alpha: 0.28),
+                ),
+                const SizedBox(height: 2.5),
+              ],
+              // Bottom nav bar / floating pill dock
               Container(
-                height: 10,
+                height: isLiquid ? 7 : 6,
+                margin: isLiquid
+                    ? const EdgeInsets.symmetric(horizontal: 6)
+                    : EdgeInsets.zero,
                 decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(isMonolith ? 0 : 99),
+                  color: isLiquid ? surface : (isMonolith ? bg : surface),
+                  borderRadius: BorderRadius.circular(
+                    isMonolith ? 0 : (isLiquid || isAurora ? 99 : 3),
+                  ),
                   border: wireBorder,
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(width: 6, height: 4, color: accent),
-                    Container(width: 6, height: 4, color: bg),
-                    Container(width: 6, height: 4, color: bg),
+                    Container(width: 5, height: 2.5, color: accent),
+                    Container(width: 5, height: 2.5, color: bg),
+                    Container(width: 5, height: 2.5, color: bg),
                   ],
                 ),
               ),
@@ -5160,8 +5207,8 @@ class _ThemeStylePickerGrid extends StatelessWidget {
         builder: (context, constraints) {
           final isWide = DeviceSpec.isTv || constraints.maxWidth >= 560;
           final styles = AppUiStyle.values;
-          final cols = isWide ? 5 : 2;
-          const gap = 10.0;
+          final cols = isWide ? 5 : 3;
+          const gap = 8.0;
           final cardW =
               ((constraints.maxWidth - gap * (cols - 1)) / cols).floorToDouble();
 
@@ -5186,7 +5233,7 @@ class _ThemeStylePickerGrid extends StatelessWidget {
                         onTap: () => onSelect(style),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
-                          padding: const EdgeInsets.all(6),
+                          padding: const EdgeInsets.all(5),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(
                               style == AppUiStyle.monolith ? 0 : 12,
@@ -5206,10 +5253,10 @@ class _ThemeStylePickerGrid extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               AspectRatio(
-                                aspectRatio: isWide ? 1.35 : 0.82,
+                                aspectRatio: isWide ? 1.35 : 0.92,
                                 child: _silhouette(style, isWide),
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 5),
                               Row(
                                 children: [
                                   Expanded(
@@ -5218,7 +5265,7 @@ class _ThemeStylePickerGrid extends StatelessWidget {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: isWide ? 11.5 : 10.5,
                                         fontWeight: selected == style
                                             ? FontWeight.w800
                                             : FontWeight.w600,
@@ -5249,6 +5296,62 @@ class _ThemeStylePickerGrid extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// TV-safe wrapper around [Slider]: completely excludes the inner Material
+/// [Slider] from the focus tree so its built-in Up/Down shortcuts can never
+/// hijack D-pad navigation or leak `+1`/`-1` ticks. Left/Right adjust value.
+class _TvSafeSlider extends StatelessWidget {
+  final double value;
+  final double min;
+  final double max;
+  final int? divisions;
+  final Color? activeColor;
+  final ValueChanged<double> onChanged;
+
+  const _TvSafeSlider({
+    required this.value,
+    required this.min,
+    required this.max,
+    this.divisions,
+    this.activeColor,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final slider = Slider(
+      value: value,
+      min: min,
+      max: max,
+      divisions: divisions,
+      activeColor: activeColor,
+      onChanged: onChanged,
+    );
+    if (!DeviceSpec.isTv) return slider;
+
+    final step = divisions != null && divisions! > 0
+        ? (max - min) / divisions!
+        : (max - min) / 20.0;
+
+    return Focus(
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+          onChanged((value - step).clamp(min, max));
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+          onChanged((value + step).clamp(min, max));
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: ExcludeFocus(child: slider),
     );
   }
 }
