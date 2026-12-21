@@ -4,7 +4,7 @@
 *.log
 *.lock
 *.ctxt
-
+TV_PLAN.md
 # Flutter/Dart/Pub
 .dart_tool/
 .flutter-plugins
@@ -12,6 +12,8 @@
 .packages
 .pub-cache/
 .pub/
+.pubdoc/
+tv-sync/
 build/
 flutter_*.png
 flutter_*.jpg

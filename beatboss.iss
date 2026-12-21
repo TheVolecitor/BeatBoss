@@ -1,5 +1,5 @@
 #define MyAppName "BeatBoss"
-#define MyAppVersion "2.0.7"
+#define MyAppVersion "2.0.8"
 #define MyAppPublisher "TheVolecitor"
 #define MyAppURL "https://github.com/TheVolecitor/BeatBoss"
 #define MyAppExeName "beatboss.exe"
