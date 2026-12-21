@@ -842,13 +842,13 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
   final FocusScopeNode _bodyScope = FocusScopeNode(debugLabel: 'settings_body');
   final FocusNode _backFocusNode =
       FocusNode(debugLabel: TvFocusable.focusDebugLabel);
-  int _lastStepMs = 0;
+  static const String _hGroupPrefix = 'tv_hgroup_';
+  static const String _themeGridLabel = '${_hGroupPrefix}theme_grid';
 
   @override
   void initState() {
     super.initState();
     if (DeviceSpec.isTv) {
-      HardwareKeyboard.instance.addHandler(_onHardwareKey);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (!_focusTopEntry() && Navigator.canPop(context)) {
@@ -860,111 +860,32 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
 
   @override
   void dispose() {
-    if (DeviceSpec.isTv) {
-      HardwareKeyboard.instance.removeHandler(_onHardwareKey);
-    }
     _bodyScope.dispose();
     _backFocusNode.dispose();
     super.dispose();
   }
 
-  bool _onHardwareKey(KeyEvent event) {
-    if (!mounted || !DeviceSpec.isTv) return false;
-    if (ModalRoute.of(context)?.isCurrent != true) return false;
-
-    final key = event.logicalKey;
-    final isDown = key == LogicalKeyboardKey.arrowDown;
-    final isUp = key == LogicalKeyboardKey.arrowUp;
-    final isBack =
-        key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack;
-    if (!isDown && !isUp && !isBack) return false;
-
-    if (event is KeyUpEvent) {
-      // Swallow KeyUp for Up/Down on sliders so they never tick +1/-1.
-      final p = FocusManager.instance.primaryFocus;
-      final ctx = p?.context;
-      final isSlider = ctx != null &&
-          (ctx.widget is Slider ||
-              ctx.findAncestorWidgetOfExactType<Slider>() != null);
-      return isSlider && (isUp || isDown);
-    }
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
-
-    if (isBack) {
-      if (Navigator.canPop(context)) {
-        Navigator.of(context).maybePop();
-        return true;
-      }
-      return false;
-    }
-
-    // Prevent double-stepping (1 -> 3 -> 5) from rapid duplicate key events.
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    if (nowMs - _lastStepMs < 110) return true;
-    _lastStepMs = nowMs;
-
-    return _stepVertical(isDown: isDown);
-  }
-
-  bool _stepVertical({required bool isDown}) {
-    final primary = FocusManager.instance.primaryFocus;
-    final candidates = _orderedBodyCandidates();
-    final insideBody = primary != null &&
-        (primary == _bodyScope || primary.ancestors.contains(_bodyScope));
-
-    if (!insideBody) {
-      if (isDown && candidates.isNotEmpty) {
-        _focusNodeAndScroll(candidates.first);
-        return true;
-      }
-      return false;
-    }
-
-    if (candidates.isEmpty) return false;
-
-    final idx = candidates.indexWhere(
-      (n) => n == primary || primary.ancestors.contains(n),
-    );
-    if (idx == -1) {
-      if (isDown) {
-        _focusNodeAndScroll(candidates.first);
-      } else if (Navigator.canPop(context)) {
-        _backFocusNode.requestFocus();
-      } else {
-        _focusNodeAndScroll(candidates.first);
-      }
-      return true;
-    }
-
-    if (isDown) {
-      if (idx + 1 < candidates.length) {
-        _focusNodeAndScroll(candidates[idx + 1]);
-      }
-      return true;
-    }
-
-    // isUp
-    if (idx > 0) {
-      _focusNodeAndScroll(candidates[idx - 1]);
-      return true;
-    }
-    if (Navigator.canPop(context)) {
-      _backFocusNode.requestFocus();
-      return true;
-    }
-    return false;
-  }
-
-  /// Strict widget-tree order (zero geometry sorting, zero dancing/looping).
+  /// Linear focus order using Flutter's WidgetOrderTraversalPolicy traversal.
+  /// Every row/control inside _bodyScope is mounted in a Column inside
+  /// SingleChildScrollView (never lazy ListView), so indices are 100% stable.
   List<FocusNode> _orderedBodyCandidates() {
     final raw = _bodyScope.traversalDescendants
         .where((n) => n.canRequestFocus && n is! FocusScopeNode)
         .toList();
-    // Deduplicate nested nodes: keep outermost node when one contains another.
     final rawSet = raw.toSet();
     return raw
         .where((n) => !n.ancestors.any((a) => rawSet.contains(a)))
         .toList();
+  }
+
+  String? _horizontalGroupId(FocusNode node) {
+    final lbl = node.debugLabel;
+    if (lbl != null && lbl.startsWith(_hGroupPrefix)) return lbl;
+    for (final a in node.ancestors) {
+      final aLbl = a.debugLabel;
+      if (aLbl != null && aLbl.startsWith(_hGroupPrefix)) return aLbl;
+    }
+    return null;
   }
 
   void _focusNodeAndScroll(FocusNode target) {
@@ -991,8 +912,142 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
     return true;
   }
 
-  KeyEventResult _handleTvKey(FocusNode node, KeyEvent event) {
-    return KeyEventResult.ignored;
+  void _handleDirectionalFocus(DirectionalFocusIntent intent) {
+    final primary = FocusManager.instance.primaryFocus;
+    final dir = intent.direction;
+    final candidates = _orderedBodyCandidates();
+    final insideBody = primary != null &&
+        (primary == _bodyScope || primary.ancestors.contains(_bodyScope));
+
+    if (dir == TraversalDirection.left || dir == TraversalDirection.right) {
+      if (insideBody) {
+        final curGroup = _horizontalGroupId(primary);
+        if (curGroup != null) {
+          final groupNodes = candidates
+              .where((n) => _horizontalGroupId(n) == curGroup)
+              .toList();
+          final gIdx = groupNodes.indexWhere(
+            (n) =>
+                n == primary ||
+                primary.ancestors.contains(n) ||
+                n.descendants.contains(primary),
+          );
+          if (gIdx != -1) {
+            final nextGIdx = dir == TraversalDirection.right
+                ? (gIdx + 1).clamp(0, groupNodes.length - 1)
+                : (gIdx - 1).clamp(0, groupNodes.length - 1);
+            if (nextGIdx != gIdx) {
+              _focusNodeAndScroll(groupNodes[nextGIdx]);
+            }
+          }
+          return;
+        }
+      }
+      primary?.focusInDirection(dir);
+      return;
+    }
+
+    final isDown = dir == TraversalDirection.down;
+
+    if (!insideBody) {
+      if (isDown && candidates.isNotEmpty) {
+        _focusNodeAndScroll(candidates.first);
+      }
+      return;
+    }
+
+    if (candidates.isEmpty) return;
+
+    final idx = candidates.indexWhere(
+      (n) =>
+          n == primary ||
+          primary.ancestors.contains(n) ||
+          n.descendants.contains(primary),
+    );
+    if (idx == -1) {
+      if (isDown) {
+        _focusNodeAndScroll(candidates.first);
+      } else if (Navigator.canPop(context)) {
+        _backFocusNode.requestFocus();
+      }
+      return;
+    }
+
+    final curGroup = _horizontalGroupId(candidates[idx]);
+
+    if (isDown) {
+      var nextIdx = idx + 1;
+      if (curGroup != null) {
+        while (nextIdx < candidates.length &&
+            _horizontalGroupId(candidates[nextIdx]) == curGroup) {
+          nextIdx++;
+        }
+      }
+      if (nextIdx < candidates.length) {
+        _focusNodeAndScroll(candidates[nextIdx]);
+      }
+      return;
+    }
+
+    // TraversalDirection.up
+    var prevIdx = idx - 1;
+    if (curGroup != null) {
+      while (prevIdx >= 0 &&
+          _horizontalGroupId(candidates[prevIdx]) == curGroup) {
+        prevIdx--;
+      }
+    }
+    if (prevIdx >= 0) {
+      final targetGroup = _horizontalGroupId(candidates[prevIdx]);
+      if (targetGroup != null) {
+        while (prevIdx > 0 &&
+            _horizontalGroupId(candidates[prevIdx - 1]) == targetGroup) {
+          prevIdx--;
+        }
+      }
+      _focusNodeAndScroll(candidates[prevIdx]);
+    } else if (Navigator.canPop(context)) {
+      _backFocusNode.requestFocus();
+    }
+  }
+
+  Widget _wrapTvBody(Widget scrollable) {
+    if (!DeviceSpec.isTv) return scrollable;
+    return FocusScope(
+      node: _bodyScope,
+      child: FocusTraversalGroup(
+        policy: WidgetOrderTraversalPolicy(),
+        child: scrollable,
+      ),
+    );
+  }
+
+  Widget _wrapTvActions(Widget page) {
+    if (!DeviceSpec.isTv) return page;
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
+          onInvoke: (intent) {
+            _handleDirectionalFocus(intent);
+            return null;
+          },
+        ),
+      },
+      child: Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.escape ||
+                  event.logicalKey == LogicalKeyboardKey.goBack) &&
+              Navigator.canPop(context)) {
+            Navigator.of(context).maybePop();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: page,
+      ),
+    );
   }
 
   Widget _buildTvBackButton(BuildContext context, {required bool isLiquid}) {
@@ -1048,44 +1103,38 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 800),
-              child: FocusScope(
-                node: _bodyScope,
-                child: FocusTraversalGroup(
-                  policy: ReadingOrderTraversalPolicy(),
-                  child: SilkyScroll(
-                    builder: (context, controller, physics, _) {
-                      final safePad = MediaQuery.paddingOf(context);
-                      final viewTop = MediaQuery.viewPaddingOf(context).top;
-                      final baseTop =
-                          safePad.top > viewTop ? safePad.top : viewTop;
-                      final topOffset = safePad.top > viewTop + 36
-                          ? safePad.top + 12.0
-                          : baseTop + 68.0;
-                      return ListView(
-                        controller: controller,
-                        physics: physics,
-                        padding: EdgeInsets.fromLTRB(
-                          20,
-                          topOffset,
-                          20,
-                          safePad.bottom + 40,
-                        ),
+              child: _wrapTvBody(
+                SilkyScroll(
+                  builder: (context, controller, physics, _) {
+                    final safePad = MediaQuery.paddingOf(context);
+                    final viewTop = MediaQuery.viewPaddingOf(context).top;
+                    final baseTop =
+                        safePad.top > viewTop ? safePad.top : viewTop;
+                    final topOffset = safePad.top > viewTop + 36
+                        ? safePad.top + 12.0
+                        : baseTop + 68.0;
+                    return SingleChildScrollView(
+                      controller: controller,
+                      physics: physics,
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        topOffset,
+                        20,
+                        safePad.bottom + 40,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: widget.children,
-                      );
-                    },
-                  ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
           ),
         ),
       );
-      if (!DeviceSpec.isTv) return liquidPage;
-      return Focus(
-        canRequestFocus: false,
-        onKeyEvent: _handleTvKey,
-        child: liquidPage,
-      );
+      return _wrapTvActions(liquidPage);
     }
 
     final page = Scaffold(
@@ -1101,15 +1150,15 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
-          child: FocusScope(
-            node: _bodyScope,
-            child: FocusTraversalGroup(
-              policy: ReadingOrderTraversalPolicy(),
-              child: SilkyScroll(
-                builder: (context, controller, physics, _) => ListView(
-                  controller: controller,
-                  physics: physics,
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+          child: _wrapTvBody(
+            SilkyScroll(
+              builder: (context, controller, physics, _) =>
+                  SingleChildScrollView(
+                controller: controller,
+                physics: physics,
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: widget.children,
                 ),
               ),
@@ -1118,12 +1167,7 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
         ),
       ),
     );
-    if (!DeviceSpec.isTv) return page;
-    return Focus(
-      canRequestFocus: false,
-      onKeyEvent: _handleTvKey,
-      child: page,
-    );
+    return _wrapTvActions(page);
   }
 }
 
@@ -1265,95 +1309,111 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               title: Text(s.accentColor),
               subtitle: Padding(
                 padding: const EdgeInsets.only(top: 10, bottom: 4),
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    for (final preset in AppTheme.accentPresets)
-                      GestureDetector(
-                        onTap: () =>
-                            settings.setAccentColor(preset.color.toARGB32()),
-                        child: Tooltip(
-                          message: preset.name,
-                          child: Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: preset.color,
-                              shape: BoxShape.circle,
-                              border: settings.accentColorValue ==
-                                      preset.color.toARGB32()
-                                  ? Border.all(
-                                      color:
-                                          isDark ? Colors.white : Colors.black,
-                                      width: 2.5,
-                                    )
-                                  : null,
+                child: _TvHorizontalGroup(
+                  groupId: 'accent_colors',
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      for (final preset in AppTheme.accentPresets)
+                        Material(
+                          type: MaterialType.transparency,
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () => settings
+                                .setAccentColor(preset.color.toARGB32()),
+                            child: Tooltip(
+                              message: preset.name,
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: preset.color,
+                                  shape: BoxShape.circle,
+                                  border: settings.accentColorValue ==
+                                          preset.color.toARGB32()
+                                      ? Border.all(
+                                          color: isDark
+                                              ? Colors.white
+                                              : Colors.black,
+                                          width: 2.5,
+                                        )
+                                      : null,
+                                ),
+                                child: settings.accentColorValue ==
+                                        preset.color.toARGB32()
+                                    ? const Icon(Icons.check,
+                                        size: 15, color: Colors.black)
+                                    : null,
+                              ),
                             ),
-                            child: settings.accentColorValue ==
-                                    preset.color.toARGB32()
-                                ? const Icon(Icons.check,
-                                    size: 15, color: Colors.black)
-                                : null,
                           ),
                         ),
-                      ),
-                    Builder(
-                      builder: (context) {
-                        final isCustom = !AppTheme.accentPresets.any(
-                          (p) =>
-                              p.color.toARGB32() == settings.accentColorValue,
-                        );
-                        final currentColor = Color(settings.accentColorValue);
-                        return GestureDetector(
-                          onTap: () => _showCustomAccentPicker(
-                            context,
-                            settings,
-                            currentColor,
-                          ),
-                          child: Tooltip(
-                            message: 'Custom Color',
-                            child: Container(
-                              width: 28,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                color: isCustom
-                                    ? currentColor
-                                    : (isDark
-                                        ? Colors.white.withValues(alpha: 0.1)
-                                        : Colors.black.withValues(alpha: 0.08)),
-                                shape: BoxShape.circle,
-                                border: isCustom
-                                    ? Border.all(
-                                        color: isDark
-                                            ? Colors.white
-                                            : Colors.black,
-                                        width: 2.5,
-                                      )
-                                    : Border.all(
-                                        color: isDark
-                                            ? Colors.white24
-                                            : Colors.black26,
-                                        width: 1,
-                                      ),
+                      Builder(
+                        builder: (context) {
+                          final isCustom = !AppTheme.accentPresets.any(
+                            (p) =>
+                                p.color.toARGB32() == settings.accentColorValue,
+                          );
+                          final currentColor = Color(settings.accentColorValue);
+                          return Material(
+                            type: MaterialType.transparency,
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => _showCustomAccentPicker(
+                                context,
+                                settings,
+                                currentColor,
                               ),
-                              child: Icon(
-                                Icons.colorize_rounded,
-                                size: 15,
-                                color: isCustom
-                                    ? (currentColor.computeLuminance() > 0.5
-                                        ? Colors.black
-                                        : Colors.white)
-                                    : (isDark
-                                        ? Colors.white70
-                                        : Colors.black54),
+                              child: Tooltip(
+                                message: 'Custom Color',
+                                child: Container(
+                                  width: 28,
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    color: isCustom
+                                        ? currentColor
+                                        : (isDark
+                                            ? Colors.white
+                                                .withValues(alpha: 0.1)
+                                            : Colors.black
+                                                .withValues(alpha: 0.08)),
+                                    shape: BoxShape.circle,
+                                    border: isCustom
+                                        ? Border.all(
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black,
+                                            width: 2.5,
+                                          )
+                                        : Border.all(
+                                            color: isDark
+                                                ? Colors.white24
+                                                : Colors.black26,
+                                            width: 1,
+                                          ),
+                                  ),
+                                  child: Icon(
+                                    Icons.colorize_rounded,
+                                    size: 15,
+                                    color: isCustom
+                                        ? (currentColor.computeLuminance() > 0.5
+                                            ? Colors.black
+                                            : Colors.white)
+                                        : (isDark
+                                            ? Colors.white70
+                                            : Colors.black54),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1564,10 +1624,12 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
+                  _TvHorizontalGroup(
+                    groupId: 'font_family',
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
                       for (final preset in SettingsService.builtInFonts)
                         _FontOptionCard(
                           label: preset.label,
@@ -1586,7 +1648,8 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                           onDelete: () =>
                               settings.removeCustomFont(custom.family),
                         ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -1633,27 +1696,31 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final style in PlayerSeekBar.styles)
-                        ChoiceChip(
-                          label: Text(style.label),
-                          selected: settings.seekbarStyle == style.id,
-                          selectedColor: AppTheme.primaryGreen
-                              .withValues(alpha: isDark ? 0.22 : 0.18),
-                          labelStyle: TextStyle(
-                            fontWeight: settings.seekbarStyle == style.id
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: settings.seekbarStyle == style.id
-                                ? AppTheme.primaryGreen
-                                : (isDark ? Colors.white70 : Colors.black87),
+                  _TvHorizontalGroup(
+                    groupId: 'seekbar_style',
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final style in PlayerSeekBar.styles)
+                          ChoiceChip(
+                            label: Text(style.label),
+                            selected: settings.seekbarStyle == style.id,
+                            selectedColor: AppTheme.primaryGreen
+                                .withValues(alpha: isDark ? 0.22 : 0.18),
+                            labelStyle: TextStyle(
+                              fontWeight: settings.seekbarStyle == style.id
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: settings.seekbarStyle == style.id
+                                  ? AppTheme.primaryGreen
+                                  : (isDark ? Colors.white70 : Colors.black87),
+                            ),
+                            onSelected: (_) =>
+                                settings.setSeekbarStyle(style.id),
                           ),
-                          onSelected: (_) => settings.setSeekbarStyle(style.id),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -1729,28 +1796,32 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final style in AudioVisualizerView.styles)
-                          ChoiceChip(
-                            label: Text(style.label),
-                            selected: settings.visualizerStyle == style.id,
-                            selectedColor: AppTheme.primaryGreen
-                                .withValues(alpha: isDark ? 0.22 : 0.18),
-                            labelStyle: TextStyle(
-                              fontWeight: settings.visualizerStyle == style.id
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: settings.visualizerStyle == style.id
-                                  ? AppTheme.primaryGreen
-                                  : (isDark ? Colors.white70 : Colors.black87),
+                    _TvHorizontalGroup(
+                      groupId: 'visualizer_style',
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final style in AudioVisualizerView.styles)
+                            ChoiceChip(
+                              label: Text(style.label),
+                              selected: settings.visualizerStyle == style.id,
+                              selectedColor: AppTheme.primaryGreen
+                                  .withValues(alpha: isDark ? 0.22 : 0.18),
+                              labelStyle: TextStyle(
+                                fontWeight:
+                                    settings.visualizerStyle == style.id
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                color: settings.visualizerStyle == style.id
+                                    ? AppTheme.primaryGreen
+                                    : (isDark ? Colors.white70 : Colors.black87),
+                              ),
+                              onSelected: (_) =>
+                                  settings.setVisualizerStyle(style.id),
                             ),
-                            onSelected: (_) =>
-                                settings.setVisualizerStyle(style.id),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -1811,7 +1882,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               subtitle: Text('${settings.playerBgBlur.round()} px'),
               trailing: SizedBox(
                 width: 150,
-                child: Slider(
+                child: _TvSafeSlider(
                   value: settings.playerBgBlur,
                   min: 0,
                   max: 90,
@@ -1828,7 +1899,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                   Text('${(settings.playerGradientOpacity * 100).round()}%'),
               trailing: SizedBox(
                 width: 150,
-                child: Slider(
+                child: _TvSafeSlider(
                   value: settings.playerGradientOpacity,
                   min: 0.35,
                   max: 0.95,
@@ -1931,7 +2002,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                   '${settings.lyricsFontSize.round()} pt / ${(settings.lyricsFontSize + 8).round()} pt'),
               trailing: SizedBox(
                 width: 150,
-                child: Slider(
+                child: _TvSafeSlider(
                   value: settings.lyricsFontSize,
                   min: 14,
                   max: 28,
@@ -1960,7 +2031,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                   '${(settings.lyricsDimOpacity * 100).round()}% opacity for non-active lines'),
               trailing: SizedBox(
                 width: 150,
-                child: Slider(
+                child: _TvSafeSlider(
                   value: settings.lyricsDimOpacity,
                   min: 0.10,
                   max: 0.55,
@@ -3674,10 +3745,52 @@ class _ThemedSwitch extends StatelessWidget {
       );
     }
     if (onChanged == null) return sw;
-    return TvFocusable(
-      radius: uiStyle == AppUiStyle.monolith ? 0 : 16,
-      onActivate: () => onChanged!(!value),
-      child: sw,
+    if (DeviceSpec.isTv) {
+      final outerRadius = BorderRadius.circular(
+        uiStyle == AppUiStyle.monolith ? 0.0 : 20.0,
+      );
+      return Actions(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              onChanged!(!value);
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          canRequestFocus: true,
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: outerRadius,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: ExcludeFocus(child: sw),
+            ),
+          ),
+        ),
+      );
+    }
+    return sw;
+  }
+}
+
+class _TvHorizontalGroup extends StatelessWidget {
+  final String groupId;
+  final Widget child;
+
+  const _TvHorizontalGroup({
+    required this.groupId,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!DeviceSpec.isTv) return child;
+    return Focus(
+      debugLabel: '${_SettingsPageScaffoldState._hGroupPrefix}$groupId',
+      canRequestFocus: false,
+      child: child,
     );
   }
 }
@@ -4407,25 +4520,28 @@ class _EqualizerSettingsPage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final preset in SettingsService.equalizerPresets.keys)
-              ChoiceChip(
-                label: Text(preset),
-                selected: settings.equalizerPreset == preset,
-                selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.25),
-                onSelected: settings.bitPerfectMode
-                    ? null
-                    : (_) {
-                        if (!settings.equalizerEnabled) {
-                          settings.setEqualizerEnabled(true);
-                        }
-                        settings.applyEqualizerPreset(preset);
-                      },
-              ),
-          ],
+        _TvHorizontalGroup(
+          groupId: 'eq_presets',
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final preset in SettingsService.equalizerPresets.keys)
+                ChoiceChip(
+                  label: Text(preset),
+                  selected: settings.equalizerPreset == preset,
+                  selectedColor: AppTheme.primaryGreen.withValues(alpha: 0.25),
+                  onSelected: settings.bitPerfectMode
+                      ? null
+                      : (_) {
+                          if (!settings.equalizerEnabled) {
+                            settings.setEqualizerEnabled(true);
+                          }
+                          settings.applyEqualizerPreset(preset);
+                        },
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: 20),
         Container(
@@ -4438,9 +4554,11 @@ class _EqualizerSettingsPage extends StatelessWidget {
           ),
           child: Column(
             children: [
-              SizedBox(
-                height: 220,
-                child: Row(
+              _TvHorizontalGroup(
+                groupId: 'eq_bands',
+                child: SizedBox(
+                  height: 220,
+                  child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     for (int i = 0; i < freqs.length; i++)
@@ -4491,6 +4609,7 @@ class _EqualizerSettingsPage extends StatelessWidget {
                         ),
                       ),
                   ],
+                ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -4727,12 +4846,11 @@ class _HrirSettingsPageState extends State<HrirSettingsPage> {
               enabled: !settings.bitPerfectMode && settings.hrirEnabled,
               leading: const Icon(Icons.volume_up_outlined),
               title: const Text('Makeup Gain'),
-              subtitle: Slider(
+              subtitle: _TvSafeSlider(
                 value: settings.hrirGainDb.clamp(0.0, 15.0),
                 min: 0.0,
                 max: 15.0,
                 divisions: 30,
-                label: '+${settings.hrirGainDb.toStringAsFixed(1)} dB',
                 activeColor: AppTheme.primaryGreen,
                 onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
                     ? (val) => settings.setHrirGainDb(val)
@@ -4763,13 +4881,11 @@ class _HrirSettingsPageState extends State<HrirSettingsPage> {
                 enabled: !settings.bitPerfectMode && settings.hrirEnabled,
                 leading: const Icon(Icons.graphic_eq_outlined),
                 title: const Text('Spatial Extra Gain'),
-                subtitle: Slider(
+                subtitle: _TvSafeSlider(
                   value: settings.hrirSpatialBoostDb.clamp(0.0, 12.0),
                   min: 0.0,
                   max: 12.0,
                   divisions: 24,
-                  label:
-                      '+${settings.hrirSpatialBoostDb.toStringAsFixed(1)} dB',
                   activeColor: AppTheme.primaryGreen,
                   onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
                       ? (val) => settings.setHrirSpatialBoostDb(val)
@@ -4784,12 +4900,11 @@ class _HrirSettingsPageState extends State<HrirSettingsPage> {
               enabled: !settings.bitPerfectMode && settings.hrirEnabled,
               leading: const Icon(Icons.width_wide_outlined),
               title: const Text('Soundstage Width'),
-              subtitle: Slider(
+              subtitle: _TvSafeSlider(
                 value: settings.hrirWidth.clamp(1.0, 2.0),
                 min: 1.0,
                 max: 2.0,
                 divisions: 20,
-                label: '${settings.hrirWidth.toStringAsFixed(2)}x',
                 activeColor: AppTheme.primaryGreen,
                 onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
                     ? (val) => settings.setHrirWidth(val)
@@ -4804,12 +4919,11 @@ class _HrirSettingsPageState extends State<HrirSettingsPage> {
               enabled: !settings.bitPerfectMode && settings.hrirEnabled,
               leading: const Icon(Icons.headphones_outlined),
               title: const Text('Crossfeed'),
-              subtitle: Slider(
+              subtitle: _TvSafeSlider(
                 value: settings.hrirCrossfeed.clamp(0.0, 0.7),
                 min: 0.0,
                 max: 0.7,
                 divisions: 14,
-                label: '${(settings.hrirCrossfeed * 100).round()}%',
                 activeColor: AppTheme.primaryGreen,
                 onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
                     ? (val) => settings.setHrirCrossfeed(val)
@@ -5201,12 +5315,15 @@ class _ThemeStylePickerGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+    return Focus(
+      debugLabel: _SettingsPageScaffoldState._themeGridLabel,
+      canRequestFocus: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isWide = DeviceSpec.isTv || constraints.maxWidth >= 560;
-          final styles = AppUiStyle.values;
+          const styles = AppUiStyle.values;
           final cols = isWide ? 5 : 3;
           const gap = 8.0;
           final cardW =
@@ -5296,6 +5413,7 @@ class _ThemeStylePickerGrid extends StatelessWidget {
           );
         },
       ),
+      ),
     );
   }
 }
@@ -5309,7 +5427,7 @@ class _TvSafeSlider extends StatelessWidget {
   final double max;
   final int? divisions;
   final Color? activeColor;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChanged;
 
   const _TvSafeSlider({
     required this.value,
@@ -5337,16 +5455,19 @@ class _TvSafeSlider extends StatelessWidget {
         : (max - min) / 20.0;
 
     return Focus(
+      canRequestFocus: onChanged != null,
       onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+        final cb = onChanged;
+        if (cb == null ||
+            (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
           return KeyEventResult.ignored;
         }
         if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-          onChanged((value - step).clamp(min, max));
+          cb((value - step).clamp(min, max));
           return KeyEventResult.handled;
         }
         if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-          onChanged((value + step).clamp(min, max));
+          cb((value + step).clamp(min, max));
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;

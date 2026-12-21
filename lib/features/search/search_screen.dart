@@ -26,6 +26,7 @@ import '../import/playlist_import_dialog.dart';
 import '../../core/services/history_service.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import '../shared/addon_detail_screen.dart';
+import '../shared/addon_logo_image.dart';
 import '../shared/horizontal_scroll_wrapper.dart';
 import '../shared/tv_focus_style.dart';
 import '../tv/tv_osk_keyboard.dart';
@@ -842,18 +843,14 @@ class SearchScreenState extends State<SearchScreen> {
                               ),
                               child: Row(
                                 children: [
-                                  addon.icon != null
-                                      ? (addon.icon!.startsWith('assets/')
-                                          ? Image.asset(addon.icon!,
-                                              width: 24, height: 24)
-                                          : Image.network(
-                                              addon.icon!,
-                                              width: 24,
-                                              height: 24,
-                                              errorBuilder: (_, __, ___) =>
-                                                  const Icon(Icons.extension),
-                                            ))
-                                      : const Icon(Icons.extension),
+                                  AddonLogoImage(
+                                    addonId: addon.id,
+                                    iconUrl: addon.icon,
+                                    width: 24,
+                                    height: 24,
+                                    fallbackIcon: Icons.extension,
+                                    fallbackSize: 24,
+                                  ),
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Text(
@@ -907,17 +904,14 @@ class SearchScreenState extends State<SearchScreen> {
           itemBuilder: (context, index) {
             final addon = searchAddons[index];
             return ListTile(
-              leading: addon.icon != null
-                  ? (addon.icon!.startsWith('assets/')
-                      ? Image.asset(addon.icon!, width: 24, height: 24)
-                      : Image.network(
-                          addon.icon!,
-                          width: 24,
-                          height: 24,
-                          errorBuilder: (context, error, stackTrace) =>
-                              const Icon(Icons.extension),
-                        ))
-                  : const Icon(Icons.extension),
+              leading: AddonLogoImage(
+                addonId: addon.id,
+                iconUrl: addon.icon,
+                width: 24,
+                height: 24,
+                fallbackIcon: Icons.extension,
+                fallbackSize: 24,
+              ),
               title: Text(addonService.displayNameFor(addon)),
               trailing: addonService.activeAddonId == addon.id
                   ? Icon(Icons.check, color: AppTheme.primaryGreen)

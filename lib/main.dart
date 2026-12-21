@@ -526,7 +526,7 @@ class _TvDpadEscapeGuardState extends State<_TvDpadEscapeGuard> {
 
     if (isSlider && (isUp || isDown)) {
       if (insideSettingsBody) {
-        // Handled deterministically by _SettingsPageScaffoldState._onHardwareKey.
+        // Handled deterministically by _SettingsPageScaffoldState._handleDirectionalFocus.
         return false;
       }
       if (event is KeyDownEvent || event is KeyRepeatEvent) {

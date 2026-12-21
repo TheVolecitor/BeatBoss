@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
@@ -286,6 +287,8 @@ class LyricsList extends StatefulWidget {
 class _LyricsListState extends State<LyricsList> {
   ScrollController? _activeScrollController;
   int _prevIndex = -1;
+  bool _hasInitialCentered = false;
+  int _scrollGen = 0;
   String? _prevTrackId;
   final Map<int, GlobalKey> _itemKeys = {};
   final Set<int> _selectedCardIndices = {};
@@ -346,6 +349,16 @@ class _LyricsListState extends State<LyricsList> {
               hasAnyWordSync ? results[1] as List<List<String>> : null;
           _scriptLoading = false;
         });
+        if (_prevIndex >= 0) {
+          final paused = _pauseAutoScrollUntil != null &&
+              DateTime.now().isBefore(_pauseAutoScrollUntil!);
+          if (!paused) {
+            final idx = _prevIndex;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _scrollToIndex(idx);
+            });
+          }
+        }
       });
     });
   }
@@ -369,12 +382,20 @@ class _LyricsListState extends State<LyricsList> {
     })
         lyricPrefs,
     Track? track,
+    double viewportHeight,
   ) {
     _activeScrollController = controller;
+    final align = DeviceSpec.isTv ? 0.50 : 0.40;
+    final topCenterPad = widget.showHeader
+        ? 0.0
+        : (viewportHeight * (align - 0.12)).clamp(24.0, 260.0);
+    final bottomCenterPad = (viewportHeight * (1.0 - align)).clamp(140.0, 520.0);
     return CustomScrollView(
       controller: controller,
       physics: physics,
       slivers: [
+        if (topCenterPad > 0)
+          SliverToBoxAdapter(child: SizedBox(height: topCenterPad)),
         if (widget.showHeader)
           SliverToBoxAdapter(
             child: Column(
@@ -506,8 +527,8 @@ class _LyricsListState extends State<LyricsList> {
           hasScrollBody: false,
           child: SizedBox.shrink(),
         ),
-        // Add some bottom padding so last lines can center smoothly
-        const SliverToBoxAdapter(child: SizedBox(height: 120)),
+        // Add proportional bottom padding so even the last lines center smoothly
+        SliverToBoxAdapter(child: SizedBox(height: bottomCenterPad)),
       ],
     );
   }
@@ -541,6 +562,8 @@ class _LyricsListState extends State<LyricsList> {
       _itemKeys.clear();
       _selectedCardIndices.clear();
       _prevIndex = -1;
+      _hasInitialCentered = false;
+      _scrollGen++;
     }
 
     _ensureTransliteration(
@@ -550,13 +573,18 @@ class _LyricsListState extends State<LyricsList> {
     );
 
     // Auto-scroll logic (paused briefly if user just scrolled manually)
-    if (player.currentLyricIndex != _prevIndex) {
+    if (player.lyrics.isNotEmpty &&
+        player.currentLyricIndex >= 0 &&
+        (player.currentLyricIndex != _prevIndex || !_hasInitialCentered)) {
+      final isInitial = !_hasInitialCentered;
       _prevIndex = player.currentLyricIndex;
+      _hasInitialCentered = true;
       final paused = _pauseAutoScrollUntil != null &&
           DateTime.now().isBefore(_pauseAutoScrollUntil!);
-      if (_prevIndex != -1 && !paused) {
+      if (!paused) {
+        final targetIdx = _prevIndex;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _scrollToIndex(_prevIndex);
+          _scrollToIndex(targetIdx, jumpOnFirstLocate: isInitial);
         });
       }
     }
@@ -610,32 +638,41 @@ class _LyricsListState extends State<LyricsList> {
                   : null,
             ),
             Expanded(
-              child: NotificationListener<UserScrollNotification>(
-                onNotification: (notification) {
-                  _pauseAutoScrollUntil =
-                      DateTime.now().add(const Duration(seconds: 3));
-                  return false;
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final viewportH = constraints.maxHeight;
+                  return NotificationListener<UserScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification.direction != ScrollDirection.idle) {
+                        _pauseAutoScrollUntil =
+                            DateTime.now().add(const Duration(seconds: 3));
+                      }
+                      return false;
+                    },
+                    child: widget.scrollController != null
+                        ? _buildLyricsScrollView(
+                            widget.scrollController!,
+                            const BouncingScrollPhysics(
+                              parent: AlwaysScrollableScrollPhysics(),
+                            ),
+                            player,
+                            lyricPrefs,
+                            track,
+                            viewportH,
+                          )
+                        : SilkyScroll(
+                            builder: (context, controller, physics, _) =>
+                                _buildLyricsScrollView(
+                              controller,
+                              AlwaysScrollableScrollPhysics(parent: physics),
+                              player,
+                              lyricPrefs,
+                              track,
+                              viewportH,
+                            ),
+                          ),
+                  );
                 },
-                child: widget.scrollController != null
-                    ? _buildLyricsScrollView(
-                        widget.scrollController!,
-                        const BouncingScrollPhysics(
-                          parent: AlwaysScrollableScrollPhysics(),
-                        ),
-                        player,
-                        lyricPrefs,
-                        track,
-                      )
-                    : SilkyScroll(
-                        builder: (context, controller, physics, _) =>
-                            _buildLyricsScrollView(
-                          controller,
-                          AlwaysScrollableScrollPhysics(parent: physics),
-                          player,
-                          lyricPrefs,
-                          track,
-                        ),
-                      ),
               ),
             ),
           ],
@@ -692,44 +729,167 @@ class _LyricsListState extends State<LyricsList> {
     );
   }
 
-  void _scrollToIndex(int index, {bool isRefine = false}) {
-    final scrollCtrl = _activeScrollController;
-    if (!mounted || scrollCtrl == null || !scrollCtrl.hasClients) return;
+  void _scrollToIndex(
+    int index, {
+    int step = 0,
+    int? generation,
+    bool jumpOnFirstLocate = false,
+  }) {
+    if (!mounted || index < 0) return;
+    final gen = generation ?? ++_scrollGen;
+    if (gen != _scrollGen) return;
 
-    final align = DeviceSpec.isTv ? 0.50 : 0.40;
-    final ctx = _itemKeys[index]?.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        alignment: align,
-        duration: Duration(milliseconds: isRefine ? 220 : 380),
-        curve: Curves.easeOutCubic,
-      );
+    final scrollCtrl = _activeScrollController;
+    if (scrollCtrl == null ||
+        !scrollCtrl.hasClients ||
+        !scrollCtrl.position.hasViewportDimension ||
+        scrollCtrl.position.viewportDimension <= 0) {
+      if (step < 8) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && gen == _scrollGen) {
+            _scrollToIndex(
+              index,
+              step: step + 1,
+              generation: gen,
+              jumpOnFirstLocate: jumpOnFirstLocate,
+            );
+          }
+        });
+      }
       return;
     }
 
-    // Fallback when target row hasn't been laid out yet in SliverList.
-    final baseSize =
-        context.read<SettingsService>().lyricsFontSize + (DeviceSpec.isTv ? 5.0 : 0.0);
-    final approxLineHeight = 28.0 + (baseSize + 2) * 1.4;
-    final headerHeight = widget.showHeader ? 90.0 : 0.0;
-    final viewportHeight = scrollCtrl.position.viewportDimension;
-    var target = headerHeight + (index * approxLineHeight) - viewportHeight * align;
-    target = target.clamp(0.0, scrollCtrl.position.maxScrollExtent);
+    final pos = scrollCtrl.position;
+    final align = DeviceSpec.isTv ? 0.50 : 0.40;
+    final ro = _itemKeys[index]?.currentContext?.findRenderObject();
 
-    scrollCtrl
-        .animateTo(
-          target,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOutCubic,
-        )
-        .then((_) {
-      if (isRefine || !mounted) return;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _itemKeys[index]?.currentContext != null) {
-          _scrollToIndex(index, isRefine: true);
+    if (ro is RenderBox && ro.attached && ro.hasSize) {
+      final vp = RenderAbstractViewport.of(ro);
+      final target = vp
+          .getOffsetToReveal(ro, align)
+          .offset
+          .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+          .toDouble();
+      if ((scrollCtrl.offset - target).abs() <= 2.0) return;
+
+      if (jumpOnFirstLocate) {
+        scrollCtrl.jumpTo(target);
+        if (step < 2) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || gen != _scrollGen) return;
+            _scrollToIndex(
+              index,
+              step: step + 1,
+              generation: gen,
+              jumpOnFirstLocate: true,
+            );
+          });
         }
+        return;
+      }
+
+      scrollCtrl
+          .animateTo(
+            target,
+            duration: Duration(milliseconds: step == 0 ? 340 : 180),
+            curve: Curves.easeOutCubic,
+          )
+          .then((_) {
+        if (!mounted || gen != _scrollGen || step >= 1) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || gen != _scrollGen) return;
+          final settledRo =
+              _itemKeys[index]?.currentContext?.findRenderObject();
+          if (settledRo is RenderBox &&
+              settledRo.attached &&
+              settledRo.hasSize) {
+            final settledTarget = RenderAbstractViewport.of(settledRo)
+                .getOffsetToReveal(settledRo, align)
+                .offset
+                .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+                .toDouble();
+            if ((scrollCtrl.offset - settledTarget).abs() > 4.0) {
+              scrollCtrl.animateTo(
+                settledTarget,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+              );
+            }
+          }
+        });
       });
+      return;
+    }
+
+    // Target row isn't built in the SliverList yet: measure already laid-out
+    // rows to extrapolate its offset accurately and converge until it mounts.
+    if (step >= 8) return;
+    int? minIdx;
+    int? maxIdx;
+    double minTop = 0;
+    double maxBottom = 0;
+    for (final entry in _itemKeys.entries) {
+      final r = entry.value.currentContext?.findRenderObject();
+      if (r is RenderBox && r.attached && r.hasSize) {
+        final top = RenderAbstractViewport.of(r).getOffsetToReveal(r, 0.0).offset;
+        final bottom = top + r.size.height;
+        if (minIdx == null || entry.key < minIdx) {
+          minIdx = entry.key;
+          minTop = top;
+        }
+        if (maxIdx == null || entry.key > maxIdx) {
+          maxIdx = entry.key;
+          maxBottom = bottom;
+        }
+      }
+    }
+
+    final double avgPitch;
+    if (minIdx != null && maxIdx != null && maxBottom > minTop) {
+      avgPitch = (maxBottom - minTop) / (maxIdx - minIdx + 1);
+    } else {
+      final baseSize = context.read<SettingsService>().lyricsFontSize +
+          (DeviceSpec.isTv ? 5.0 : 0.0);
+      avgPitch = 28.0 + (baseSize + 2) * 1.4;
+    }
+
+    final double estimatedTop;
+    if (minIdx != null && maxIdx != null) {
+      if (index > maxIdx) {
+        estimatedTop = maxBottom + (index - maxIdx - 1) * avgPitch;
+      } else if (index < minIdx) {
+        estimatedTop = minTop - (minIdx - index) * avgPitch;
+      } else {
+        estimatedTop = minTop + (index - minIdx) * avgPitch;
+      }
+    } else {
+      final headerHeight = widget.showHeader ? 90.0 : 0.0;
+      estimatedTop = headerHeight + index * avgPitch;
+    }
+
+    var target = (estimatedTop - pos.viewportDimension * align)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((target - scrollCtrl.offset).abs() < 2.0 && maxIdx != null) {
+      final nudge = index > maxIdx
+          ? pos.viewportDimension * 0.6
+          : (index < (minIdx ?? index) ? -pos.viewportDimension * 0.6 : 0.0);
+      if (nudge == 0.0) return;
+      target = (scrollCtrl.offset + nudge)
+          .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+          .toDouble();
+      if ((target - scrollCtrl.offset).abs() < 2.0) return;
+    }
+
+    scrollCtrl.jumpTo(target);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || gen != _scrollGen) return;
+      _scrollToIndex(
+        index,
+        step: step + 1,
+        generation: gen,
+        jumpOnFirstLocate: jumpOnFirstLocate,
+      );
     });
   }
 }

@@ -139,6 +139,25 @@ class _TvFocusableState extends State<TvFocusable> {
     return false;
   }
 
+  void _handleFocusActive(bool focused) {
+    if (_focused != focused) {
+      setState(() => _focused = focused);
+      widget.onFocusChanged?.call(focused);
+    }
+    if (focused) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _focused && Scrollable.maybeOf(context) != null) {
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.4,
+            duration: _scrollDuration,
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!DeviceSpec.isTv) return widget.child;
@@ -156,22 +175,10 @@ class _TvFocusableState extends State<TvFocusable> {
     return FocusableActionDetector(
       focusNode: _effectiveNode,
       autofocus: widget.autofocus,
+      onFocusChange: _handleFocusActive,
       onShowFocusHighlight: (focused) {
-        if (_focused != focused) {
-          setState(() => _focused = focused);
-          widget.onFocusChanged?.call(focused);
-        }
-        if (focused) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _focused && Scrollable.maybeOf(context) != null) {
-              Scrollable.ensureVisible(
-                context,
-                alignment: 0.4,
-                duration: _scrollDuration,
-                curve: Curves.easeOutCubic,
-              );
-            }
-          });
+        if (focused || !_effectiveNode.hasFocus) {
+          _handleFocusActive(focused);
         }
       },
       shortcuts: const <ShortcutActivator, Intent>{

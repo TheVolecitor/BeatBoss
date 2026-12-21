@@ -9,6 +9,7 @@ import '../models/models.dart';
 import '../recommendations/rec_models.dart';
 import '../recommendations/track_matching.dart';
 import '../utils/platform_helper.dart';
+import 'addon_logo_cache.dart';
 import 'settings_service.dart';
 
 
@@ -207,6 +208,11 @@ class AddonService extends ChangeNotifier {
     }
 
     await _settings.saveAddons(_installedAddons);
+    unawaited(
+      AddonLogoCache.instance.prewarm(
+        _installedAddons.map((a) => (id: a.id, icon: a.icon)),
+      ),
+    );
     notifyListeners();
   }
 
@@ -237,6 +243,11 @@ class AddonService extends ChangeNotifier {
     _installedAddons.insert(newIndex, item);
     
     await _settings.saveAddons(_installedAddons);
+    unawaited(
+      AddonLogoCache.instance.prewarm(
+        _installedAddons.map((a) => (id: a.id, icon: a.icon)),
+      ),
+    );
     notifyListeners();
   }
 
@@ -278,6 +289,7 @@ class AddonService extends ChangeNotifier {
 
     final manifest = AddonManifest.fromEclipseJson(data, baseUrl: baseUrl);
 
+    await AddonLogoCache.instance.invalidate(manifest.id);
     _installedAddons.add(manifest);
     await _settings.saveAddons(_installedAddons);
     _emitNoticeFromData(manifest, data, isManifest: true);
@@ -298,6 +310,7 @@ class AddonService extends ChangeNotifier {
     final index = _installedAddons.indexWhere((a) => a.id == addonId);
     if (index < 0) throw Exception('Addon not found');
     final existing = _installedAddons[index];
+    await AddonLogoCache.instance.invalidate(addonId);
 
     if (existing.addonType == AddonType.user) {
       final handler = _userHandlers[addonId];
@@ -377,6 +390,7 @@ class AddonService extends ChangeNotifier {
 
     _installedAddons.removeWhere((a) => a.id == addonId);
     _userHandlers.remove(addonId);
+    await AddonLogoCache.instance.invalidate(addonId);
     await JsPluginService.instance.onAddonUninstalled(addonId);
     if (addonId == 'com.beatboss.subsonic' || addonId == 'com.beatboss.jellyfin') {
       await _settings.setAddonSetting(addonId, 'serverUrl', '');

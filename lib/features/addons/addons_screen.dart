@@ -10,9 +10,9 @@ import '../../core/services/js_plugin_handler.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/platform_helper.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../shared/addon_logo_image.dart';
 import 'addon_install_dialog.dart';
 import 'plugin_webview_dialog.dart';
 
@@ -402,18 +402,18 @@ class _AddonCard extends StatelessWidget {
                         color: isDark ? Colors.white10 : Colors.black12,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: addon.icon != null
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: addon.icon!.startsWith('assets/')
-                                  ? Image.asset(addon.icon!, fit: BoxFit.cover)
-                                  : CachedNetworkImage(
-                                      imageUrl: addon.icon!,
-                                      fit: BoxFit.cover,
-                                      memCacheWidth: 200,
-                                    ),
-                            )
-                          : const Icon(Icons.extension, size: 32),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: AddonLogoImage(
+                          addonId: addon.id,
+                          iconUrl: addon.icon,
+                          width: 64,
+                          height: 64,
+                          fit: BoxFit.cover,
+                          fallbackIcon: Icons.extension,
+                          fallbackSize: 32,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -807,18 +807,18 @@ class _AddonSettingsPageState extends State<_AddonSettingsPage> {
                         color: isDark ? Colors.white10 : Colors.black12,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: addon.icon != null
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: addon.icon!.startsWith('assets/')
-                                  ? Image.asset(addon.icon!, fit: BoxFit.cover)
-                                  : CachedNetworkImage(
-                                      imageUrl: addon.icon!,
-                                      fit: BoxFit.cover,
-                                      memCacheWidth: 200,
-                                    ),
-                            )
-                          : const Icon(Icons.extension_rounded, size: 28),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: AddonLogoImage(
+                          addonId: addon.id,
+                          iconUrl: addon.icon,
+                          width: 52,
+                          height: 52,
+                          fit: BoxFit.cover,
+                          fallbackIcon: Icons.extension_rounded,
+                          fallbackSize: 28,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
