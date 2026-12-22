@@ -160,6 +160,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "out/BeatBoss-Android-arm64-v8a-${VER}.apk"
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "out/BeatBoss-Android-armeabi-v7a-${VER}.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "out/BeatBoss-AndroidUniversal-${VER}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "out/app-release.apk"
 
       - uses: actions/upload-artifact@v4
         with:
