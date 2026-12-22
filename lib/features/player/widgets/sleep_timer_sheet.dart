@@ -102,10 +102,12 @@ class _SleepTimerSheetBody extends StatelessWidget {
       );
     }
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-        child: Column(
+    return Material(
+      type: MaterialType.transparency,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -171,6 +173,7 @@ class _SleepTimerSheetBody extends StatelessWidget {
               ),
           ],
         ),
+      ),
       ),
     );
   }

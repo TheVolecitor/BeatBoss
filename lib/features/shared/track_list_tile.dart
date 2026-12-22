@@ -529,7 +529,9 @@ class TrackListTile extends StatelessWidget {
       context: context,
       detents: const {GlassSheetDetent.fitted},
       surfaceStyle: GlassSurfaceStyle.solid,
-      builder: (sheetCtx) => SafeArea(
+      builder: (sheetCtx) => Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
@@ -635,6 +637,7 @@ class TrackListTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
