@@ -48,7 +48,8 @@ Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {
 
   final dir = file.parent;
   final extension = file.path.split('.').last;
-  final safeTempName = 'temp_${DateTime.now().millisecondsSinceEpoch}.$extension';
+  final safeTempName =
+      'temp_${DateTime.now().millisecondsSinceEpoch}.$extension';
   final safeTempPath = '${dir.path}${Platform.pathSeparator}$safeTempName';
   final safeFile = File(safeTempPath);
 
@@ -71,13 +72,15 @@ Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {
       );
 
       if (extension == 'm4a' || extension == 'mp4') {
-        print('[Metadata] Using WebMetadataWriter (Pure Dart MP4) for native M4A/MP4 tags...');
+        print(
+            '[Metadata] Using WebMetadataWriter (Pure Dart MP4) for native M4A/MP4 tags...');
         final bytes = await safeFile.readAsBytes();
-        final newBytes = await WebMetadataWriter.injectMetadata(bytes, track, dio);
+        final newBytes =
+            await WebMetadataWriter.injectMetadata(bytes, track, dio);
         await safeFile.writeAsBytes(newBytes);
         print('[Metadata] Tags written successfully via WebMetadataWriter');
       } else if (extension == 'flac') {
-        // NEVER use AudioTags/TagLib on FLAC — it rewrites the file and
+        // NEVER use AudioTags/TagLib on FLAC - it rewrites the file and
         // truncates the audio payload. Use pure-Dart Vorbis Comment injection.
         print('[Metadata] Using FlacUtils (Pure Dart) for FLAC tags...');
         Uint8List? coverBytes;
@@ -90,13 +93,18 @@ Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {
             );
             if (response.statusCode == 200) {
               coverBytes = Uint8List.fromList(response.data as List<int>);
-              coverMime = response.headers.value('content-type') ?? 'image/jpeg';
+              coverMime =
+                  response.headers.value('content-type') ?? 'image/jpeg';
             }
           } catch (e) {
             print('[Metadata] Error fetching cover art for FLAC: $e');
           }
         }
-        final durationSecs = track.duration != null ? (track.duration! > 10000 ? track.duration! ~/ 1000 : track.duration!) : 0;
+        final durationSecs = track.duration != null
+            ? (track.duration! > 10000
+                ? track.duration! ~/ 1000
+                : track.duration!)
+            : 0;
         await FlacUtils.injectMetadataAndFix(
           safeFile,
           title: track.title,
@@ -116,10 +124,12 @@ Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {
             );
             if (response.statusCode == 200) {
               final coverBytes = Uint8List.fromList(response.data as List<int>);
-              final mimeType = response.headers.value('content-type') ?? 'image/jpeg';
+              final mimeType =
+                  response.headers.value('content-type') ?? 'image/jpeg';
               tag.pictures.add(Picture(
                 bytes: coverBytes,
-                mimeType: mimeType == 'image/png' ? MimeType.png : MimeType.jpeg,
+                mimeType:
+                    mimeType == 'image/png' ? MimeType.png : MimeType.jpeg,
                 pictureType: PictureType.coverFront,
               ));
             }
@@ -127,7 +137,7 @@ Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {
             print('[Metadata] Error fetching cover art: $e');
           }
         }
-        
+
         await AudioTags.write(safeTempPath, tag);
         print('[Metadata] Tags written successfully via AudioTags');
       }
@@ -147,8 +157,6 @@ Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {
     }
   }
 }
-
-
 
 const int _downloadChunkSize = 512 * 1024;
 const int _maxConcurrentChunks = 4;
@@ -180,7 +188,8 @@ Future<String?> _streamSingleResponse({
   int? expectedTotal,
 }) async {
   final contentType = response.headers.value('content-type');
-  expectedTotal ??= _parseContentRangeTotal(response.headers.value('content-range'));
+  expectedTotal ??=
+      _parseContentRangeTotal(response.headers.value('content-range'));
   if (expectedTotal == null) {
     final cl = int.tryParse(response.headers.value('content-length') ?? '');
     if (cl != null && cl > 0) {
@@ -323,7 +332,8 @@ Future<String?> downloadNativeFileWithResume({
           for (int offset = firstBytes.length;
               offset < totalBytes;
               offset += _downloadChunkSize) {
-            final end = math.min(offset + _downloadChunkSize - 1, totalBytes - 1);
+            final end =
+                math.min(offset + _downloadChunkSize - 1, totalBytes - 1);
             slices.add((start: offset, end: end));
           }
 
@@ -363,7 +373,9 @@ Future<String?> downloadNativeFileWithResume({
 
               Object? chunkErr;
               bool done = false;
-              for (int attempt = 1; attempt <= 4 && !done && !aborted; attempt++) {
+              for (int attempt = 1;
+                  attempt <= 4 && !done && !aborted;
+                  attempt++) {
                 _throwIfCancelled(cancelToken, url);
                 sliceProgress[idx] = 0;
                 try {
@@ -552,7 +564,8 @@ Future<String?> _downloadSingleStreamWithResume({
         expectedTotal =
             _parseContentRangeTotal(response.headers.value('content-range'));
         if (expectedTotal == null) {
-          final cl = int.tryParse(response.headers.value('content-length') ?? '');
+          final cl =
+              int.tryParse(response.headers.value('content-length') ?? '');
           if (cl != null && cl > 0) {
             expectedTotal = baseOffset + cl;
           }
@@ -614,10 +627,10 @@ Future<bool> downloadDashTrack({
   final trackId = track.id;
   try {
     final bool isDataUri = manifestDataUri.startsWith('data:');
-    
+
     List<String> segmentUrls = [];
     String? initUrl;
-    
+
     if (isDataUri) {
       final manifestBase64 = manifestDataUri.split(',').last;
       final manifestContent = utf8.decode(base64Decode(manifestBase64));
@@ -634,13 +647,15 @@ Future<bool> downloadDashTrack({
     }
 
     final totalSegments = segmentUrls.length;
-    final List<Uint8List?> segmentBuffers = List.filled(segmentUrls.length, null);
+    final List<Uint8List?> segmentBuffers =
+        List.filled(segmentUrls.length, null);
     Uint8List? initBuffer;
     int completed = 0;
 
     // 1. Fetch Init Segment if present
     if (initUrl != null && initUrl.isNotEmpty) {
-      final response = await dio.get<List<int>>(initUrl, options: Options(responseType: ResponseType.bytes));
+      final response = await dio.get<List<int>>(initUrl,
+          options: Options(responseType: ResponseType.bytes));
       if (response.statusCode == 200 || response.statusCode == 206) {
         initBuffer = Uint8List.fromList(response.data!);
       }
@@ -649,10 +664,13 @@ Future<bool> downloadDashTrack({
     // 2. Fetch Media Segments
     const int batchSize = 10;
     for (int i = 0; i < segmentUrls.length; i += batchSize) {
-      final end = (i + batchSize < segmentUrls.length) ? i + batchSize : segmentUrls.length;
+      final end = (i + batchSize < segmentUrls.length)
+          ? i + batchSize
+          : segmentUrls.length;
       final batch = segmentUrls.sublist(i, end);
-      
-      final results = await Future.wait(batch.asMap().entries.map((entry) async {
+
+      final results =
+          await Future.wait(batch.asMap().entries.map((entry) async {
         final batchIndex = entry.key;
         final url = entry.value;
         Object? segErr;
@@ -704,7 +722,7 @@ Future<bool> downloadDashTrack({
 
     final flacBuilder = BytesBuilder(copy: false);
     flacBuilder.add(Uint8List.fromList([0x66, 0x4C, 0x61, 0x43])); // fLaC Magic
-    
+
     Uint8List? flacMetadata;
     if (initBuffer != null) {
       final raw = DashUtils.extractBoxData(initBuffer, 'dfLa');
@@ -718,15 +736,13 @@ Future<bool> downloadDashTrack({
       flacBuilder.add(mutableMeta);
     }
     flacBuilder.add(rawAudio);
-    
+
     final finalBytes = flacBuilder.takeBytes();
 
     // 4. Save to file
     final finalPath = '$downloadDir${Platform.pathSeparator}$safeName.flac';
     final file = File(finalPath);
     await file.writeAsBytes(finalBytes);
-
-
 
     // 5. Write Metadata
     await writeNativeMetadata(finalPath, track, dio);
@@ -764,5 +780,7 @@ void _clearLastBlockFlag(Uint8List meta) {
   }
 }
 
-/// Trigger web download — no-op on native.
-Future<bool> triggerWebDownload(String url, String filename, {Track? track}) async => false;
+/// Trigger web download - no-op on native.
+Future<bool> triggerWebDownload(String url, String filename,
+        {Track? track}) async =>
+    false;

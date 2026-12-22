@@ -9,7 +9,7 @@ class PlatformHelper {
   static bool get isIOS => false;
   static bool get isMacOS => false;
 
-  /// Always false on web — no local filesystem access
+  /// Always false on web - no local filesystem access
   static bool fileExists(String path) => false;
 
   static List<int> zlibDecode(List<int> bytes) => const <int>[];
@@ -32,26 +32,26 @@ class PlatformHelper {
   /// No-op on web
   static Future<void> cleanupTempFiles(String dir) async {}
 
-  /// Always returns fallback on web — no environment variables
+  /// Always returns fallback on web - no environment variables
   static String getEnv(String key, {String fallback = ''}) => fallback;
 
   static void registerLinuxFilePicker() {}
 
   static Future<String?> pickLinuxFile(String title) async => null;
 
-  /// Always 0 on web — no local files
+  /// Always 0 on web - no local files
   static int fileSize(String path) => 0;
 
   /// No-op on web
   static void deleteFile(String path) {}
 
-  /// No-op on web — no directories to create
+  /// No-op on web - no directories to create
   static Future<void> ensureDir(String path) async {}
 
   /// No-op on web
   static Future<void> renameFile(String from, String to) async {}
 
-  /// Always null on web — no file system
+  /// Always null on web - no file system
   static String? getHistoryFilePath(String fileName) => null;
 
   /// No-op on web

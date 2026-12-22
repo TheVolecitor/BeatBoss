@@ -253,7 +253,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                               color: active.toARGB32() == c.toARGB32()
                                   ? Theme.of(context).colorScheme.primary
                                   : Colors.grey.withValues(alpha: 0.45),
-                              width: active.toARGB32() == c.toARGB32() ? 2.4 : 1,
+                              width:
+                                  active.toARGB32() == c.toARGB32() ? 2.4 : 1,
                             ),
                           ),
                         ),
@@ -272,7 +273,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                   if (selected != null)
                     TextButton(
                       onPressed: () => onChanged(null),
-                      child: const Text('Auto', style: TextStyle(fontSize: 11.5)),
+                      child:
+                          const Text('Auto', style: TextStyle(fontSize: 11.5)),
                     ),
                 ],
               ),
@@ -849,7 +851,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
     final bh = boxH.ceil().clamp(1, bgHeight);
 
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder, Rect.fromLTWH(0, 0, bw.toDouble(), bh.toDouble()));
+    final canvas =
+        Canvas(recorder, Rect.fromLTWH(0, 0, bw.toDouble(), bh.toDouble()));
     canvas.save();
     canvas.translate(-boxLeft, -boxTop);
     canvas.clipRect(Rect.fromLTWH(boxLeft, boxTop, boxW, boxH));
@@ -1038,11 +1041,12 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
           out[di + 3] = 255;
         } else {
           final inv = 255 - sa;
-          out[di] = (textRgba[si] + ((out[di] * inv + 127) ~/ 255)).clamp(0, 255);
-          out[di + 1] =
-              (textRgba[si + 1] + ((out[di + 1] * inv + 127) ~/ 255)).clamp(0, 255);
-          out[di + 2] =
-              (textRgba[si + 2] + ((out[di + 2] * inv + 127) ~/ 255)).clamp(0, 255);
+          out[di] =
+              (textRgba[si] + ((out[di] * inv + 127) ~/ 255)).clamp(0, 255);
+          out[di + 1] = (textRgba[si + 1] + ((out[di + 1] * inv + 127) ~/ 255))
+              .clamp(0, 255);
+          out[di + 2] = (textRgba[si + 2] + ((out[di + 2] * inv + 127) ~/ 255))
+              .clamp(0, 255);
           out[di + 3] = (sa + ((out[di + 3] * inv + 127) ~/ 255)).clamp(0, 255);
         }
       }
@@ -1093,7 +1097,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
               files: [
                 XFile.fromData(bytes, mimeType: 'image/png', name: fileName),
               ],
-              text: '${widget.track.title} — ${widget.track.artist}',
+              text: '${widget.track.title} - ${widget.track.artist}',
               sharePositionOrigin: _shareOrigin(),
             ),
           );
@@ -1117,7 +1121,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         await SharePlus.instance.share(
           ShareParams(
             files: [XFile(tmpPath, mimeType: 'image/png')],
-            text: '${widget.track.title} — ${widget.track.artist}',
+            text: '${widget.track.title} - ${widget.track.artist}',
             sharePositionOrigin: _shareOrigin(),
           ),
         );
@@ -1163,7 +1167,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
   }
 
   Future<void> _exportVideo({required bool share}) async {
-    if (kIsWeb || _exportingImage || _exportingVideo || _selectedLines.isEmpty) {
+    if (kIsWeb ||
+        _exportingImage ||
+        _exportingVideo ||
+        _selectedLines.isEmpty) {
       return;
     }
     _previewTimer?.cancel();
@@ -1195,8 +1202,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
       }
 
       if (mounted) {
-        _exportState.value =
-            (progress: _exportState.value.progress, status: 'Resolving audio...');
+        _exportState.value = (
+          progress: _exportState.value.progress,
+          status: 'Resolving audio...'
+        );
       }
 
       final start = _selectedLines.first.timestamp;
@@ -1254,8 +1263,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         } catch (_) {}
       }
 
-      final isMobilePlatform =
-          PlatformHelper.isAndroid || PlatformHelper.isIOS;
+      final isMobilePlatform = PlatformHelper.isAndroid || PlatformHelper.isIOS;
       final fileName = '${_safeFileStem()}_lyrics_${_exportStamp()}.mp4';
       final String outPath;
       if (share || isMobilePlatform) {
@@ -1311,10 +1319,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
           final actualH = (bottomRight.dy - topLeft.dy).abs();
           normLeft = (topLeft.dx / cardSz.width).clamp(0.0, 0.9);
           normTop = (topLeft.dy / cardSz.height).clamp(0.0, 0.9);
-          normWidth =
-              (actualW / cardSz.width).clamp(0.1, 1.0 - normLeft);
-          normHeight =
-              (actualH / cardSz.height).clamp(0.1, 1.0 - normTop);
+          normWidth = (actualW / cardSz.width).clamp(0.1, 1.0 - normLeft);
+          normHeight = (actualH / cardSz.height).clamp(0.1, 1.0 - normTop);
         }
 
         if (mounted) {
@@ -1480,7 +1486,7 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
         await SharePlus.instance.share(
           ShareParams(
             files: [XFile(outPath, mimeType: 'video/mp4')],
-            text: '${widget.track.title} — ${widget.track.artist}',
+            text: '${widget.track.title} - ${widget.track.artist}',
             sharePositionOrigin: _shareOrigin(),
           ),
         );
@@ -1671,11 +1677,11 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Slider(
-                                value: _tfFor(_selectedElementId!)
-                                    .scale
-                                    .clamp(
+                                value: _tfFor(_selectedElementId!).scale.clamp(
                                       0.4,
-                                      _selectedElementId == 'cover' ? 12.0 : 6.0,
+                                      _selectedElementId == 'cover'
+                                          ? 12.0
+                                          : 6.0,
                                     ),
                                 min: 0.4,
                                 max: _selectedElementId == 'cover' ? 12.0 : 6.0,
@@ -2680,9 +2686,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
                     child: Align(
-                      alignment: _centered
-                          ? Alignment.center
-                          : Alignment.bottomLeft,
+                      alignment:
+                          _centered ? Alignment.center : Alignment.bottomLeft,
                       child: lyricsArea,
                     ),
                   ),
@@ -2691,9 +2696,8 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 56, 20, 20),
                   child: Align(
-                    alignment: _centered
-                        ? Alignment.center
-                        : Alignment.bottomLeft,
+                    alignment:
+                        _centered ? Alignment.center : Alignment.bottomLeft,
                     child: lyricsArea,
                   ),
                 ),
@@ -3219,10 +3223,10 @@ class _LyricsCardSheetState extends State<LyricsCardSheet> {
     }
 
     final isFullCover = _style == LyricsCardStyle.fullCoverArt;
-    final slotHeight = ((isFullCover ? 58.0 : 68.0) * _lyricsHeightScale)
-        .clamp(38.0, 122.0);
-    final viewportHeight =
-        ((isFullCover ? 210.0 : 166.0) * _lyricsHeightScale).clamp(100.0, 340.0);
+    final slotHeight =
+        ((isFullCover ? 58.0 : 68.0) * _lyricsHeightScale).clamp(38.0, 122.0);
+    final viewportHeight = ((isFullCover ? 210.0 : 166.0) * _lyricsHeightScale)
+        .clamp(100.0, 340.0);
     final minIdx = (activeIdx - 2).clamp(0, total - 1);
     final maxIdx = (activeIdx + 2).clamp(0, total - 1);
 

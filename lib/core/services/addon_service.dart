@@ -12,16 +12,15 @@ import '../utils/platform_helper.dart';
 import 'addon_logo_cache.dart';
 import 'settings_service.dart';
 
-
 import 'js_plugin_service.dart';
 import 'user_addon_handler.dart';
 
-/// AddonService — the central addon router for BeatBoss.
+/// AddonService - the central addon router for BeatBoss.
 ///
 /// Manages two types of addons:
-///   1. Server-based — remote HTTP servers following the Eclipse Music spec.
+///   1. Server-based - remote HTTP servers following the Eclipse Music spec.
 ///      The app fetches /manifest.json then calls /search, /stream/{id}, etc.
-///   2. User-based — device-side Dart handlers (UserAddonHandler).
+///   2. User-based - device-side Dart handlers (UserAddonHandler).
 ///
 /// UI reads from this service via Provider. Audio playback routes through
 /// getStreamUrl(). Search routes through search().
@@ -85,7 +84,8 @@ class AddonService extends ChangeNotifier {
 
   // ========== Getters ==========
 
-  List<AddonManifest> get installedAddons => List.unmodifiable(_installedAddons);
+  List<AddonManifest> get installedAddons =>
+      List.unmodifiable(_installedAddons);
 
   bool isAddonEnabled(String addonId) => _settings.isAddonEnabled(addonId);
 
@@ -93,7 +93,8 @@ class AddonService extends ChangeNotifier {
     await _settings.setAddonEnabled(addonId, enabled);
     if (!enabled && _activeAddonId == addonId) {
       final fallback = _installedAddons
-          .where((a) => a.id != addonId && isAddonEnabled(a.id) && a.supportsSearch)
+          .where((a) =>
+              a.id != addonId && isAddonEnabled(a.id) && a.supportsSearch)
           .firstOrNull;
       _activeAddonId = fallback?.id;
       if (_activeAddonId != null) {
@@ -128,7 +129,9 @@ class AddonService extends ChangeNotifier {
       _settings.getAddonDisplayName(manifest.id) ?? manifest.name;
 
   List<AddonManifest> getAddonsForResource(String resource) {
-    return _installedAddons.where((a) => a.resources.contains(resource)).toList();
+    return _installedAddons
+        .where((a) => a.resources.contains(resource))
+        .toList();
   }
 
   /// Query parameters for declared addon settings (sent verbatim on every request).
@@ -137,8 +140,8 @@ class AddonService extends ChangeNotifier {
     if (manifest.settings.isEmpty) return const {};
     final stored = _settings.getAddonSettings(manifest.id);
     final useCellular = isCellularOverride ?? _isCellular;
-    final onAndroid = isCellularOverride != null ||
-        (!kIsWeb && PlatformHelper.isAndroid);
+    final onAndroid =
+        isCellularOverride != null || (!kIsWeb && PlatformHelper.isAndroid);
     final params = <String, dynamic>{};
     for (final field in manifest.settings) {
       final networkKey = onAndroid
@@ -160,8 +163,8 @@ class AddonService extends ChangeNotifier {
     }
     final map = _toMap(rawData);
     if (map['notice'] is! Map) return;
-    final notice = AddonNotice.fromJson(
-        Map<String, dynamic>.from(map['notice'] as Map));
+    final notice =
+        AddonNotice.fromJson(Map<String, dynamic>.from(map['notice'] as Map));
     if (notice.message.isEmpty) return;
 
     if (isManifest && notice.id != null) {
@@ -238,10 +241,10 @@ class AddonService extends ChangeNotifier {
   Future<void> reorderAddons(int oldIndex, int newIndex) async {
     if (oldIndex < 0 || oldIndex >= _installedAddons.length) return;
     if (newIndex < 0 || newIndex > _installedAddons.length) return;
-    
+
     final item = _installedAddons.removeAt(oldIndex);
     _installedAddons.insert(newIndex, item);
-    
+
     await _settings.saveAddons(_installedAddons);
     unawaited(
       AddonLogoCache.instance.prewarm(
@@ -268,7 +271,8 @@ class AddonService extends ChangeNotifier {
 
     Map<String, dynamic> data = _toMap(response.data);
     if (data.isEmpty) {
-      throw Exception('Failed to parse manifest: Invalid format or empty response');
+      throw Exception(
+          'Failed to parse manifest: Invalid format or empty response');
     }
 
     // Validate required fields
@@ -277,10 +281,14 @@ class AddonService extends ChangeNotifier {
     final version = data['version']?.toString();
     final resources = data['resources'];
 
-    if (id == null || id.isEmpty) throw Exception('Manifest missing required field: id');
-    if (name == null || name.isEmpty) throw Exception('Manifest missing required field: name');
-    if (version == null) throw Exception('Manifest missing required field: version');
-    if (resources == null) throw Exception('Manifest missing required field: resources');
+    if (id == null || id.isEmpty)
+      throw Exception('Manifest missing required field: id');
+    if (name == null || name.isEmpty)
+      throw Exception('Manifest missing required field: name');
+    if (version == null)
+      throw Exception('Manifest missing required field: version');
+    if (resources == null)
+      throw Exception('Manifest missing required field: resources');
 
     // Check for duplicate
     if (_installedAddons.any((a) => a.id == id)) {
@@ -335,7 +343,8 @@ class AddonService extends ChangeNotifier {
 
     final data = _toMap(response.data);
     if (data.isEmpty) {
-      throw Exception('Failed to parse manifest: Invalid format or empty response');
+      throw Exception(
+          'Failed to parse manifest: Invalid format or empty response');
     }
 
     final fresh = AddonManifest.fromEclipseJson(data, baseUrl: baseUrl);
@@ -392,7 +401,8 @@ class AddonService extends ChangeNotifier {
     _userHandlers.remove(addonId);
     await AddonLogoCache.instance.invalidate(addonId);
     await JsPluginService.instance.onAddonUninstalled(addonId);
-    if (addonId == 'com.beatboss.subsonic' || addonId == 'com.beatboss.jellyfin') {
+    if (addonId == 'com.beatboss.subsonic' ||
+        addonId == 'com.beatboss.jellyfin') {
       await _settings.setAddonSetting(addonId, 'serverUrl', '');
       await _settings.setAddonSetting(addonId, 'password', '');
       await _settings.setAddonSetting(addonId, 'accessToken', '');
@@ -400,7 +410,8 @@ class AddonService extends ChangeNotifier {
     await _settings.saveAddons(_installedAddons);
 
     if (_activeAddonId == addonId) {
-      _activeAddonId = _installedAddons.isNotEmpty ? _installedAddons.first.id : null;
+      _activeAddonId =
+          _installedAddons.isNotEmpty ? _installedAddons.first.id : null;
       if (_activeAddonId != null) {
         await _settings.setActiveAddonId(_activeAddonId!);
       }
@@ -412,7 +423,8 @@ class AddonService extends ChangeNotifier {
   // ========== Search ==========
 
   /// Search using the specified addon (defaults to active addon).
-  Future<AddonSearchResult?> search(String query, {String? addonId, int? limit}) async {
+  Future<AddonSearchResult?> search(String query,
+      {String? addonId, int? limit}) async {
     final id = addonId ?? _activeAddonId;
     if (id == null) return null;
 
@@ -423,14 +435,15 @@ class AddonService extends ChangeNotifier {
     if (!isAddonEnabled(manifest.id)) return null;
 
     if (manifest.addonType == AddonType.user) {
-      return _userHandlers[id]?.search(query); // User handlers handle limit internally if they want
+      return _userHandlers[id]
+          ?.search(query); // User handlers handle limit internally if they want
     } else {
       return _serverSearch(manifest, query, limit: limit);
     }
   }
 
-  Future<AddonSearchResult?> _serverSearch(
-      AddonManifest manifest, String query, {int? limit}) async {
+  Future<AddonSearchResult?> _serverSearch(AddonManifest manifest, String query,
+      {int? limit}) async {
     try {
       final response = await _dio.get(
         _endpointUrl(manifest.baseUrl!, '/search'),
@@ -511,9 +524,11 @@ class AddonService extends ChangeNotifier {
         final data = _toMap(response.data);
         final rawTrack = data['track'] is Map
             ? Map<String, dynamic>.from(data['track'] as Map)
-            : (data['tracks'] is List && (data['tracks'] as List).isNotEmpty &&
+            : (data['tracks'] is List &&
+                    (data['tracks'] as List).isNotEmpty &&
                     (data['tracks'] as List).first is Map)
-                ? Map<String, dynamic>.from((data['tracks'] as List).first as Map)
+                ? Map<String, dynamic>.from(
+                    (data['tracks'] as List).first as Map)
                 : data;
         final trackId =
             (rawTrack['id'] ?? rawTrack['trackId'])?.toString().trim();
@@ -648,7 +663,9 @@ class AddonService extends ChangeNotifier {
     // 1. If explicit addon provided, try it first
     if (addonId != null && !isImported && !excluded.contains(addonId)) {
       final manifest = _getManifest(addonId);
-      if (manifest != null && isAddonEnabled(manifest.id) && manifest.supportsStream) {
+      if (manifest != null &&
+          isAddonEnabled(manifest.id) &&
+          manifest.supportsStream) {
         final res = await _tryStreamResult(manifest, trackId);
         if (res != null) return res;
       }
@@ -673,7 +690,9 @@ class AddonService extends ChangeNotifier {
         }
         final res = await _tryStreamResult(manifest, targetId);
         if (res != null) {
-          return resolvedTrack != null ? res.withResolvedTrack(resolvedTrack) : res;
+          return resolvedTrack != null
+              ? res.withResolvedTrack(resolvedTrack)
+              : res;
         }
       }
     }
@@ -717,7 +736,8 @@ class AddonService extends ChangeNotifier {
       if (resolved == null || resolved.id.isEmpty) continue;
       final rawArt = resolved.artworkURL?.trim() ?? '';
       if (rawArt.isEmpty || rawArt.contains('i.ytimg.com')) {
-        final art = await _userHandlers[manifest.id]?.getTrackArtwork(resolved.id);
+        final art =
+            await _userHandlers[manifest.id]?.getTrackArtwork(resolved.id);
         if (art != null && art.isNotEmpty) {
           return AddonTrack(
             id: resolved.id,
@@ -823,7 +843,8 @@ class AddonService extends ChangeNotifier {
     return null;
   }
 
-  Future<AddonStreamResult?> _tryStreamResult(AddonManifest manifest, String trackId) async {
+  Future<AddonStreamResult?> _tryStreamResult(
+      AddonManifest manifest, String trackId) async {
     final res = manifest.addonType == AddonType.user
         ? await _userHandlers[manifest.id]?.getStreamResult(trackId)
         : await _serverGetStreamResult(manifest, trackId);
@@ -851,20 +872,19 @@ class AddonService extends ChangeNotifier {
         }
         if (response.statusCode == 503 && attempt < maxAttempts - 1) {
           final retryRaw = response.headers.value('retry-after');
-          final retrySecs =
-              (int.tryParse(retryRaw ?? '') ?? 5).clamp(1, 30);
+          final retrySecs = (int.tryParse(retryRaw ?? '') ?? 5).clamp(1, 30);
           await Future.delayed(Duration(seconds: retrySecs));
           continue;
         }
         return null;
       } catch (e) {
-        print('[AddonService] Server stream error for ${manifest.id}/$trackId: $e');
+        print(
+            '[AddonService] Server stream error for ${manifest.id}/$trackId: $e');
         return null;
       }
     }
     return null;
   }
-
 
   // ========== Catalog Endpoints ==========
 
@@ -902,17 +922,19 @@ class AddonService extends ChangeNotifier {
                   case 'album':
                     albums.add(AddonAlbum.fromJson(map, addonId: manifest.id));
                   case 'artist':
-                    artists.add(AddonArtist.fromJson(map, addonId: manifest.id));
+                    artists
+                        .add(AddonArtist.fromJson(map, addonId: manifest.id));
                   case 'playlist':
-                    playlists.add(
-                        AddonPlaylist.fromJson(map, addonId: manifest.id));
+                    playlists
+                        .add(AddonPlaylist.fromJson(map, addonId: manifest.id));
                   default:
                     tracks.add(AddonTrack.fromJson(map, addonId: manifest.id));
                 }
               }
             }
           } catch (e) {
-            print('[AddonService] Catalog ${cat.id} error for ${manifest.id}: $e');
+            print(
+                '[AddonService] Catalog ${cat.id} error for ${manifest.id}: $e');
           }
         }
         final result = AddonSearchResult(
@@ -953,7 +975,8 @@ class AddonService extends ChangeNotifier {
     return null;
   }
 
-  Future<AddonArtist?> getArtistDetail(String artistId, {String? addonId}) async {
+  Future<AddonArtist?> getArtistDetail(String artistId,
+      {String? addonId}) async {
     final id = addonId ?? _activeAddonId;
     if (id == null) return null;
     final manifest = _getManifest(id);
@@ -979,7 +1002,8 @@ class AddonService extends ChangeNotifier {
     return null;
   }
 
-  Future<AddonPlaylist?> getPlaylistDetail(String playlistId, {String? addonId}) async {
+  Future<AddonPlaylist?> getPlaylistDetail(String playlistId,
+      {String? addonId}) async {
     final id = addonId ?? _activeAddonId;
     if (id == null) return null;
     final manifest = _getManifest(id);
@@ -1004,7 +1028,6 @@ class AddonService extends ChangeNotifier {
     }
     return null;
   }
-
 
   // ========== Lyrics ==========
 
@@ -1082,14 +1105,13 @@ class AddonService extends ChangeNotifier {
   // ========== Library (BeatBoss Specific Sync) ==========
 
   /// Returns true if ANY installed addon supports library sync.
-  bool get supportsLibrary => 
-      _installedAddons.any((a) => a.supportsLibrary);
+  bool get supportsLibrary => _installedAddons.any((a) => a.supportsLibrary);
 
   /// Alias for supportsLibrary to match AddonManifest property name
   bool get supportsSync => supportsLibrary;
 
   /// Find the best addon manifest to use for library operations.
-  /// Prioritizes dedicated sync addons (tagged with 'library') over general 
+  /// Prioritizes dedicated sync addons (tagged with 'library') over general
   /// streaming addons (using 'catalog').
   AddonManifest? _getLibraryManifest() {
     // 1. Highest priority: Any addon with the dedicated 'library' resource
@@ -1132,7 +1154,8 @@ class AddonService extends ChangeNotifier {
         if (response.data is List) {
           final List<dynamic> list = response.data;
           return list.map((l) => MusicLibrary.fromJson(l)).toList();
-        } else if (response.data is String && response.data.trim().startsWith('[')) {
+        } else if (response.data is String &&
+            response.data.trim().startsWith('[')) {
           try {
             final List<dynamic> list = jsonDecode(response.data);
             return list.map((l) => MusicLibrary.fromJson(l)).toList();
@@ -1150,13 +1173,17 @@ class AddonService extends ChangeNotifier {
     if (manifest == null) return [];
 
     if (manifest.addonType == AddonType.user) {
-      return await _userHandlers[manifest.id]?.getLibraryTracks(libraryId, limit: limit) ?? [];
+      return await _userHandlers[manifest.id]
+              ?.getLibraryTracks(libraryId, limit: limit) ??
+          [];
     } else {
       return _serverGetLibraryTracks(manifest, libraryId, limit: limit);
     }
   }
 
-  Future<List<Track>> _serverGetLibraryTracks(AddonManifest manifest, String libraryId, {int? limit}) async {
+  Future<List<Track>> _serverGetLibraryTracks(
+      AddonManifest manifest, String libraryId,
+      {int? limit}) async {
     try {
       final response = await _dio
           .get(_endpointUrl(manifest.baseUrl!, '/libraries/$libraryId'));
@@ -1164,7 +1191,8 @@ class AddonService extends ChangeNotifier {
         if (response.data is List) {
           final List<dynamic> list = response.data;
           return list.map((t) => Track.fromJson(t)).toList();
-        } else if (response.data is String && response.data.trim().startsWith('[')) {
+        } else if (response.data is String &&
+            response.data.trim().startsWith('[')) {
           try {
             final List<dynamic> list = jsonDecode(response.data);
             return list.map((t) => Track.fromJson(t)).toList();
@@ -1172,7 +1200,8 @@ class AddonService extends ChangeNotifier {
         }
       }
     } catch (e) {
-      print('[AddonService] Server getLibraryTracks error for ${manifest.id}: $e');
+      print(
+          '[AddonService] Server getLibraryTracks error for ${manifest.id}: $e');
     }
     return [];
   }
@@ -1197,7 +1226,8 @@ class AddonService extends ChangeNotifier {
         if (created) notifyListeners();
         return created;
       } catch (e) {
-        print('[AddonService] Server createLibrary error for ${manifest.id}: $e');
+        print(
+            '[AddonService] Server createLibrary error for ${manifest.id}: $e');
         return false;
       }
     }
@@ -1208,7 +1238,9 @@ class AddonService extends ChangeNotifier {
     if (manifest == null) return false;
 
     if (manifest.addonType == AddonType.user) {
-      return await _userHandlers[manifest.id]?.updateLibrary(libraryId, name: name) ?? false;
+      return await _userHandlers[manifest.id]
+              ?.updateLibrary(libraryId, name: name) ??
+          false;
     } else {
       try {
         final response = await _dio.post(
@@ -1217,7 +1249,8 @@ class AddonService extends ChangeNotifier {
         );
         return response.statusCode == 200;
       } catch (e) {
-        print('[AddonService] Server updateLibrary error for ${manifest.id}: $e');
+        print(
+            '[AddonService] Server updateLibrary error for ${manifest.id}: $e');
         return false;
       }
     }
@@ -1228,14 +1261,16 @@ class AddonService extends ChangeNotifier {
     if (manifest == null) return false;
 
     if (manifest.addonType == AddonType.user) {
-      return await _userHandlers[manifest.id]?.deleteLibrary(libraryId) ?? false;
+      return await _userHandlers[manifest.id]?.deleteLibrary(libraryId) ??
+          false;
     } else {
       try {
         final response = await _dio
             .delete(_endpointUrl(manifest.baseUrl!, '/libraries/$libraryId'));
         return response.statusCode == 200;
       } catch (e) {
-        print('[AddonService] Server deleteLibrary error for ${manifest.id}: $e');
+        print(
+            '[AddonService] Server deleteLibrary error for ${manifest.id}: $e');
         return false;
       }
     }
@@ -1246,7 +1281,9 @@ class AddonService extends ChangeNotifier {
     if (manifest == null) return false;
 
     if (manifest.addonType == AddonType.user) {
-      return await _userHandlers[manifest.id]?.addTracksToLibrary(libraryId, tracks) ?? false;
+      return await _userHandlers[manifest.id]
+              ?.addTracksToLibrary(libraryId, tracks) ??
+          false;
     } else {
       try {
         final response = await _dio.post(
@@ -1266,7 +1303,9 @@ class AddonService extends ChangeNotifier {
     if (manifest == null) return false;
 
     if (manifest.addonType == AddonType.user) {
-      return await _userHandlers[manifest.id]?.removeTrackFromLibrary(libraryId, trackId) ?? false;
+      return await _userHandlers[manifest.id]
+              ?.removeTrackFromLibrary(libraryId, trackId) ??
+          false;
     } else {
       try {
         final response = await _dio.post(
@@ -1292,7 +1331,8 @@ class AddonService extends ChangeNotifier {
       } else {
         await removeTrackFromLibrary('1', track.id);
       }
-      print('[AddonService] Auto-sync favourite successful: ${track.title} (${isAdding ? 'Added' : 'Removed'})');
+      print(
+          '[AddonService] Auto-sync favourite successful: ${track.title} (${isAdding ? 'Added' : 'Removed'})');
     } catch (e) {
       print('[AddonService] Auto-sync favourite failed: $e');
     }
@@ -1301,7 +1341,10 @@ class AddonService extends ChangeNotifier {
   /// System-protected libraries that cannot be renamed or deleted
   bool isSystemLibrary(String name) {
     final n = name.toLowerCase().trim();
-    return n == 'favourites' || n == 'favorites' || n == 'liked songs' || n == 'liked';
+    return n == 'favourites' ||
+        n == 'favorites' ||
+        n == 'liked songs' ||
+        n == 'liked';
   }
 
   // ========== Helpers ==========
@@ -1359,7 +1402,8 @@ class AddonService extends ChangeNotifier {
   /// Appends [endpointPath] to [baseUrl] while keeping any base query parameters
   /// intact (e.g. `?sources=tidal`).
   String _endpointUrl(String baseUrl, String endpointPath) {
-    final suffix = endpointPath.startsWith('/') ? endpointPath : '/$endpointPath';
+    final suffix =
+        endpointPath.startsWith('/') ? endpointPath : '/$endpointPath';
     final base = Uri.tryParse(baseUrl);
     if (base == null || !base.hasScheme) return '$baseUrl$suffix';
     final cleanBasePath = base.path.endsWith('/')
@@ -1373,4 +1417,3 @@ class AddonService extends ChangeNotifier {
         .toString();
   }
 }
-

@@ -10,7 +10,7 @@ import 'dart:typed_data';
 /// 3. Strip any existing VORBIS_COMMENT and PICTURE blocks (type 4 & 6).
 /// 4. Build a new VORBIS_COMMENT block with title/artist/album/cover.
 /// 5. Rebuild: magic + STREAMINFO (with total_samples=0) + new tags + remaining
-///    blocks + raw audio — all in Dart, zero TagLib/AudioTags involved.
+///    blocks + raw audio - all in Dart, zero TagLib/AudioTags involved.
 class FlacUtils {
   // ──────────────────────────────────────────────────────────────────────────
   // Public API
@@ -138,7 +138,7 @@ class FlacUtils {
 
   /// Legacy no-op shim so no other call-sites break.
   static Future<void> cleanupFlacStructure(File file) async {
-    // Nothing — callers should now use injectMetadataAndFix.
+    // Nothing - callers should now use injectMetadataAndFix.
   }
 
   // ──────────────────────────────────────────────────────────────────────────

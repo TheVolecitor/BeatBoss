@@ -8,9 +8,11 @@ enum AddonType { server, user }
 class AddonResource {
   static const String search = 'search';
   static const String stream = 'stream';
-  static const String catalog = 'catalog'; // /catalog/{id} and /album, /artist, /playlist
+  static const String catalog =
+      'catalog'; // /catalog/{id} and /album, /artist, /playlist
   static const String isrc = 'isrc'; // /resolve-isrc?isrc=...
-  static const String resolve = 'resolve'; // /resolve?isrc=...&title=...&artist=...
+  static const String resolve =
+      'resolve'; // /resolve?isrc=...&title=...&artist=...
   static const String settings = 'settings'; // manifest settings array
   static const String notifications = 'notifications'; // JSON notice object
   static const String library = 'library'; // BeatBoss/DAB Sync endpoints
@@ -80,7 +82,8 @@ class AddonSettingField {
         if (help != null) 'help': help,
         if (defaultValue != null) 'default': defaultValue,
         if (perNetwork) 'perNetwork': perNetwork,
-        if (options.isNotEmpty) 'options': options.map((o) => o.toJson()).toList(),
+        if (options.isNotEmpty)
+          'options': options.map((o) => o.toJson()).toList(),
         if (maxLength != null) 'maxLength': maxLength,
         if (placeholder != null) 'placeholder': placeholder,
         if (min != null) 'min': min,
@@ -159,13 +162,17 @@ class AddonNotice {
 
   factory AddonNotice.fromJson(Map<String, dynamic> json) {
     final rawLevel = json['level']?.toString().toLowerCase() ?? 'info';
-    final level = const {'info', 'success', 'warning', 'error'}.contains(rawLevel)
-        ? rawLevel
-        : 'info';
+    final level =
+        const {'info', 'success', 'warning', 'error'}.contains(rawLevel)
+            ? rawLevel
+            : 'info';
     final defaultDur = (level == 'warning' || level == 'error') ? 6 : 4;
     final rawDur = (json['duration'] as num?)?.toInt() ?? defaultDur;
-    final rawMsg = (json['message']?.toString() ?? '').replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
-    final rawTitle = json['title']?.toString().replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
+    final rawMsg = (json['message']?.toString() ?? '')
+        .replaceAll(RegExp(r'[\r\n]+'), ' ')
+        .trim();
+    final rawTitle =
+        json['title']?.toString().replaceAll(RegExp(r'[\r\n]+'), ' ').trim();
     return AddonNotice(
       message: rawMsg.length > 120 ? rawMsg.substring(0, 120) : rawMsg,
       title: rawTitle == null || rawTitle.isEmpty
@@ -259,7 +266,7 @@ class AddonVideo {
       );
 }
 
-/// The manifest describes an addon — stored locally after install.
+/// The manifest describes an addon - stored locally after install.
 /// For server addons this is fetched from GET /manifest.json.
 /// For user addons (like the built-in DAB addon) it is hardcoded in the handler.
 class AddonManifest {
@@ -307,10 +314,10 @@ class AddonManifest {
   bool get supportsNotifications =>
       resources.contains(AddonResource.notifications);
 
-  /// sync / cloud library support — strictly looks for 'library' tag.
+  /// sync / cloud library support - strictly looks for 'library' tag.
   bool get supportsLibrary => resources.contains(AddonResource.library);
 
-  /// dedicated sync support — strictly looks for the 'library' tag
+  /// dedicated sync support - strictly looks for the 'library' tag
   bool get supportsSync => resources.contains(AddonResource.library);
 
   bool get supportsLyrics => resources.contains(AddonResource.lyrics);
@@ -354,7 +361,8 @@ class AddonManifest {
       resources: List<String>.from(json['resources'] ?? []),
       types: List<String>.from(json['types'] ?? ['track']),
       contentType: _parseContentType(json['contentType']),
-      addonType: json['addonType'] == 'server' ? AddonType.server : AddonType.user,
+      addonType:
+          json['addonType'] == 'server' ? AddonType.server : AddonType.user,
       baseUrl: json['baseUrl'],
       installedAt: json['installedAt'] != null
           ? DateTime.tryParse(json['installedAt']) ?? DateTime.now()
@@ -422,7 +430,7 @@ class AddonManifest {
 }
 
 // ---------------------------------------------------------------------------
-// Search result models — matches Eclipse Music spec + DAB response fields
+// Search result models - matches Eclipse Music spec + DAB response fields
 // ---------------------------------------------------------------------------
 
 /// A track result from any addon
@@ -435,7 +443,7 @@ class AddonTrack {
   final String? artworkURL;
   final String? isrc;
   final String? format; // mp3, flac, aac, m4a
-  final String? streamURL; // optional — if present, skip /stream call
+  final String? streamURL; // optional - if present, skip /stream call
   final String? artistId;
   final String addonId; // which addon this track belongs to
   final String? infoText;
@@ -461,7 +469,8 @@ class AddonTrack {
     this.isPodcast = false,
   });
 
-  factory AddonTrack.fromJson(Map<String, dynamic> json, {required String addonId}) {
+  factory AddonTrack.fromJson(Map<String, dynamic> json,
+      {required String addonId}) {
     int? durationSec;
     if (json['duration'] is num) {
       durationSec = (json['duration'] as num).round();
@@ -538,7 +547,8 @@ class AddonAlbum {
     this.infoText,
   });
 
-  factory AddonAlbum.fromJson(Map<String, dynamic> json, {required String addonId}) {
+  factory AddonAlbum.fromJson(Map<String, dynamic> json,
+      {required String addonId}) {
     return AddonAlbum(
       id: json['id']?.toString() ?? '',
       title: json['title'] ?? 'Unknown Album',
@@ -547,7 +557,8 @@ class AddonAlbum {
       trackCount: json['trackCount'] ?? json['numberOfTracks'],
       year: json['year']?.toString(),
       tracks: (json['tracks'] ?? json['songs'] ?? json['songList']) != null
-          ? ((json['tracks'] ?? json['songs'] ?? json['songList']) as List<dynamic>)
+          ? ((json['tracks'] ?? json['songs'] ?? json['songList'])
+                  as List<dynamic>)
               .map((t) => AddonTrack.fromJson(t, addonId: addonId))
               .toList()
           : null,
@@ -583,20 +594,21 @@ class AddonArtist {
     this.infoText,
   });
 
-  factory AddonArtist.fromJson(Map<String, dynamic> json, {required String addonId}) {
+  factory AddonArtist.fromJson(Map<String, dynamic> json,
+      {required String addonId}) {
     return AddonArtist(
       id: json['id']?.toString() ?? '',
       name: json['name'] ?? 'Unknown Artist',
       artworkURL: extractArtworkUrl(json),
-      genres: json['genres'] != null
-          ? List<String>.from(json['genres'])
-          : null,
+      genres: json['genres'] != null ? List<String>.from(json['genres']) : null,
       bio: json['bio'],
-      topTracks: (json['topTracks'] ?? json['tracks'] ?? json['songList']) != null
-          ? ((json['topTracks'] ?? json['tracks'] ?? json['songList']) as List<dynamic>)
-              .map((t) => AddonTrack.fromJson(t, addonId: addonId))
-              .toList()
-          : null,
+      topTracks:
+          (json['topTracks'] ?? json['tracks'] ?? json['songList']) != null
+              ? ((json['topTracks'] ?? json['tracks'] ?? json['songList'])
+                      as List<dynamic>)
+                  .map((t) => AddonTrack.fromJson(t, addonId: addonId))
+                  .toList()
+              : null,
       albums: json['albums'] != null
           ? (json['albums'] as List<dynamic>)
               .map((a) => AddonAlbum.fromJson(a, addonId: addonId))
@@ -637,7 +649,8 @@ class AddonPlaylist {
     this.infoText,
   });
 
-  factory AddonPlaylist.fromJson(Map<String, dynamic> json, {required String addonId}) {
+  factory AddonPlaylist.fromJson(Map<String, dynamic> json,
+      {required String addonId}) {
     return AddonPlaylist(
       id: json['id']?.toString() ?? '',
       title: json['title'] ?? 'Unknown Playlist',
@@ -656,7 +669,7 @@ class AddonPlaylist {
   }
 }
 
-/// Unified search results container — all arrays are optional
+/// Unified search results container - all arrays are optional
 class AddonSearchResult {
   final List<AddonTrack> tracks;
   final List<AddonAlbum> albums;
@@ -864,7 +877,8 @@ class AddonStreamResult {
     if (bitDepth != null) parts.add('${bitDepth!}-bit');
     if (sampleRate != null) {
       final khz = sampleRate! / 1000.0;
-      parts.add('${khz == khz.roundToDouble() ? khz.toInt() : khz.toStringAsFixed(1)} kHz');
+      parts.add(
+          '${khz == khz.roundToDouble() ? khz.toInt() : khz.toStringAsFixed(1)} kHz');
     }
     if (codec != null && codec!.isNotEmpty) {
       parts.add(codec!.toUpperCase());
@@ -959,10 +973,9 @@ Track enrichTrackFromAddon(
 
   final hasIsrc = track.isrc != null && track.isrc!.trim().isNotEmpty;
   final resolvedIsrc = resolved?.isrc?.trim();
-  final newIsrc =
-      (!hasIsrc && resolvedIsrc != null && resolvedIsrc.isNotEmpty)
-          ? resolvedIsrc
-          : null;
+  final newIsrc = (!hasIsrc && resolvedIsrc != null && resolvedIsrc.isNotEmpty)
+      ? resolvedIsrc
+      : null;
 
   final hasDur = track.duration != null && track.duration! > 0;
   final resolvedDur = resolved?.duration;

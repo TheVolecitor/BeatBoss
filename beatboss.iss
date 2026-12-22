@@ -38,7 +38,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Messages]
 SetupWindowTitle={#MyAppName} {#MyAppVersion} Setup
 WelcomeLabel1=Welcome to {#MyAppName}
-WelcomeLabel2=You are about to install {#MyAppName} {#MyAppVersion} — a fast, modular music player with libmpv audio, themes, plugins, and lyrics card exports.%n%nClick Next to review the GNU AGPLv3 license and customize your setup.
+WelcomeLabel2=You are about to install {#MyAppName} {#MyAppVersion} - a fast, modular music player with libmpv audio, themes, plugins, and lyrics card exports.%n%nClick Next to review the GNU AGPLv3 license and customize your setup.
 LicenseLabel=License Agreement (AGPLv3)
 LicenseLabel3=Please read the GNU Affero General Public License v3.0 (AGPLv3) below before continuing.
 FinishedHeadingLabel={#MyAppName} is Ready

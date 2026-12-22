@@ -9,11 +9,13 @@ class Track {
   final String? artistId;
   final int? duration; // Seconds
   final AudioQuality? audioQuality;
-  final Map<String, dynamic>? rawData; // Store original API response for fidelity
-  // Addon tracking — identifies which addon owns this track
+  final Map<String, dynamic>?
+      rawData; // Store original API response for fidelity
+  // Addon tracking - identifies which addon owns this track
   final String? addonId;
   final String? addonTrackId; // Original track ID within the addon
-  final String? streamURL; // Pre-resolved stream URL (Eclipse spec optional field)
+  final String?
+      streamURL; // Pre-resolved stream URL (Eclipse spec optional field)
   final String? isrc; // ISRC code for cross-addon matching & metadata
   final String? infoText; // Extra info text to display next to artist
   final bool isPodcast;
@@ -64,9 +66,10 @@ class Track {
       addonId: json['addonId'],
       addonTrackId: json['addonTrackId'],
       streamURL: json['streamURL'] ?? json['url'],
-      isrc: (json['isrc'] is String && (json['isrc'] as String).trim().isNotEmpty)
-          ? (json['isrc'] as String).trim()
-          : null,
+      isrc:
+          (json['isrc'] is String && (json['isrc'] as String).trim().isNotEmpty)
+              ? (json['isrc'] as String).trim()
+              : null,
       infoText: json['infoText'] ?? json['infotext'],
       isPodcast: json['isPodcast'] == true || json['is_podcast'] == true,
     );
@@ -98,13 +101,14 @@ class Track {
         url.contains('yt3.ggpht.com') ||
         url.contains('lh3.ggpht.com') ||
         url.contains('yt3.googleusercontent.com')) {
-      final resized = url.replaceFirst(
-          RegExp(r'=w\d+-h\d+[^?&#]*'), '=w1200-h1200-l90-rj');
+      final resized =
+          url.replaceFirst(RegExp(r'=w\d+-h\d+[^?&#]*'), '=w1200-h1200-l90-rj');
       if (resized != url) return resized;
       return url.replaceFirst(RegExp(r'=s\d+[^?&#]*'), '=s1200');
     }
     return url;
   }
+
   bool get isHiRes => audioQuality?.isHiRes ?? false;
   String? get album => albumTitle;
   String? get image => albumCover;

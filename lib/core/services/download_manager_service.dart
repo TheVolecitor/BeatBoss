@@ -171,21 +171,23 @@ class DownloadManagerService extends ChangeNotifier {
     final safeName = _sanitizeFilename('$artist - $title');
 
     // 1. DASH DETECTION (High Priority)
-    final bool isDash = streamUrl.startsWith('data:application/dash+xml') || 
-                        streamUrl.contains('.mpd') || 
-                        (track.addonId?.contains('dash') ?? false); // Hint from provider logic if applicable
+    final bool isDash = streamUrl.startsWith('data:application/dash+xml') ||
+        streamUrl.contains('.mpd') ||
+        (track.addonId?.contains('dash') ??
+            false); // Hint from provider logic if applicable
 
     if (isDash) {
-        print('[Download] DASH manifest detected. Using segmented downloader.');
-        final downloadDir = kIsWeb ? '' : await _settingsService.getDownloadLocation();
-        return await _downloadDashTrack(
-          track: track,
-          manifestDataUri: streamUrl,
-          downloadDir: downloadDir,
-          safeName: safeName,
-          onProgress: onProgress,
-          onComplete: onComplete,
-        );
+      print('[Download] DASH manifest detected. Using segmented downloader.');
+      final downloadDir =
+          kIsWeb ? '' : await _settingsService.getDownloadLocation();
+      return await _downloadDashTrack(
+        track: track,
+        manifestDataUri: streamUrl,
+        downloadDir: downloadDir,
+        safeName: safeName,
+        onProgress: onProgress,
+        onComplete: onComplete,
+      );
     }
 
     // ── WEB: standard direct download ──────────────────────────────────────
@@ -193,7 +195,8 @@ class DownloadManagerService extends ChangeNotifier {
       _activeDownloads[trackId] = 0;
       notifyListeners();
       try {
-        final success = await _dm.triggerWebDownload(streamUrl, '$safeName.m4a', track: track);
+        final success = await _dm.triggerWebDownload(streamUrl, '$safeName.m4a',
+            track: track);
         _activeDownloads.remove(trackId);
         notifyListeners();
         onComplete?.call(success, success ? null : 'Browser download failed');
@@ -243,7 +246,8 @@ class DownloadManagerService extends ChangeNotifier {
       final downloadDir = await _settingsService.getDownloadLocation();
       await PlatformHelper.ensureDir(downloadDir);
 
-      final tempPath = '$downloadDir${PlatformHelper.pathSeparator}$safeName.tmp';
+      final tempPath =
+          '$downloadDir${PlatformHelper.pathSeparator}$safeName.tmp';
 
       print('[Download] Starting: $tempPath');
 
@@ -274,17 +278,20 @@ class DownloadManagerService extends ChangeNotifier {
       // Determine extension from Content-Type
       String extension = _detectExtension(contentType);
 
-      print('[Download] Detected format: $extension (ContentType: $contentType)');
+      print(
+          '[Download] Detected format: $extension (ContentType: $contentType)');
 
-      final finalPath = '$downloadDir${PlatformHelper.pathSeparator}$safeName$extension';
+      final finalPath =
+          '$downloadDir${PlatformHelper.pathSeparator}$safeName$extension';
 
       // Rename .tmp -> .extension
       await PlatformHelper.renameFile(tempPath, finalPath);
 
       // Write Metadata (Try-Catch Wrapper)
       print('[Download] Writing metadata to $finalPath...');
-      await Future.delayed(const Duration(milliseconds: 500)); // Wait for file handle release
-      
+      await Future.delayed(
+          const Duration(milliseconds: 500)); // Wait for file handle release
+
       await _writeMetadata(finalPath, track);
 
       // Register download in settings (with metadata)
@@ -525,7 +532,9 @@ class DownloadManagerService extends ChangeNotifier {
         final addonToUse = primaryAddonId ?? track.addonId;
 
         bool succeeded = false;
-        for (int attempt = 1; attempt <= retries && !_batchStopRequested; attempt++) {
+        for (int attempt = 1;
+            attempt <= retries && !_batchStopRequested;
+            attempt++) {
           try {
             _batchStatus = attempt == 1
                 ? 'Downloading ${track.title}'
@@ -553,16 +562,22 @@ class DownloadManagerService extends ChangeNotifier {
               break;
             }
             final errText = _lastErrors[track.id] ?? 'Download failed';
-            if (_looksRateLimited(errText) && attempt < retries && !_batchStopRequested) {
-              _batchStatus = 'Rate limited — waiting ${waitSec}s (${track.title})';
+            if (_looksRateLimited(errText) &&
+                attempt < retries &&
+                !_batchStopRequested) {
+              _batchStatus =
+                  'Rate limited - waiting ${waitSec}s (${track.title})';
               notifyListeners();
               await Future<void>.delayed(Duration(seconds: waitSec));
               continue;
             }
           } catch (e) {
             final msg = e.toString();
-            if (_looksRateLimited(msg) && attempt < retries && !_batchStopRequested) {
-              _batchStatus = 'Rate limited — waiting ${waitSec}s (${track.title})';
+            if (_looksRateLimited(msg) &&
+                attempt < retries &&
+                !_batchStopRequested) {
+              _batchStatus =
+                  'Rate limited - waiting ${waitSec}s (${track.title})';
               notifyListeners();
               await Future<void>.delayed(Duration(seconds: waitSec));
               continue;

@@ -128,7 +128,7 @@ class TvTheme {
             : (isDark ? Colors.white60 : Colors.black54),
       );
 
-  /// Wraps a TV card/panel in the native surface of [style] — including
+  /// Wraps a TV card/panel in the native surface of [style] - including
   /// `LiquidGlassTheme.glassSurface` on Liquid, sharp 1px borders on Monolith,
   /// hairline borders on Mornye, and accent-tinted cards on Aurora.
   static Widget surface({
@@ -174,7 +174,8 @@ class TvTheme {
                   : MornyeTheme.hairlineBorder(isDark)),
           width: borderWidth ?? 0.8,
         ),
-      AppUiStyle.aurora || AppUiStyle.beatboss =>
+      AppUiStyle.aurora ||
+      AppUiStyle.beatboss =>
         (borderColor != null || (highlight && accent != null))
             ? Border.all(
                 color: borderColor ?? accent!.withValues(alpha: 0.55),
@@ -239,17 +240,21 @@ class TvTheme {
       };
 
   static IconData playIcon(AppUiStyle style, bool isPlaying) => switch (style) {
-        AppUiStyle.mornye || AppUiStyle.liquid =>
+        AppUiStyle.mornye ||
+        AppUiStyle.liquid =>
           isPlaying ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
         AppUiStyle.aurora => isPlaying ? Broken.pause : Broken.play,
-        AppUiStyle.beatboss || AppUiStyle.monolith =>
+        AppUiStyle.beatboss ||
+        AppUiStyle.monolith =>
           isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
       };
 
   static IconData prevIcon(AppUiStyle style) => switch (style) {
         AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.backward_fill,
         AppUiStyle.aurora => Broken.previous,
-        AppUiStyle.beatboss || AppUiStyle.monolith => Icons.skip_previous_rounded,
+        AppUiStyle.beatboss ||
+        AppUiStyle.monolith =>
+          Icons.skip_previous_rounded,
       };
 
   static IconData nextIcon(AppUiStyle style) => switch (style) {
@@ -312,4 +317,3 @@ class TvTheme {
     );
   }
 }
-
