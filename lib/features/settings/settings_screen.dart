@@ -368,8 +368,8 @@ class SettingsScreen extends StatelessWidget {
                   _SettingsNavRow(
                     icon: Icons.devices_other_outlined,
                     badgeColor: const Color(0xFF34C759),
-                    title: 'Devices & Backup',
-                    subtitle: 'Connect devices or export/import .bbdat backup',
+                    title: strings.devicesAndBackup,
+                    subtitle: strings.devicesAndBackupSub,
                     isDark: isDark,
                     onTap: () =>
                         _open(context, const _BackupRestoreSettingsPage()),
@@ -2483,9 +2483,8 @@ class _IntegrationsSettingsPage extends StatelessWidget {
             if (!kIsWeb) ...[
               ListTile(
                 leading: const Icon(Icons.search_rounded),
-                title: const Text('Search Suggestions'),
-                subtitle: const Text(
-                    'Show YouTube Music autocomplete suggestions while typing'),
+                title: Text(s.searchSuggestions),
+                subtitle: Text(s.searchSuggestionsSub),
                 trailing: _ThemedSwitch(
                   value: settings.searchSuggestionsEnabled,
                   onChanged: (val) => settings.setSearchSuggestionsEnabled(val),
@@ -3418,8 +3417,9 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = context.watch<SettingsService>().isDarkMode;
+    final s = AppStrings.of(context);
     return _SettingsPageScaffold(
-      title: 'Devices & Backup',
+      title: s.devicesAndBackup,
       children: [
         _SettingsSection(
           title: 'DEVICES',
@@ -3427,19 +3427,15 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
           children: [
             ListTile(
               leading: const Icon(Icons.phonelink_setup_outlined),
-              title: const Text('Connect a device'),
-              subtitle: const Text(
-                'Send addons, libraries & settings over the internet',
-              ),
+              title: Text(s.connectDevice),
+              subtitle: Text(s.connectDeviceSub),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _showSendToTvDialog(context),
             ),
             ListTile(
               leading: const Icon(Icons.qr_code_2_rounded),
-              title: const Text('Receive connection data'),
-              subtitle: const Text(
-                'Show QR code & pairing code to receive data from another device',
-              ),
+              title: Text(s.receiveConnectionData),
+              subtitle: Text(s.receiveConnectionDataSub),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _showReceiveOnTvDialog(context),
             ),

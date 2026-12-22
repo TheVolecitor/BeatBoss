@@ -110,13 +110,16 @@ class _AppShellState extends State<AppShell> {
 
     final isMonolith = settings.uiStyle == AppUiStyle.monolith;
     final radius = isMonolith ? 0.0 : 18.0;
+    final s = AppStrings.of(context);
     final connect = await showDialog<bool>(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
         title: Text(
-          isMonolith ? 'WELCOME TO BEATBOSS TV' : 'Welcome to BeatBoss TV',
+          isMonolith
+              ? s.welcomeToBeatBossTv.toUpperCase()
+              : s.welcomeToBeatBossTv,
         ),
         content: const SizedBox(
           width: 420,
@@ -136,7 +139,7 @@ class _AppShellState extends State<AppShell> {
           FilledButton.icon(
             onPressed: () => Navigator.of(ctx).pop(true),
             icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-            label: const Text('Connect Device'),
+            label: Text(s.connectDeviceLabel),
           ),
         ],
       ),

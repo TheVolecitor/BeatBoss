@@ -12,12 +12,33 @@ class SpotifyService {
     };
   }
 
+  bool _isQobuzPlaylistUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return false;
+    final withScheme = trimmed.contains('://') ? trimmed : 'https://$trimmed';
+    final uri = Uri.tryParse(withScheme);
+    if (uri == null) return false;
+    final host = uri.host.toLowerCase();
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (host == 'play.qobuz.com' || host == 'open.qobuz.com') {
+      // Accepts: play.qobuz.com/playlist/<id>, open.qobuz.com/playlist/<id>
+      return segments.length >= 2 && segments[0].toLowerCase() == 'playlist';
+    }
+    if (host == 'qobuz.com' || host.endsWith('.qobuz.com')) {
+      // Accepts: www.qobuz.com/<locale>/playlists/<slug>/<id>
+      final idx = segments.indexWhere((s) => s.toLowerCase() == 'playlists');
+      return idx != -1 && idx + 2 < segments.length;
+    }
+    return false;
+  }
+
   bool isValidPlaylistUrl(String url) {
     final trimmed = url.trim().toLowerCase();
     return trimmed.contains('open.spotify.com/playlist/') ||
         (trimmed.contains('tidal.com/') && trimmed.contains('/playlist/')) ||
         (trimmed.contains('music.apple.com/') &&
-            trimmed.contains('/playlist/'));
+            trimmed.contains('/playlist/')) ||
+        _isQobuzPlaylistUrl(url);
   }
 
   Future<List<SpotifyPlaylistItem>> getPlaylistTracks(String url) async {
@@ -38,6 +59,10 @@ class SpotifyService {
               lower.contains('music.apple.com/')) &&
           lower.contains('/playlist/')) {
         param = Uri.encodeQueryComponent(trimmed);
+      } else if (_isQobuzPlaylistUrl(trimmed)) {
+        final normalized =
+            trimmed.contains('://') ? trimmed : 'https://$trimmed';
+        param = Uri.encodeQueryComponent(normalized);
       }
 
       if (param == null || param.isEmpty) {
@@ -51,8 +76,15 @@ class SpotifyService {
 
       final response = await _dio.get(workerUrl);
 
-      if (response.statusCode == 200 && response.data is List) {
-        for (var item in response.data) {
+      final dynamic rawList = response.statusCode == 200
+          ? (response.data is List
+              ? response.data
+              : (response.data is Map
+                  ? (response.data['tracks'] ?? response.data['items'])
+                  : null))
+          : null;
+      if (rawList is List) {
+        for (var item in rawList) {
           if (item is! Map) continue;
           final name = (item['name'] ?? item['title'])?.toString();
           final artist = item['artist']?.toString();

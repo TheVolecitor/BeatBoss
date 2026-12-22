@@ -7,6 +7,7 @@ import 'dart:convert';
 import '../utils/platform_helper.dart'; // compile-time conditional
 import '../utils/custom_font_loader.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/models.dart';
 import '../models/addon_models.dart';
 import '../theme/app_theme.dart';
@@ -1415,8 +1416,14 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get localeCode =>
-      (_box.get(_keyLocaleCode, defaultValue: 'en') as String?) ?? 'en';
+  String get localeCode {
+    final saved = _box.get(_keyLocaleCode) as String?;
+    if (saved != null &&
+        AppStrings.supportedLanguages.any((l) => l.code == saved)) {
+      return saved;
+    }
+    return AppStrings.resolveDeviceLocaleCode();
+  }
 
   Future<void> setLocaleCode(String code) async {
     await _box.put(_keyLocaleCode, code);

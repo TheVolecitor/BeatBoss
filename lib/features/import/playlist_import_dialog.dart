@@ -105,7 +105,7 @@ class _PlaylistImportDialogState extends State<PlaylistImportDialog> {
             .toList();
       } else {
         throw Exception(
-            'Invalid URL. Enter a YouTube, Spotify, Tidal, or Apple Music playlist URL.');
+            'Invalid URL. Enter a YouTube, Spotify, Tidal, Apple Music, or Qobuz playlist URL.');
       }
 
       if (items.isEmpty) {
