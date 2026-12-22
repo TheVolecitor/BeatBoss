@@ -159,6 +159,7 @@ class LiquidMobileMiniBar extends StatelessWidget {
     );
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () => showLiquidExpandedPlayer(context),
       child: GlassContainer(
         shape: const LiquidRoundedSuperellipse(borderRadius: 29),
