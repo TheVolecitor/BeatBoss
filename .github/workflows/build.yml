@@ -20,6 +20,11 @@ on:
         type: boolean
         required: false
         default: false
+      skip_apple:
+        description: 'Skip macOS and iOS builds'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -204,6 +209,7 @@ jobs:
   macos:
     name: macOS App
     needs: meta
+    if: ${{ github.event.inputs.skip_apple != 'true' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -259,6 +265,7 @@ jobs:
   ios:
     name: iOS Unsigned IPA
     needs: meta
+    if: ${{ github.event.inputs.skip_apple != 'true' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -319,7 +326,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [meta, windows, android, linux, macos, ios]
-    if: needs.meta.outputs.should_release == 'true'
+    if: always() && !cancelled() && needs.meta.outputs.should_release == 'true' && needs.windows.result == 'success' && needs.android.result == 'success' && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') && (needs.ios.result == 'success' || needs.ios.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
