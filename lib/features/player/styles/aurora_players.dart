@@ -1171,10 +1171,39 @@ class _AuroraDesktopFullscreenPlayerState
                       final proportion = DeviceSpec.isTv
                           ? rawProp.clamp(0.44, 0.56)
                           : rawProp;
+                      final paneW = (constraints.maxWidth * proportion) - 12;
+                      final compact =
+                          DeviceSpec.isTv || constraints.maxHeight < 620;
+                      final artSize = compact
+                          ? (constraints.maxHeight * 0.42).clamp(150.0, 280.0)
+                          : null;
+                      final artBox = Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(24),
+                          boxShadow: [
+                            BoxShadow(
+                              color: scheme.primary.withValues(alpha: 0.36),
+                              blurRadius: compact ? 24 : 40,
+                              offset: Offset(0, compact ? 10 : 18),
+                            ),
+                          ],
+                        ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            _auroraArt(track.displayImage, 420, 24, isDark),
+                            AnimatedArtworkSurface(
+                              controller: animController,
+                              fit: BoxFit.cover,
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ],
+                        ),
+                      );
                       return Row(
                         children: [
                           SizedBox(
-                            width: (constraints.maxWidth * proportion) - 12,
+                            width: paneW,
                             child: Column(
                           children: [
                             Row(
@@ -1183,65 +1212,65 @@ class _AuroraDesktopFullscreenPlayerState
                                   showBorder: false,
                                   onActivate: () => Navigator.of(context).pop(),
                                   child: IconButton(
+                                    padding: compact
+                                        ? EdgeInsets.zero
+                                        : const EdgeInsets.all(8),
+                                    constraints: compact
+                                        ? const BoxConstraints()
+                                        : null,
                                     icon: Icon(Broken.arrow_left_2,
-                                        size: 24, color: fg),
+                                        size: compact ? 20 : 24, color: fg),
                                     onPressed: () => Navigator.of(context).pop(),
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
+                            SizedBox(height: compact ? 2 : 6),
                             MarqueeText(
                               track.title,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: fg,
-                                fontSize: 24,
+                                fontSize: compact ? 18 : 24,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            SizedBox(height: compact ? 2 : 4),
                             GestureDetector(
                               onTap: () => openArtistForTrack(context, track),
                               child: MarqueeText(
                                 track.artist,
                                 textAlign: TextAlign.center,
-                                style: TextStyle(color: muted, fontSize: 15),
+                                style: TextStyle(
+                                    color: muted, fontSize: compact ? 13 : 15),
                               ),
                             ),
-                            const SizedBox(height: 14),
-                            Flexible(
-                              flex: 6,
-                              child: AspectRatio(
-                                aspectRatio: 1,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(24),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: scheme.primary
-                                            .withValues(alpha: 0.36),
-                                        blurRadius: 40,
-                                        offset: const Offset(0, 18),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      _auroraArt(
-                                          track.displayImage, 420, 24, isDark),
-                                      AnimatedArtworkSurface(
-                                        controller: animController,
-                                        fit: BoxFit.cover,
-                                        borderRadius: BorderRadius.circular(24),
-                                      ),
-                                    ],
-                                  ),
+                            SizedBox(height: compact ? 8 : 14),
+                            if (artSize != null)
+                              SizedBox(
+                                width: artSize,
+                                height: artSize,
+                                child: artBox,
+                              )
+                            else
+                              Flexible(
+                                flex: 6,
+                                child: AspectRatio(
+                                  aspectRatio: 1,
+                                  child: artBox,
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 12),
+                            SizedBox(height: compact ? 8 : 12),
+                            Expanded(
+                              flex: artSize != null ? 1 : 0,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.topCenter,
+                                child: SizedBox(
+                                  width: paneW,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -1480,18 +1509,18 @@ class _AuroraDesktopFullscreenPlayerState
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 14),
+                            SizedBox(height: compact ? 8 : 14),
                             ValueListenableBuilder<Duration>(
                               valueListenable: player.positionNotifier,
                               builder: (_, pos, __) => Row(
                                 children: [
                                   Text(_fmtDur(pos),
                                       style:
-                                          TextStyle(color: muted, fontSize: 12.5)),
+                                          TextStyle(color: muted, fontSize: 12)),
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 12),
+                                          horizontal: 10),
                                       child: PlayerSeekBar(
                                         style: settings.seekbarStyle,
                                         value: player.sliderValue,
@@ -1502,7 +1531,7 @@ class _AuroraDesktopFullscreenPlayerState
                                         isPlaying: snap.isPlaying,
                                         accentColor: scheme.primary,
                                         trackHeight: math.max(
-                                            settings.seekbarHeight, 5.0),
+                                            settings.seekbarHeight, 4.5),
                                         wavyAmplitude: settings.wavyAmplitude,
                                         onChanged: player.seekToSlider,
                                       ),
@@ -1510,11 +1539,11 @@ class _AuroraDesktopFullscreenPlayerState
                                   ),
                                   Text(_fmtDur(player.duration),
                                       style:
-                                          TextStyle(color: muted, fontSize: 12.5)),
+                                          TextStyle(color: muted, fontSize: 12)),
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 18),
+                            SizedBox(height: compact ? 10 : 18),
                             FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Row(
@@ -1524,43 +1553,46 @@ class _AuroraDesktopFullscreenPlayerState
                                   showBorder: false,
                                   onActivate: player.toggleShuffle,
                                   child: IconButton(
-                                    icon: const Icon(Broken.shuffle, size: 24),
+                                    icon: Icon(Broken.shuffle,
+                                        size: compact ? 20 : 24),
                                     color: snap.shuffleEnabled
                                         ? scheme.primary
                                         : muted,
                                     onPressed: player.toggleShuffle,
                                   ),
                                 ),
-                                const SizedBox(width: 18),
+                                SizedBox(width: compact ? 12 : 18),
                                 TvFocusable(
                                   showBorder: false,
                                   onActivate: player.previousTrack,
                                   child: IconButton(
                                     icon: Icon(Broken.previous,
-                                        size: 40, color: fg),
+                                        size: compact ? 30 : 40, color: fg),
                                     onPressed: player.previousTrack,
                                   ),
                                 ),
-                                const SizedBox(width: 18),
+                                SizedBox(width: compact ? 12 : 18),
                                 TvFocusable(
                                   showBorder: false,
                                   autofocus: true,
                                   onActivate: player.togglePlayPause,
                                   child: InkWell(
                                     onTap: player.togglePlayPause,
-                                    borderRadius: BorderRadius.circular(22),
+                                    borderRadius: BorderRadius.circular(
+                                        compact ? 16 : 22),
                                     child: Container(
-                                      width: 70,
-                                      height: 70,
+                                      width: compact ? 52 : 70,
+                                      height: compact ? 52 : 70,
                                       decoration: BoxDecoration(
                                         color: scheme.primary,
-                                        borderRadius: BorderRadius.circular(22),
+                                        borderRadius: BorderRadius.circular(
+                                            compact ? 16 : 22),
                                       ),
                                       child: snap.isBuffering
                                           ? Center(
                                               child: SizedBox(
-                                                width: 28,
-                                                height: 28,
+                                                width: compact ? 22 : 28,
+                                                height: compact ? 22 : 28,
                                                 child: CircularProgressIndicator(
                                                   strokeWidth: 3,
                                                   color: scheme.onPrimary,
@@ -1572,22 +1604,22 @@ class _AuroraDesktopFullscreenPlayerState
                                                   ? Broken.pause
                                                   : Broken.play,
                                               color: scheme.onPrimary,
-                                              size: 40,
+                                              size: compact ? 30 : 40,
                                             ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 18),
+                                SizedBox(width: compact ? 12 : 18),
                                 TvFocusable(
                                   showBorder: false,
                                   onActivate: player.nextTrack,
                                   child: IconButton(
                                     icon: Icon(Broken.next,
-                                        size: 40, color: fg),
+                                        size: compact ? 30 : 40, color: fg),
                                     onPressed: player.nextTrack,
                                   ),
                                 ),
-                                const SizedBox(width: 18),
+                                SizedBox(width: compact ? 12 : 18),
                                 TvFocusable(
                                   showBorder: false,
                                   onActivate: player.toggleLoop,
@@ -1596,7 +1628,7 @@ class _AuroraDesktopFullscreenPlayerState
                                       snap.loopMode == LoopMode.one
                                           ? Broken.repeate_one
                                           : Broken.repeate_music,
-                                      size: 24,
+                                      size: compact ? 20 : 24,
                                     ),
                                     color: snap.loopMode != LoopMode.off
                                         ? scheme.primary
@@ -1607,8 +1639,13 @@ class _AuroraDesktopFullscreenPlayerState
                               ],
                             ),
                             ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                             if (DeviceSpec.isTv) ...[
-                              const SizedBox(height: 14),
+                              SizedBox(height: compact ? 6 : 14),
                               Wrap(
                                 spacing: 10,
                                 runSpacing: 8,

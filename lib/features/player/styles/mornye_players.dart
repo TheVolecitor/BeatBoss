@@ -1208,10 +1208,45 @@ class _MornyeDesktopFullscreenPlayerState
                       final proportion = DeviceSpec.isTv
                           ? rawProp.clamp(0.44, 0.56)
                           : rawProp;
+                      final paneW = (constraints.maxWidth * proportion) - 12;
+                      final compact =
+                          DeviceSpec.isTv || constraints.maxHeight < 620;
+                      final artSize = compact
+                          ? (constraints.maxHeight * 0.42).clamp(150.0, 280.0)
+                          : null;
+                      final artBox = AnimatedScale(
+                        scale: snap.isPlaying ? 1.0 : 0.92,
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeOutCubic,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: compact ? 24 : 36,
+                                offset: Offset(0, compact ? 10 : 16),
+                              ),
+                            ],
+                          ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _mornyeArt(
+                                  track.displayImage, 420, 14, isDark),
+                              AnimatedArtworkSurface(
+                                controller: animController,
+                                fit: BoxFit.cover,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
                       return Row(
                         children: [
                           SizedBox(
-                            width: (constraints.maxWidth * proportion) - 12,
+                            width: paneW,
                             child: Column(
                           children: [
                             Row(
@@ -1220,52 +1255,45 @@ class _MornyeDesktopFullscreenPlayerState
                                   showBorder: false,
                                   onActivate: () => Navigator.of(context).pop(),
                                   child: IconButton(
+                                    padding: compact
+                                        ? EdgeInsets.zero
+                                        : const EdgeInsets.all(8),
+                                    constraints: compact
+                                        ? const BoxConstraints()
+                                        : null,
                                     icon: Icon(CupertinoIcons.chevron_down,
-                                        size: 32, color: fg),
+                                        size: compact ? 24 : 32, color: fg),
                                     onPressed: () => Navigator.of(context).pop(),
                                   ),
                                 ),
                               ],
                             ),
-                            const Spacer(),
-                            Flexible(
-                              flex: 6,
-                              child: AnimatedScale(
-                                scale: snap.isPlaying ? 1.0 : 0.92,
-                                duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeOutCubic,
+                            if (!compact) const Spacer(),
+                            if (artSize != null)
+                              SizedBox(
+                                width: artSize,
+                                height: artSize,
+                                child: artBox,
+                              )
+                            else
+                              Flexible(
+                                flex: 6,
                                 child: AspectRatio(
                                   aspectRatio: 1,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(14),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.4),
-                                          blurRadius: 36,
-                                          offset: const Offset(0, 16),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        _mornyeArt(track.displayImage, 420, 14,
-                                            isDark),
-                                        AnimatedArtworkSurface(
-                                          controller: animController,
-                                          fit: BoxFit.cover,
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
+                                  child: artBox,
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 12),
+                            SizedBox(height: compact ? 8 : 12),
+                            Expanded(
+                              flex: artSize != null ? 1 : 0,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.topCenter,
+                                child: SizedBox(
+                                  width: paneW,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -1515,7 +1543,7 @@ class _MornyeDesktopFullscreenPlayerState
                                         track.title,
                                         style: TextStyle(
                                           color: fg,
-                                          fontSize: 24,
+                                          fontSize: compact ? 18 : 24,
                                           fontWeight: FontWeight.w700,
                                           letterSpacing: -0.3,
                                         ),
@@ -1527,7 +1555,8 @@ class _MornyeDesktopFullscreenPlayerState
                                         child: MarqueeText(
                                           track.artist,
                                           style: TextStyle(
-                                              color: muted, fontSize: 16),
+                                              color: muted,
+                                              fontSize: compact ? 13 : 16),
                                         ),
                                       ),
                                     ],
@@ -1562,7 +1591,7 @@ class _MornyeDesktopFullscreenPlayerState
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 16),
+                            SizedBox(height: compact ? 8 : 16),
                             ValueListenableBuilder<Duration>(
                               valueListenable: player.positionNotifier,
                               builder: (_, pos, __) => Row(
@@ -1595,7 +1624,7 @@ class _MornyeDesktopFullscreenPlayerState
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 16),
+                            SizedBox(height: compact ? 8 : 16),
                             FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Row(
@@ -1605,34 +1634,34 @@ class _MornyeDesktopFullscreenPlayerState
                                   showBorder: false,
                                   onActivate: player.toggleShuffle,
                                   child: IconButton(
-                                    icon: const Icon(CupertinoIcons.shuffle,
-                                        size: 22),
+                                    icon: Icon(CupertinoIcons.shuffle,
+                                        size: compact ? 20 : 22),
                                     color: snap.shuffleEnabled ? accent : muted,
                                     onPressed: player.toggleShuffle,
                                   ),
                                 ),
-                                const SizedBox(width: 18),
+                                SizedBox(width: compact ? 12 : 18),
                                 TvFocusable(
                                   showBorder: false,
                                   onActivate: player.previousTrack,
                                   child: IconButton(
                                     icon: Icon(CupertinoIcons.backward_fill,
-                                        size: 40, color: fg),
+                                        size: compact ? 30 : 40, color: fg),
                                     onPressed: player.previousTrack,
                                   ),
                                 ),
-                                const SizedBox(width: 18),
+                                SizedBox(width: compact ? 12 : 18),
                                 TvFocusable(
                                   showBorder: false,
                                   autofocus: true,
                                   onActivate: player.togglePlayPause,
                                   child: IconButton(
-                                    iconSize: 56,
+                                    iconSize: compact ? 44 : 56,
                                     onPressed: player.togglePlayPause,
                                     icon: snap.isBuffering
                                         ? SizedBox(
-                                            width: 32,
-                                            height: 32,
+                                            width: compact ? 26 : 32,
+                                            height: compact ? 26 : 32,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 3,
                                               color: fg,
@@ -1646,17 +1675,17 @@ class _MornyeDesktopFullscreenPlayerState
                                           ),
                                   ),
                                 ),
-                                const SizedBox(width: 18),
+                                SizedBox(width: compact ? 12 : 18),
                                 TvFocusable(
                                   showBorder: false,
                                   onActivate: player.nextTrack,
                                   child: IconButton(
                                     icon: Icon(CupertinoIcons.forward_fill,
-                                        size: 40, color: fg),
+                                        size: compact ? 30 : 40, color: fg),
                                     onPressed: player.nextTrack,
                                   ),
                                 ),
-                                const SizedBox(width: 18),
+                                SizedBox(width: compact ? 12 : 18),
                                 TvFocusable(
                                   showBorder: false,
                                   onActivate: player.toggleLoop,
@@ -1665,7 +1694,7 @@ class _MornyeDesktopFullscreenPlayerState
                                       snap.loopMode == LoopMode.one
                                           ? CupertinoIcons.repeat_1
                                           : CupertinoIcons.repeat,
-                                      size: 22,
+                                      size: compact ? 20 : 22,
                                     ),
                                     color: snap.loopMode != LoopMode.off
                                         ? accent
@@ -1676,8 +1705,13 @@ class _MornyeDesktopFullscreenPlayerState
                               ],
                             ),
                             ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                             if (DeviceSpec.isTv) ...[
-                              const SizedBox(height: 14),
+                              SizedBox(height: compact ? 6 : 14),
                               Wrap(
                                 spacing: 10,
                                 runSpacing: 8,

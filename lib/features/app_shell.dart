@@ -193,6 +193,11 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _handleBack() {
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+
     final navService = context.read<NavigationService>();
     if (navService.canGoBack) {
       navService.handleBack();

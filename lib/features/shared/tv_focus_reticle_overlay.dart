@@ -237,6 +237,13 @@ class _TvFocusReticleOverlayState extends State<TvFocusReticleOverlay> {
     final style = context.read<SettingsService>().uiStyle;
     final screen = MediaQuery.maybeOf(context)?.size;
     var rect = _resolveTileRect(ctx) ?? node.rect;
+    final overlayBox = context.findRenderObject() as RenderBox?;
+    if (overlayBox != null && overlayBox.attached) {
+      rect = Rect.fromPoints(
+        overlayBox.globalToLocal(rect.topLeft),
+        overlayBox.globalToLocal(rect.bottomRight),
+      );
+    }
     if (screen != null && rect.right > screen.width) {
       rect = Rect.fromLTRB(
         rect.left.clamp(0.0, screen.width),

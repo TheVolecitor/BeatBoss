@@ -1478,27 +1478,64 @@ class _LiquidDesktopFullscreenPlayerState
                               );
 
                               if (isCompact) {
-                                return Center(
-                                  child: SingleChildScrollView(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 24, vertical: 12),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        artWidget,
-                                        const SizedBox(height: 12),
-                                        Wrap(
-                                          spacing: 8,
-                                          alignment: WrapAlignment.center,
-                                          children: [
-                                            _LiquidQualityBadge(track: track),
-                                            _LiquidAddonBadge(track: track),
-                                          ],
+                                final compactArt = (constraints.maxHeight * 0.44)
+                                    .clamp(150.0, 260.0);
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20, vertical: 8),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(
+                                            LiquidGlassTheme.radiusLarge),
+                                        child: SizedBox(
+                                          width: compactArt,
+                                          height: compactArt,
+                                          child: AnimatedArtworkScope(
+                                            track: track,
+                                            enabled: settings.animatedCoverArt,
+                                            isPlaying: snap.isPlaying,
+                                            builder: (context, videoCtrl) =>
+                                                Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                _liquidArt(
+                                                  track.displayImage,
+                                                  compactArt,
+                                                  LiquidGlassTheme.radiusLarge,
+                                                  isDark,
+                                                ),
+                                                AnimatedArtworkSurface(
+                                                  controller: videoCtrl,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          LiquidGlassTheme
+                                                              .radiusLarge),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                         ),
-                                        const SizedBox(height: 14),
-                                        controlsBlock,
-                                      ],
-                                    ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 8,
+                                        alignment: WrapAlignment.center,
+                                        children: [
+                                          _LiquidQualityBadge(track: track),
+                                          _LiquidAddonBadge(track: track),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Flexible(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.topCenter,
+                                          child: controlsBlock,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 );
                               }

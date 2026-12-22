@@ -391,8 +391,26 @@ class BeatBossApp extends StatelessWidget {
       themeMode: themeMode,
       builder: (context, child) {
         final media = MediaQuery.of(context);
+        final isAndroidTv =
+            !kIsWeb && DeviceSpec.isTv && PlatformHelper.isAndroid;
+        // 1.0 = default TV density (e.g., 320 dpi -> 2.0x).
+        // 1.25 acts like 400 dpi (2.5x): UI elements appear 25% larger.
+        const double tvScaleFactor = 1.25;
+        final scaledMedia = isAndroidTv
+            ? media.copyWith(
+                size: Size(
+                  media.size.width / tvScaleFactor,
+                  media.size.height / tvScaleFactor,
+                ),
+                devicePixelRatio: media.devicePixelRatio * tvScaleFactor,
+                padding: media.padding / tvScaleFactor,
+                viewPadding: media.viewPadding / tvScaleFactor,
+                viewInsets: media.viewInsets / tvScaleFactor,
+              )
+            : media;
         final combinedScale =
-            (media.textScaler.scale(1.0) * settings.fontScale).clamp(0.7, 2.0);
+            (scaledMedia.textScaler.scale(1.0) * settings.fontScale)
+                .clamp(0.7, 2.0);
         final isDark = settings.isDarkMode;
         final scaffoldBg = AppTheme.shellBackground(isDark, settings.uiStyle);
         final content = AnnotatedRegion<SystemUiOverlayStyle>(
@@ -410,7 +428,8 @@ class BeatBossApp extends StatelessWidget {
           ),
           child: ThemePhaseTransitionHost(
             child: MediaQuery(
-              data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),
+              data: scaledMedia.copyWith(
+                  textScaler: TextScaler.linear(combinedScale)),
               child: isMiniPlayer
                   ? Navigator(
                       onGenerateRoute: (_) => MaterialPageRoute<void>(
@@ -421,17 +440,17 @@ class BeatBossApp extends StatelessWidget {
                       ? Stack(
                           children: [
                             MediaQuery(
-                              data: media.copyWith(
+                              data: scaledMedia.copyWith(
                                 textScaler: TextScaler.linear(combinedScale),
-                                padding: media.padding.copyWith(
-                                  top: media.padding.top < 32.0
+                                padding: scaledMedia.padding.copyWith(
+                                  top: scaledMedia.padding.top < 32.0
                                       ? 32.0
-                                      : media.padding.top,
+                                      : scaledMedia.padding.top,
                                 ),
-                                viewPadding: media.viewPadding.copyWith(
-                                  top: media.viewPadding.top < 32.0
+                                viewPadding: scaledMedia.viewPadding.copyWith(
+                                  top: scaledMedia.viewPadding.top < 32.0
                                       ? 32.0
-                                      : media.viewPadding.top,
+                                      : scaledMedia.viewPadding.top,
                                 ),
                               ),
                               child: child ?? const SizedBox.shrink(),
@@ -448,9 +467,22 @@ class BeatBossApp extends StatelessWidget {
             ),
           ),
         );
-        return DeviceSpec.isTv
+        final wrapped = DeviceSpec.isTv
             ? TvFocusReticleOverlay(child: content)
             : content;
+        if (!isAndroidTv) return wrapped;
+        return MediaQuery(
+          data: scaledMedia,
+          child: Transform.scale(
+            scale: tvScaleFactor,
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: scaledMedia.size.width,
+              height: scaledMedia.size.height,
+              child: wrapped,
+            ),
+          ),
+        );
       },
       shortcuts: DeviceSpec.isTv
           ? <ShortcutActivator, Intent>{
@@ -469,8 +501,6 @@ class BeatBossApp extends StatelessWidget {
                   const ActivateIntent(),
               const SingleActivator(LogicalKeyboardKey.numpadEnter):
                   const ActivateIntent(),
-              const SingleActivator(LogicalKeyboardKey.goBack):
-                  const DismissIntent(),
             }
           : null,
       scrollBehavior: const _SmoothScrollBehavior(),
@@ -509,8 +539,7 @@ class _TvDpadEscapeGuardState extends State<_TvDpadEscapeGuard> {
     final key = event.logicalKey;
     final isUp = key == LogicalKeyboardKey.arrowUp;
     final isDown = key == LogicalKeyboardKey.arrowDown;
-    final isEscape = key == LogicalKeyboardKey.escape ||
-        key == LogicalKeyboardKey.goBack;
+    final isEscape = key == LogicalKeyboardKey.escape;
     if (!isUp && !isDown && !isEscape) return false;
 
     final primary = FocusManager.instance.primaryFocus;

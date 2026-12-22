@@ -148,155 +148,187 @@ class _TvMiniPlayerSidebarState extends State<TvMiniPlayerSidebar> {
           },
         ),
       },
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Fullscreen button at the top of the sidebar.
-            TvFocusable(
-              focusNode: _fsFocus,
-              radius: btnR,
-              onActivate: () => _openFullscreen(context),
-              child: ExcludeFocus(
-                child: FilledButton.tonalIcon(
-                  onPressed: () => _openFullscreen(context),
-                  icon: const Icon(Icons.fullscreen_rounded, size: 20),
-                  label: Text(
-                    TvTheme.label('Fullscreen', style),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TvTheme.bodyStyle(
-                      style: style,
-                      isDark: isDark,
-                      size: 13.5,
-                      weight: FontWeight.w700,
-                      color: fg,
-                    ),
-                  ),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                    backgroundColor: isMonolith
-                        ? Colors.transparent
-                        : (isDark
-                            ? Colors.white.withValues(alpha: 0.09)
-                            : Colors.black.withValues(alpha: 0.07)),
-                    foregroundColor: fg,
-                    elevation: 0,
-                    shadowColor: Colors.transparent,
-                    side: isMonolith
-                        ? BorderSide(color: MonolithTheme.border(isDark))
-                        : (isMornye
-                            ? BorderSide(
-                                color: MornyeTheme.hairlineBorder(isDark),
-                                width: 0.7,
-                              )
-                            : null),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(btnR),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            SizedBox(height: isCompactTv ? 10 : 18),
-            if (track == null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.music_note_rounded,
-                        size: 46, color: accent.withValues(alpha: 0.45)),
-                    const SizedBox(height: 12),
-                    Text(
-                      TvTheme.label('Nothing Playing', style),
-                      textAlign: TextAlign.center,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final tight = isCompactTv ||
+              (constraints.hasBoundedHeight && constraints.maxHeight < 420);
+          final gap = tight ? 8.0 : 14.0;
+          final btnH = tight ? 38.0 : 44.0;
+          final iconSz = tight ? 24.0 : 28.0;
+
+          final content = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: constraints.hasBoundedHeight
+                ? MainAxisSize.max
+                : MainAxisSize.min,
+            children: [
+              // Fullscreen button at the top of the sidebar.
+              TvFocusable(
+                focusNode: _fsFocus,
+                radius: btnR,
+                onActivate: () => _openFullscreen(context),
+                child: ExcludeFocus(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _openFullscreen(context),
+                    icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                    label: Text(
+                      TvTheme.label('Fullscreen', style),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TvTheme.bodyStyle(
                         style: style,
                         isDark: isDark,
-                        size: 15,
+                        size: tight ? 12.5 : 13.5,
                         weight: FontWeight.w700,
-                        color: muted,
+                        color: fg,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Pick a song to start listening.',
-                      textAlign: TextAlign.center,
-                      style: TvTheme.mutedStyle(
-                          style: style, isDark: isDark, size: 12),
+                    style: FilledButton.styleFrom(
+                      minimumSize: Size.fromHeight(btnH),
+                      backgroundColor: isMonolith
+                          ? Colors.transparent
+                          : (isDark
+                              ? Colors.white.withValues(alpha: 0.09)
+                              : Colors.black.withValues(alpha: 0.07)),
+                      foregroundColor: fg,
+                      elevation: 0,
+                      shadowColor: Colors.transparent,
+                      side: isMonolith
+                          ? BorderSide(color: MonolithTheme.border(isDark))
+                          : (isMornye
+                              ? BorderSide(
+                                  color: MornyeTheme.hairlineBorder(isDark),
+                                  width: 0.7,
+                                )
+                              : null),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(btnR),
+                      ),
                     ),
+                  ),
+                ),
+              ),
+              SizedBox(height: gap),
+              if (track == null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 32),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.music_note_rounded,
+                          size: 42, color: accent.withValues(alpha: 0.45)),
+                      const SizedBox(height: 10),
+                      Text(
+                        TvTheme.label('Nothing Playing', style),
+                        textAlign: TextAlign.center,
+                        style: TvTheme.bodyStyle(
+                          style: style,
+                          isDark: isDark,
+                          size: 15,
+                          weight: FontWeight.w700,
+                          color: muted,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Pick a song to start listening.',
+                        textAlign: TextAlign.center,
+                        style: TvTheme.mutedStyle(
+                            style: style, isDark: isDark, size: 12),
+                      ),
+                    ],
+                  ),
+                )
+              else ...[
+                Row(
+                  children: [
+                    Text(
+                      TvTheme.label(
+                        player.isPlaying ? 'NOW PLAYING' : 'PAUSED',
+                        style,
+                      ),
+                      style: TvTheme.bodyStyle(
+                        style: style,
+                        isDark: isDark,
+                        size: 11,
+                        weight: FontWeight.w800,
+                        color: accent,
+                      ).copyWith(letterSpacing: 1.2),
+                    ),
+                    const Spacer(),
+                    if (player.qualityLabel != null)
+                      Builder(
+                        builder: (_) {
+                          final isHiRes = player.qualityLabel!
+                                  .toLowerCase()
+                                  .contains('hi-res') ||
+                              player.qualityLabel!
+                                  .toLowerCase()
+                                  .contains('hires') ||
+                              player.qualityLabel!
+                                  .toLowerCase()
+                                  .contains('flac') ||
+                              player.qualityLabel!.toLowerCase().contains('24');
+                          final badgeColor =
+                              isHiRes ? const Color(0xFFFFC107) : accent;
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.16),
+                              borderRadius:
+                                  BorderRadius.circular(isMonolith ? 0 : 5),
+                              border: isMonolith
+                                  ? Border.all(
+                                      color: badgeColor.withValues(alpha: 0.65),
+                                      width: 0.8)
+                                  : null,
+                            ),
+                            child: Text(
+                              player.qualityLabel!.toUpperCase(),
+                              style: TvTheme.bodyStyle(
+                                style: style,
+                                isDark: isDark,
+                                size: 9.5,
+                                weight: FontWeight.w800,
+                                color: badgeColor,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                   ],
                 ),
-              )
-            else ...[
-              Row(
-                children: [
-                  Text(
-                    TvTheme.label(
-                      player.isPlaying ? 'NOW PLAYING' : 'PAUSED',
-                      style,
+                SizedBox(height: tight ? 6 : 10),
+                if (constraints.hasBoundedHeight)
+                  Expanded(
+                    child: Center(
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(coverR),
+                          child: (track.albumCover != null &&
+                                  track.albumCover!.isNotEmpty)
+                              ? AppArtworkImage(
+                                  imageUrl: track.albumCover!,
+                                  fit: BoxFit.cover,
+                                )
+                              : Container(
+                                  color: accent.withValues(alpha: 0.14),
+                                  child: Icon(Icons.music_note_rounded,
+                                      size: 48, color: accent),
+                                ),
+                        ),
+                      ),
                     ),
-                    style: TvTheme.bodyStyle(
-                      style: style,
-                      isDark: isDark,
-                      size: 11,
-                      weight: FontWeight.w800,
-                      color: accent,
-                    ).copyWith(letterSpacing: 1.2),
-                  ),
-                  const Spacer(),
-                  if (player.qualityLabel != null)
-                    Builder(
-                      builder: (_) {
-                        final isHiRes = player.qualityLabel!
-                                .toLowerCase()
-                                .contains('hi-res') ||
-                            player.qualityLabel!
-                                .toLowerCase()
-                                .contains('hires') ||
-                            player.qualityLabel!
-                                .toLowerCase()
-                                .contains('flac') ||
-                            player.qualityLabel!.toLowerCase().contains('24');
-                        final badgeColor =
-                            isHiRes ? const Color(0xFFFFC107) : accent;
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: badgeColor.withValues(alpha: 0.16),
-                            borderRadius:
-                                BorderRadius.circular(isMonolith ? 0 : 5),
-                            border: isMonolith
-                                ? Border.all(
-                                    color: badgeColor.withValues(alpha: 0.65),
-                                    width: 0.8)
-                                : null,
-                          ),
-                          child: Text(
-                            player.qualityLabel!.toUpperCase(),
-                            style: TvTheme.bodyStyle(
-                              style: style,
-                              isDark: isDark,
-                              size: 9.5,
-                              weight: FontWeight.w800,
-                              color: badgeColor,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              AspectRatio(
-                aspectRatio: 1,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(coverR),
-                  child:
-                      (track.albumCover != null && track.albumCover!.isNotEmpty)
+                  )
+                else
+                  AspectRatio(
+                    aspectRatio: 1,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(coverR),
+                      child: (track.albumCover != null &&
+                              track.albumCover!.isNotEmpty)
                           ? AppArtworkImage(
                               imageUrl: track.albumCover!,
                               fit: BoxFit.cover,
@@ -304,121 +336,131 @@ class _TvMiniPlayerSidebarState extends State<TvMiniPlayerSidebar> {
                           : Container(
                               color: accent.withValues(alpha: 0.14),
                               child: Icon(Icons.music_note_rounded,
-                                  size: 56, color: accent),
+                                  size: 48, color: accent),
                             ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                TvTheme.label(track.title, style),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TvTheme.bodyStyle(
-                  style: style,
-                  isDark: isDark,
-                  size: 16.5,
-                  weight: FontWeight.w800,
-                  color: fg,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                track.artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style:
-                    TvTheme.mutedStyle(style: style, isDark: isDark, size: 13),
-              ),
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(barR),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 4,
-                  backgroundColor: (isDark ? Colors.white : Colors.black)
-                      .withValues(alpha: 0.14),
-                  valueColor: AlwaysStoppedAnimation<Color>(accent),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    _fmt(pos),
-                    style: TvTheme.mutedStyle(
-                        style: style, isDark: isDark, size: 11.5),
-                  ),
-                  Text(
-                    _fmt(dur),
-                    style: TvTheme.mutedStyle(
-                        style: style, isDark: isDark, size: 11.5),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  TvFocusable(
-                    focusNode: _prevFocus,
-                    radius: 22,
-                    showBorder: false,
-                    onActivate: player.previousTrack,
-                    child: ExcludeFocus(
-                      child: IconButton(
-                        iconSize: 28,
-                        icon: Icon(TvTheme.prevIcon(style), color: fg),
-                        onPressed: player.previousTrack,
-                      ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  TvFocusable(
-                    focusNode: _playPauseFocus,
-                    radius: isMonolith ? 0 : 28,
-                    showBorder: false,
-                    onActivate: player.togglePlayPause,
-                    child: ExcludeFocus(
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: accent,
-                          foregroundColor: isMonolith
-                              ? Colors.white
-                              : (isDark ? Colors.black : Colors.white),
-                          elevation: 0,
-                          shape: isMonolith
-                              ? const RoundedRectangleBorder()
-                              : const CircleBorder(),
-                          padding: const EdgeInsets.all(14),
-                        ),
-                        onPressed: player.togglePlayPause,
-                        child: Icon(
-                          TvTheme.playIcon(style, player.isPlaying),
-                          size: 28,
+                SizedBox(height: tight ? 8 : 12),
+                Text(
+                  TvTheme.label(track.title, style),
+                  maxLines: tight ? 1 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TvTheme.bodyStyle(
+                    style: style,
+                    isDark: isDark,
+                    size: tight ? 15.0 : 16.5,
+                    weight: FontWeight.w800,
+                    color: fg,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  track.artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TvTheme.mutedStyle(
+                      style: style, isDark: isDark, size: tight ? 12.0 : 13.0),
+                ),
+                SizedBox(height: gap),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(barR),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 4,
+                    backgroundColor: (isDark ? Colors.white : Colors.black)
+                        .withValues(alpha: 0.14),
+                    valueColor: AlwaysStoppedAnimation<Color>(accent),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      _fmt(pos),
+                      style: TvTheme.mutedStyle(
+                          style: style, isDark: isDark, size: 11.0),
+                    ),
+                    Text(
+                      _fmt(dur),
+                      style: TvTheme.mutedStyle(
+                          style: style, isDark: isDark, size: 11.0),
+                    ),
+                  ],
+                ),
+                SizedBox(height: gap),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TvFocusable(
+                      focusNode: _prevFocus,
+                      radius: 22,
+                      showBorder: false,
+                      onActivate: player.previousTrack,
+                      child: ExcludeFocus(
+                        child: IconButton(
+                          iconSize: iconSz,
+                          padding: EdgeInsets.all(tight ? 6 : 8),
+                          constraints: const BoxConstraints(),
+                          icon: Icon(TvTheme.prevIcon(style), color: fg),
+                          onPressed: player.previousTrack,
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  TvFocusable(
-                    focusNode: _nextFocus,
-                    radius: 22,
-                    showBorder: false,
-                    onActivate: player.nextTrack,
-                    child: ExcludeFocus(
-                      child: IconButton(
-                        iconSize: 28,
-                        icon: Icon(TvTheme.nextIcon(style), color: fg),
-                        onPressed: player.nextTrack,
+                    const SizedBox(width: 8),
+                    TvFocusable(
+                      focusNode: _playPauseFocus,
+                      radius: isMonolith ? 0 : 28,
+                      showBorder: false,
+                      onActivate: player.togglePlayPause,
+                      child: ExcludeFocus(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: accent,
+                            foregroundColor: isMonolith
+                                ? Colors.white
+                                : (isDark ? Colors.black : Colors.white),
+                            elevation: 0,
+                            shape: isMonolith
+                                ? const RoundedRectangleBorder()
+                                : const CircleBorder(),
+                            padding: EdgeInsets.all(tight ? 10 : 14),
+                            minimumSize: Size.zero,
+                          ),
+                          onPressed: player.togglePlayPause,
+                          child: Icon(
+                            TvTheme.playIcon(style, player.isPlaying),
+                            size: iconSz,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 8),
+                    TvFocusable(
+                      focusNode: _nextFocus,
+                      radius: 22,
+                      showBorder: false,
+                      onActivate: player.nextTrack,
+                      child: ExcludeFocus(
+                        child: IconButton(
+                          iconSize: iconSz,
+                          padding: EdgeInsets.all(tight ? 6 : 8),
+                          constraints: const BoxConstraints(),
+                          icon: Icon(TvTheme.nextIcon(style), color: fg),
+                          onPressed: player.nextTrack,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
-          ],
-        ),
+          );
+
+          return constraints.hasBoundedHeight
+              ? content
+              : SingleChildScrollView(child: content);
+        },
       ),
     );
 

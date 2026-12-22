@@ -1961,37 +1961,70 @@ class _MonolithDesktopFullscreenPlayerState
                           );
 
                           if (isCompact) {
-                            return Center(
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 24, vertical: 12),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    artWidget,
-                                    const SizedBox(height: 12),
-                                    Wrap(
-                                      spacing: 10,
-                                      runSpacing: 6,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      alignment: WrapAlignment.center,
-                                      children: [
-                                        _MonolithCodecBadge(
-                                          track: track,
-                                          accent: accent,
-                                          isDark: isDark,
+                            final compactArt = (constraints.maxHeight * 0.44)
+                                .clamp(150.0, 260.0);
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 20, vertical: 8),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SizedBox(
+                                    width: compactArt,
+                                    height: compactArt,
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        border: Border.all(
+                                            color: borderCol, width: 1),
+                                        color: MonolithTheme.surfaceRaised(
+                                            isDark),
+                                      ),
+                                      child: AnimatedArtworkScope(
+                                        track: track,
+                                        enabled: settings.animatedCoverArt,
+                                        isPlaying: snap.isPlaying,
+                                        builder: (context, videoCtrl) => Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            _monolithArt(track.displayImage,
+                                                compactArt, isDark),
+                                            AnimatedArtworkSurface(
+                                              controller: videoCtrl,
+                                              borderRadius: BorderRadius.zero,
+                                            ),
+                                          ],
                                         ),
-                                        _MonolithAddonBadge(
-                                          track: track,
-                                          isDark: isDark,
-                                        ),
-                                      ],
+                                      ),
                                     ),
-                                    const SizedBox(height: 14),
-                                    controlsBlock,
-                                  ],
-                                ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      _MonolithCodecBadge(
+                                        track: track,
+                                        accent: accent,
+                                        isDark: isDark,
+                                      ),
+                                      _MonolithAddonBadge(
+                                        track: track,
+                                        isDark: isDark,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.topCenter,
+                                      child: controlsBlock,
+                                    ),
+                                  ),
+                                ],
                               ),
                             );
                           }
