@@ -670,8 +670,8 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
             ),
             Padding(
               padding: isLandscapeMobile
-                  ? EdgeInsets.fromLTRB(
-                      20 + pad.left, 10 + pad.top, 20 + pad.right, 10 + pad.bottom)
+                  ? EdgeInsets.fromLTRB(20 + pad.left, 10 + pad.top,
+                      20 + pad.right, 10 + pad.bottom)
                   : EdgeInsets.fromLTRB(26, 12 + pad.top, 26, 18 + pad.bottom),
               child: Builder(
                 builder: (context) {
@@ -1160,9 +1160,7 @@ class _MornyeDesktopFullscreenPlayerState
           player.togglePlayPause();
           return KeyEventResult.handled;
         }
-        if (event.logicalKey == LogicalKeyboardKey.escape ||
-            (DeviceSpec.isTv &&
-                event.logicalKey == LogicalKeyboardKey.goBack)) {
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
           Navigator.of(context).maybePop();
           return KeyEventResult.handled;
         }
@@ -1203,11 +1201,10 @@ class _MornyeDesktopFullscreenPlayerState
                       24, 24 + MediaQuery.viewPaddingOf(context).top, 24, 24),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final rawProp =
-                          _dragProportion ?? settings.fullscreenLeftPaneProportion;
-                      final proportion = DeviceSpec.isTv
-                          ? rawProp.clamp(0.44, 0.56)
-                          : rawProp;
+                      final rawProp = _dragProportion ??
+                          settings.fullscreenLeftPaneProportion;
+                      final proportion =
+                          DeviceSpec.isTv ? rawProp.clamp(0.44, 0.56) : rawProp;
                       final paneW = (constraints.maxWidth * proportion) - 12;
                       final compact =
                           DeviceSpec.isTv || constraints.maxHeight < 620;
@@ -1232,8 +1229,7 @@ class _MornyeDesktopFullscreenPlayerState
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              _mornyeArt(
-                                  track.displayImage, 420, 14, isDark),
+                              _mornyeArt(track.displayImage, 420, 14, isDark),
                               AnimatedArtworkSurface(
                                 controller: animController,
                                 fit: BoxFit.cover,
@@ -1248,724 +1244,873 @@ class _MornyeDesktopFullscreenPlayerState
                           SizedBox(
                             width: paneW,
                             child: Column(
-                          children: [
-                            Row(
                               children: [
-                                TvFocusable(
-                                  showBorder: false,
-                                  onActivate: () => Navigator.of(context).pop(),
-                                  child: IconButton(
-                                    padding: compact
-                                        ? EdgeInsets.zero
-                                        : const EdgeInsets.all(8),
-                                    constraints: compact
-                                        ? const BoxConstraints()
-                                        : null,
-                                    icon: Icon(CupertinoIcons.chevron_down,
-                                        size: compact ? 24 : 32, color: fg),
-                                    onPressed: () => Navigator.of(context).pop(),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (!compact) const Spacer(),
-                            if (artSize != null)
-                              SizedBox(
-                                width: artSize,
-                                height: artSize,
-                                child: artBox,
-                              )
-                            else
-                              Flexible(
-                                flex: 6,
-                                child: AspectRatio(
-                                  aspectRatio: 1,
-                                  child: artBox,
-                                ),
-                              ),
-                            SizedBox(height: compact ? 8 : 12),
-                            Expanded(
-                              flex: artSize != null ? 1 : 0,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.topCenter,
-                                child: SizedBox(
-                                  width: paneW,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (settings.showQualityBadges)
-                                  GestureDetector(
-                                    onTap: () => showAudioStatsDialog(context),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: MornyeTheme.controlFill(isDark),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        snap.qualityLabel ?? 'Lossless',
-                                        style: TextStyle(
-                                          color: fg,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (_mornyePlayingAddonName(
-                                        context, player, track)
-                                    case final src?) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: MornyeTheme.controlFill(isDark),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      src,
-                                      style: TextStyle(
-                                        color: fg.withValues(alpha: 0.85),
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                TvFocusable(
-                                  showBorder: false,
-                                  onActivate: () => showAddTracksToLibrarySheet(
-                                      context, [track]),
-                                  child: IconButton(
-                                    icon: Icon(CupertinoIcons.text_badge_plus,
-                                        color: muted),
-                                    tooltip: AppStrings.of(context).addToLibrary,
-                                    onPressed: () => showAddTracksToLibrarySheet(
-                                        context, [track]),
-                                  ),
-                                ),
-                                if (!kIsWeb)
-                                  TvFocusable(
-                                    showBorder: false,
-                                    onActivate: () => Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => const VisualizerScreen(),
-                                      ),
-                                    ),
-                                    child: IconButton(
-                                      tooltip: 'Visualiser',
-                                      icon: Icon(
-                                        Icons.graphic_eq_rounded,
-                                        color: muted,
-                                      ),
-                                      onPressed: () => Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (_) => const VisualizerScreen(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                if (!DeviceSpec.isTv &&
-                                    (context
-                                            .read<DesktopTrayService>()
-                                            .isSupported ||
-                                        kIsWeb))
-                                  TvFocusable(
-                                    showBorder: false,
-                                    onActivate: () {
-                                      if (kIsWeb) {
-                                        WebPipService.toggle(player);
-                                      } else {
-                                        context
-                                            .read<DesktopTrayService>()
-                                            .enterMiniPlayer();
-                                      }
-                                    },
-                                    child: IconButton(
-                                      icon: Icon(
-                                        Icons.picture_in_picture_alt_rounded,
-                                        color: muted,
-                                      ),
-                                      onPressed: () {
-                                        if (kIsWeb) {
-                                          WebPipService.toggle(player);
-                                        } else {
-                                          context
-                                              .read<DesktopTrayService>()
-                                              .enterMiniPlayer();
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                PopupMenuButton<String>(
-                                  icon: Icon(CupertinoIcons.ellipsis,
-                                      color: muted),
-                                  onSelected: (value) {
-                                    if (value == 'artist') {
-                                      openArtistForTrack(context, track);
-                                    } else if (value == 'album') {
-                                      openAlbumForTrack(context, track);
-                                    } else if (value == 'download') {
-                                      downloadTrackWithFeedback(context, track);
-                                    } else if (value == 'radio') {
-                                      toggleRadio(context, player, track);
-                                    } else if (value == 'cast') {
-                                      openCastOutputSwitcher(context);
-                                    } else if (value == 'sleep_timer') {
-                                      showSleepTimerSheet(context);
-                                    } else if (value == 'binaural') {
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                            builder: (_) =>
-                                                const HrirSettingsPage()),
-                                      );
-                                    }
-                                  },
-                                  itemBuilder: (ctx) {
-                                    final s = AppStrings.of(ctx);
-                                    final radioActive =
-                                        player.radioSeed != null;
-                                    return [
-                                      PopupMenuItem(
-                                        value: 'artist',
-                                        child: Row(
-                                          children: [
-                                            const Icon(CupertinoIcons.person,
-                                                size: 18),
-                                            const SizedBox(width: 10),
-                                            Text(s.goToArtist),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'album',
-                                        enabled: trackHasAlbum(track),
-                                        child: Row(
-                                          children: [
-                                            const Icon(
-                                                CupertinoIcons.music_albums,
-                                                size: 18),
-                                            const SizedBox(width: 10),
-                                            Text(s.goToAlbum),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'sleep_timer',
-                                        child: Row(
-                                          children: [
-                                            const Icon(CupertinoIcons.moon_zzz,
-                                                size: 18),
-                                            const SizedBox(width: 10),
-                                            Text(s.sleepTimer),
-                                          ],
-                                        ),
-                                      ),
-                                      if (!kIsWeb)
-                                        const PopupMenuItem(
-                                          value: 'binaural',
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                  Icons
-                                                      .surround_sound_outlined,
-                                                  size: 18),
-                                              SizedBox(width: 10),
-                                              Text('Immersive 3D Audio'),
-                                            ],
-                                          ),
-                                        ),
-                                      if (canDownloadTrack(ctx, track))
-                                        PopupMenuItem(
-                                          value: 'download',
-                                          child: Row(
-                                            children: [
-                                              const Icon(
-                                                  CupertinoIcons
-                                                      .arrow_down_circle,
-                                                  size: 18),
-                                              const SizedBox(width: 10),
-                                              Text(s.downloadLabel),
-                                            ],
-                                          ),
-                                        ),
-                                      PopupMenuItem(
-                                        value: 'radio',
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                                CupertinoIcons
-                                                    .dot_radiowaves_left_right,
-                                                size: 18,
-                                                color: radioActive
-                                                    ? accent
-                                                    : null),
-                                            const SizedBox(width: 10),
-                                            Text(radioActive
-                                                ? s.stopRadio
-                                                : s.startRadio),
-                                          ],
-                                        ),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'cast',
-                                        child: Row(
-                                          children: [
-                                            const Icon(
-                                                CupertinoIcons
-                                                    .antenna_radiowaves_left_right,
-                                                size: 18),
-                                            const SizedBox(width: 10),
-                                            Text(s.castOutput),
-                                          ],
-                                        ),
-                                      ),
-                                    ];
-                                  },
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      MarqueeText(
-                                        track.title,
-                                        style: TextStyle(
-                                          color: fg,
-                                          fontSize: compact ? 18 : 24,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: -0.3,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      GestureDetector(
-                                        onTap: () =>
-                                            openArtistForTrack(context, track),
-                                        child: MarqueeText(
-                                          track.artist,
-                                          style: TextStyle(
-                                              color: muted,
-                                              fontSize: compact ? 13 : 16),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Consumer<LocalLibraryService>(
-                                  builder: (context, lib, _) {
-                                    final isFav = lib.isFavourite(track.id);
-                                    return TvFocusable(
-                                      showBorder: false,
-                                      onActivate: () => lib.toggleFavourite(
-                                        track,
-                                        addonService:
-                                            context.read<AddonService>(),
-                                      ),
-                                      child: IconButton(
-                                        icon: Icon(
-                                          isFav
-                                              ? Icons.star_rounded
-                                              : Icons.star_border_rounded,
-                                          color: isFav ? accent : fg,
-                                          size: 26,
-                                        ),
-                                        onPressed: () => lib.toggleFavourite(
-                                          track,
-                                          addonService:
-                                              context.read<AddonService>(),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                            SizedBox(height: compact ? 8 : 16),
-                            ValueListenableBuilder<Duration>(
-                              valueListenable: player.positionNotifier,
-                              builder: (_, pos, __) => Row(
-                                children: [
-                                  Text(_fmt(pos),
-                                      style: TextStyle(
-                                          color: muted, fontSize: 12)),
-                                  Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10),
-                                      child: PlayerSeekBar(
-                                        style: settings.seekbarStyle,
-                                        value: player.sliderValue,
-                                        bufferedValue:
-                                            player.bufferedSliderValue,
-                                        seed: track.id,
-                                        isDark: isDark,
-                                        isPlaying: snap.isPlaying,
-                                        accentColor: fg,
-                                        trackHeight: 3.0,
-                                        wavyAmplitude: settings.wavyAmplitude,
-                                        onChanged: player.seekToSlider,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(_fmtRemaining(pos, player.duration),
-                                      style: TextStyle(
-                                          color: muted, fontSize: 12)),
-                                ],
-                              ),
-                            ),
-                            SizedBox(height: compact ? 8 : 16),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                TvFocusable(
-                                  showBorder: false,
-                                  onActivate: player.toggleShuffle,
-                                  child: IconButton(
-                                    icon: Icon(CupertinoIcons.shuffle,
-                                        size: compact ? 20 : 22),
-                                    color: snap.shuffleEnabled ? accent : muted,
-                                    onPressed: player.toggleShuffle,
-                                  ),
-                                ),
-                                SizedBox(width: compact ? 12 : 18),
-                                TvFocusable(
-                                  showBorder: false,
-                                  onActivate: player.previousTrack,
-                                  child: IconButton(
-                                    icon: Icon(CupertinoIcons.backward_fill,
-                                        size: compact ? 30 : 40, color: fg),
-                                    onPressed: player.previousTrack,
-                                  ),
-                                ),
-                                SizedBox(width: compact ? 12 : 18),
-                                TvFocusable(
-                                  showBorder: false,
-                                  autofocus: true,
-                                  onActivate: player.togglePlayPause,
-                                  child: IconButton(
-                                    iconSize: compact ? 44 : 56,
-                                    onPressed: player.togglePlayPause,
-                                    icon: snap.isBuffering
-                                        ? SizedBox(
-                                            width: compact ? 26 : 32,
-                                            height: compact ? 26 : 32,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 3,
-                                              color: fg,
-                                            ),
-                                          )
-                                        : Icon(
-                                            snap.isPlaying
-                                                ? CupertinoIcons.pause_fill
-                                                : CupertinoIcons.play_fill,
-                                            color: fg,
-                                          ),
-                                  ),
-                                ),
-                                SizedBox(width: compact ? 12 : 18),
-                                TvFocusable(
-                                  showBorder: false,
-                                  onActivate: player.nextTrack,
-                                  child: IconButton(
-                                    icon: Icon(CupertinoIcons.forward_fill,
-                                        size: compact ? 30 : 40, color: fg),
-                                    onPressed: player.nextTrack,
-                                  ),
-                                ),
-                                SizedBox(width: compact ? 12 : 18),
-                                TvFocusable(
-                                  showBorder: false,
-                                  onActivate: player.toggleLoop,
-                                  child: IconButton(
-                                    icon: Icon(
-                                      snap.loopMode == LoopMode.one
-                                          ? CupertinoIcons.repeat_1
-                                          : CupertinoIcons.repeat,
-                                      size: compact ? 20 : 22,
-                                    ),
-                                    color: snap.loopMode != LoopMode.off
-                                        ? accent
-                                        : muted,
-                                    onPressed: player.toggleLoop,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (DeviceSpec.isTv) ...[
-                              SizedBox(height: compact ? 6 : 14),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 8,
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  for (final item in [
-                                    (idx: 1, label: s.lyrics, icon: CupertinoIcons.quote_bubble),
-                                    (idx: 0, label: s.queue, icon: CupertinoIcons.list_bullet),
-                                  ])
+                                Row(
+                                  children: [
                                     TvFocusable(
                                       showBorder: false,
-                                      radius: 10,
                                       onActivate: () =>
-                                          setState(() => _tab = item.idx),
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(10),
-                                        onTap: () =>
-                                            setState(() => _tab = item.idx),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 14, vertical: 8),
-                                          decoration: BoxDecoration(
-                                            color: _tab == item.idx
-                                                ? fg.withValues(alpha: 0.16)
-                                                : MornyeTheme.controlFill(
-                                                    isDark),
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            border: Border.all(
-                                              color: _tab == item.idx
-                                                  ? accent.withValues(alpha: 0.6)
-                                                  : MornyeTheme.hairlineBorder(
-                                                      isDark),
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
+                                          Navigator.of(context).pop(),
+                                      child: IconButton(
+                                        padding: compact
+                                            ? EdgeInsets.zero
+                                            : const EdgeInsets.all(8),
+                                        constraints: compact
+                                            ? const BoxConstraints()
+                                            : null,
+                                        icon: Icon(CupertinoIcons.chevron_down,
+                                            size: compact ? 24 : 32, color: fg),
+                                        onPressed: () =>
+                                            Navigator.of(context).pop(),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (!compact) const Spacer(),
+                                if (artSize != null)
+                                  SizedBox(
+                                    width: artSize,
+                                    height: artSize,
+                                    child: artBox,
+                                  )
+                                else
+                                  Flexible(
+                                    flex: 6,
+                                    child: AspectRatio(
+                                      aspectRatio: 1,
+                                      child: artBox,
+                                    ),
+                                  ),
+                                SizedBox(height: compact ? 8 : 12),
+                                Expanded(
+                                  flex: artSize != null ? 1 : 0,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.topCenter,
+                                    child: SizedBox(
+                                      width: paneW,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
                                             children: [
-                                              Icon(
-                                                item.icon,
-                                                size: 16,
-                                                color: _tab == item.idx
-                                                    ? fg
-                                                    : muted,
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                item.label,
-                                                style: TextStyle(
-                                                  color: _tab == item.idx
-                                                      ? fg
-                                                      : muted,
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
+                                              if (settings.showQualityBadges)
+                                                GestureDetector(
+                                                  onTap: () =>
+                                                      showAudioStatsDialog(
+                                                          context),
+                                                  child: Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: MornyeTheme
+                                                          .controlFill(isDark),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8),
+                                                    ),
+                                                    child: Text(
+                                                      snap.qualityLabel ??
+                                                          'Lossless',
+                                                      style: TextStyle(
+                                                        color: fg,
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ),
                                                 ),
+                                              if (_mornyePlayingAddonName(
+                                                      context, player, track)
+                                                  case final src?) ...[
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 10,
+                                                      vertical: 5),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        MornyeTheme.controlFill(
+                                                            isDark),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                  ),
+                                                  child: Text(
+                                                    src,
+                                                    style: TextStyle(
+                                                      color: fg.withValues(
+                                                          alpha: 0.85),
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                              TvFocusable(
+                                                showBorder: false,
+                                                onActivate: () =>
+                                                    showAddTracksToLibrarySheet(
+                                                        context, [track]),
+                                                child: IconButton(
+                                                  icon: Icon(
+                                                      CupertinoIcons
+                                                          .text_badge_plus,
+                                                      color: muted),
+                                                  tooltip:
+                                                      AppStrings.of(context)
+                                                          .addToLibrary,
+                                                  onPressed: () =>
+                                                      showAddTracksToLibrarySheet(
+                                                          context, [track]),
+                                                ),
+                                              ),
+                                              if (!kIsWeb)
+                                                TvFocusable(
+                                                  showBorder: false,
+                                                  onActivate: () =>
+                                                      Navigator.of(context)
+                                                          .push(
+                                                    MaterialPageRoute(
+                                                      builder: (_) =>
+                                                          const VisualizerScreen(),
+                                                    ),
+                                                  ),
+                                                  child: IconButton(
+                                                    tooltip: 'Visualiser',
+                                                    icon: Icon(
+                                                      Icons.graphic_eq_rounded,
+                                                      color: muted,
+                                                    ),
+                                                    onPressed: () =>
+                                                        Navigator.of(context)
+                                                            .push(
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            const VisualizerScreen(),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              if (!DeviceSpec.isTv &&
+                                                  (context
+                                                          .read<
+                                                              DesktopTrayService>()
+                                                          .isSupported ||
+                                                      kIsWeb))
+                                                TvFocusable(
+                                                  showBorder: false,
+                                                  onActivate: () {
+                                                    if (kIsWeb) {
+                                                      WebPipService.toggle(
+                                                          player);
+                                                    } else {
+                                                      context
+                                                          .read<
+                                                              DesktopTrayService>()
+                                                          .enterMiniPlayer();
+                                                    }
+                                                  },
+                                                  child: IconButton(
+                                                    icon: Icon(
+                                                      Icons
+                                                          .picture_in_picture_alt_rounded,
+                                                      color: muted,
+                                                    ),
+                                                    onPressed: () {
+                                                      if (kIsWeb) {
+                                                        WebPipService.toggle(
+                                                            player);
+                                                      } else {
+                                                        context
+                                                            .read<
+                                                                DesktopTrayService>()
+                                                            .enterMiniPlayer();
+                                                      }
+                                                    },
+                                                  ),
+                                                ),
+                                              PopupMenuButton<String>(
+                                                icon: Icon(
+                                                    CupertinoIcons.ellipsis,
+                                                    color: muted),
+                                                onSelected: (value) {
+                                                  if (value == 'artist') {
+                                                    openArtistForTrack(
+                                                        context, track);
+                                                  } else if (value == 'album') {
+                                                    openAlbumForTrack(
+                                                        context, track);
+                                                  } else if (value ==
+                                                      'download') {
+                                                    downloadTrackWithFeedback(
+                                                        context, track);
+                                                  } else if (value == 'radio') {
+                                                    toggleRadio(
+                                                        context, player, track);
+                                                  } else if (value == 'cast') {
+                                                    openCastOutputSwitcher(
+                                                        context);
+                                                  } else if (value ==
+                                                      'sleep_timer') {
+                                                    showSleepTimerSheet(
+                                                        context);
+                                                  } else if (value ==
+                                                      'binaural') {
+                                                    Navigator.of(context).push(
+                                                      MaterialPageRoute(
+                                                          builder: (_) =>
+                                                              const HrirSettingsPage()),
+                                                    );
+                                                  }
+                                                },
+                                                itemBuilder: (ctx) {
+                                                  final s = AppStrings.of(ctx);
+                                                  final radioActive =
+                                                      player.radioSeed != null;
+                                                  return [
+                                                    PopupMenuItem(
+                                                      value: 'artist',
+                                                      child: Row(
+                                                        children: [
+                                                          const Icon(
+                                                              CupertinoIcons
+                                                                  .person,
+                                                              size: 18),
+                                                          const SizedBox(
+                                                              width: 10),
+                                                          Text(s.goToArtist),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    PopupMenuItem(
+                                                      value: 'album',
+                                                      enabled:
+                                                          trackHasAlbum(track),
+                                                      child: Row(
+                                                        children: [
+                                                          const Icon(
+                                                              CupertinoIcons
+                                                                  .music_albums,
+                                                              size: 18),
+                                                          const SizedBox(
+                                                              width: 10),
+                                                          Text(s.goToAlbum),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    PopupMenuItem(
+                                                      value: 'sleep_timer',
+                                                      child: Row(
+                                                        children: [
+                                                          const Icon(
+                                                              CupertinoIcons
+                                                                  .moon_zzz,
+                                                              size: 18),
+                                                          const SizedBox(
+                                                              width: 10),
+                                                          Text(s.sleepTimer),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    if (!kIsWeb)
+                                                      const PopupMenuItem(
+                                                        value: 'binaural',
+                                                        child: Row(
+                                                          children: [
+                                                            Icon(
+                                                                Icons
+                                                                    .surround_sound_outlined,
+                                                                size: 18),
+                                                            SizedBox(width: 10),
+                                                            Text(
+                                                                'Immersive 3D Audio'),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    if (canDownloadTrack(
+                                                        ctx, track))
+                                                      PopupMenuItem(
+                                                        value: 'download',
+                                                        child: Row(
+                                                          children: [
+                                                            const Icon(
+                                                                CupertinoIcons
+                                                                    .arrow_down_circle,
+                                                                size: 18),
+                                                            const SizedBox(
+                                                                width: 10),
+                                                            Text(s
+                                                                .downloadLabel),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    PopupMenuItem(
+                                                      value: 'radio',
+                                                      child: Row(
+                                                        children: [
+                                                          Icon(
+                                                              CupertinoIcons
+                                                                  .dot_radiowaves_left_right,
+                                                              size: 18,
+                                                              color: radioActive
+                                                                  ? accent
+                                                                  : null),
+                                                          const SizedBox(
+                                                              width: 10),
+                                                          Text(radioActive
+                                                              ? s.stopRadio
+                                                              : s.startRadio),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                    PopupMenuItem(
+                                                      value: 'cast',
+                                                      child: Row(
+                                                        children: [
+                                                          const Icon(
+                                                              CupertinoIcons
+                                                                  .antenna_radiowaves_left_right,
+                                                              size: 18),
+                                                          const SizedBox(
+                                                              width: 10),
+                                                          Text(s.castOutput),
+                                                        ],
+                                                      ),
+                                                    ),
+                                                  ];
+                                                },
                                               ),
                                             ],
                                           ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                            const Spacer(),
-                          ],
-                        ),
-                      ),
-                      MouseRegion(
-                        cursor: SystemMouseCursors.resizeLeftRight,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onHorizontalDragUpdate: (details) {
-                            final newWidth =
-                                (constraints.maxWidth * proportion) +
-                                    details.delta.dx;
-                            final newProp =
-                                (newWidth / constraints.maxWidth).clamp(0.3, 0.7);
-                            setState(() => _dragProportion = newProp);
-                          },
-                          onHorizontalDragEnd: (_) {
-                            if (_dragProportion != null) {
-                              context
-                                  .read<SettingsService>()
-                                  .setFullscreenLeftPaneProportion(
-                                      _dragProportion!);
-                              setState(() => _dragProportion = null);
-                            }
-                          },
-                          child: SizedBox(
-                            width: 24,
-                            height: double.infinity,
-                            child: Center(
-                              child: Container(
-                                width: 4,
-                                height: 48,
-                                decoration: BoxDecoration(
-                                  color: (isDark ? Colors.white : Colors.black)
-                                      .withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
-                          child: MornyeTheme.glassBlur(
-                            sigma: 28,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: MornyeTheme.glassFill(isDark),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: MornyeTheme.hairlineBorder(isDark),
-                                ),
-                              ),
-                              child: Column(
-                                children: [
-                                  if (!DeviceSpec.isTv)
-                                    Padding(
-                                      padding: const EdgeInsets.all(14),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Container(
-                                              padding: const EdgeInsets.all(3),
-                                              decoration: BoxDecoration(
-                                                color: MornyeTheme.controlFill(
-                                                    isDark),
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                              child: Row(
-                                                children: [
-                                                  for (final item in [
-                                                    (idx: 1, label: s.lyrics),
-                                                    (idx: 0, label: s.queue),
-                                                  ])
-                                                    Expanded(
-                                                      child: GestureDetector(
-                                                        onTap: () => setState(
-                                                            () => _tab =
-                                                                item.idx),
-                                                        child: Container(
-                                                          padding:
-                                                              const EdgeInsets
-                                                                  .symmetric(
-                                                                  vertical: 8),
-                                                          decoration:
-                                                              BoxDecoration(
-                                                            color: _tab ==
-                                                                    item.idx
-                                                                ? fg.withValues(
-                                                                    alpha: 0.14)
-                                                                : Colors
-                                                                    .transparent,
-                                                            borderRadius:
-                                                                BorderRadius
-                                                                    .circular(
-                                                                        8),
-                                                          ),
-                                                          child: Center(
-                                                            child: Text(
-                                                              item.label,
-                                                              style: TextStyle(
-                                                                color: _tab ==
-                                                                        item.idx
-                                                                    ? fg
-                                                                    : muted,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w600,
-                                                                fontSize: 13,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
+                                          const SizedBox(height: 10),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    MarqueeText(
+                                                      track.title,
+                                                      style: TextStyle(
+                                                        color: fg,
+                                                        fontSize:
+                                                            compact ? 18 : 24,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        letterSpacing: -0.3,
                                                       ),
                                                     ),
+                                                    const SizedBox(height: 3),
+                                                    GestureDetector(
+                                                      onTap: () =>
+                                                          openArtistForTrack(
+                                                              context, track),
+                                                      child: MarqueeText(
+                                                        track.artist,
+                                                        style: TextStyle(
+                                                            color: muted,
+                                                            fontSize: compact
+                                                                ? 13
+                                                                : 16),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              Consumer<LocalLibraryService>(
+                                                builder: (context, lib, _) {
+                                                  final isFav =
+                                                      lib.isFavourite(track.id);
+                                                  return TvFocusable(
+                                                    showBorder: false,
+                                                    onActivate: () =>
+                                                        lib.toggleFavourite(
+                                                      track,
+                                                      addonService: context
+                                                          .read<AddonService>(),
+                                                    ),
+                                                    child: IconButton(
+                                                      icon: Icon(
+                                                        isFav
+                                                            ? Icons.star_rounded
+                                                            : Icons
+                                                                .star_border_rounded,
+                                                        color:
+                                                            isFav ? accent : fg,
+                                                        size: 26,
+                                                      ),
+                                                      onPressed: () =>
+                                                          lib.toggleFavourite(
+                                                        track,
+                                                        addonService:
+                                                            context.read<
+                                                                AddonService>(),
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                          SizedBox(height: compact ? 8 : 16),
+                                          ValueListenableBuilder<Duration>(
+                                            valueListenable:
+                                                player.positionNotifier,
+                                            builder: (_, pos, __) => Row(
+                                              children: [
+                                                Text(_fmt(pos),
+                                                    style: TextStyle(
+                                                        color: muted,
+                                                        fontSize: 12)),
+                                                Expanded(
+                                                  child: Padding(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 10),
+                                                    child: PlayerSeekBar(
+                                                      style:
+                                                          settings.seekbarStyle,
+                                                      value: player.sliderValue,
+                                                      bufferedValue: player
+                                                          .bufferedSliderValue,
+                                                      seed: track.id,
+                                                      isDark: isDark,
+                                                      isPlaying: snap.isPlaying,
+                                                      accentColor: fg,
+                                                      trackHeight: 3.0,
+                                                      wavyAmplitude: settings
+                                                          .wavyAmplitude,
+                                                      onChanged:
+                                                          player.seekToSlider,
+                                                    ),
+                                                  ),
+                                                ),
+                                                Text(
+                                                    _fmtRemaining(
+                                                        pos, player.duration),
+                                                    style: TextStyle(
+                                                        color: muted,
+                                                        fontSize: 12)),
+                                              ],
+                                            ),
+                                          ),
+                                          SizedBox(height: compact ? 8 : 16),
+                                          FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                TvFocusable(
+                                                  showBorder: false,
+                                                  onActivate:
+                                                      player.toggleShuffle,
+                                                  child: IconButton(
+                                                    icon: Icon(
+                                                        CupertinoIcons.shuffle,
+                                                        size:
+                                                            compact ? 20 : 22),
+                                                    color: snap.shuffleEnabled
+                                                        ? accent
+                                                        : muted,
+                                                    onPressed:
+                                                        player.toggleShuffle,
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                    width: compact ? 12 : 18),
+                                                TvFocusable(
+                                                  showBorder: false,
+                                                  onActivate:
+                                                      player.previousTrack,
+                                                  child: IconButton(
+                                                    icon: Icon(
+                                                        CupertinoIcons
+                                                            .backward_fill,
+                                                        size: compact ? 30 : 40,
+                                                        color: fg),
+                                                    onPressed:
+                                                        player.previousTrack,
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                    width: compact ? 12 : 18),
+                                                TvFocusable(
+                                                  showBorder: false,
+                                                  autofocus: true,
+                                                  onActivate:
+                                                      player.togglePlayPause,
+                                                  child: IconButton(
+                                                    iconSize: compact ? 44 : 56,
+                                                    onPressed:
+                                                        player.togglePlayPause,
+                                                    icon: snap.isBuffering
+                                                        ? SizedBox(
+                                                            width: compact
+                                                                ? 26
+                                                                : 32,
+                                                            height: compact
+                                                                ? 26
+                                                                : 32,
+                                                            child:
+                                                                CircularProgressIndicator(
+                                                              strokeWidth: 3,
+                                                              color: fg,
+                                                            ),
+                                                          )
+                                                        : Icon(
+                                                            snap.isPlaying
+                                                                ? CupertinoIcons
+                                                                    .pause_fill
+                                                                : CupertinoIcons
+                                                                    .play_fill,
+                                                            color: fg,
+                                                          ),
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                    width: compact ? 12 : 18),
+                                                TvFocusable(
+                                                  showBorder: false,
+                                                  onActivate: player.nextTrack,
+                                                  child: IconButton(
+                                                    icon: Icon(
+                                                        CupertinoIcons
+                                                            .forward_fill,
+                                                        size: compact ? 30 : 40,
+                                                        color: fg),
+                                                    onPressed: player.nextTrack,
+                                                  ),
+                                                ),
+                                                SizedBox(
+                                                    width: compact ? 12 : 18),
+                                                TvFocusable(
+                                                  showBorder: false,
+                                                  onActivate: player.toggleLoop,
+                                                  child: IconButton(
+                                                    icon: Icon(
+                                                      snap.loopMode ==
+                                                              LoopMode.one
+                                                          ? CupertinoIcons
+                                                              .repeat_1
+                                                          : CupertinoIcons
+                                                              .repeat,
+                                                      size: compact ? 20 : 22,
+                                                    ),
+                                                    color: snap.loopMode !=
+                                                            LoopMode.off
+                                                        ? accent
+                                                        : muted,
+                                                    onPressed:
+                                                        player.toggleLoop,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (DeviceSpec.isTv) ...[
+                                  SizedBox(height: compact ? 6 : 14),
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      for (final item in [
+                                        (
+                                          idx: 1,
+                                          label: s.lyrics,
+                                          icon: CupertinoIcons.quote_bubble
+                                        ),
+                                        (
+                                          idx: 0,
+                                          label: s.queue,
+                                          icon: CupertinoIcons.list_bullet
+                                        ),
+                                      ])
+                                        TvFocusable(
+                                          showBorder: false,
+                                          radius: 10,
+                                          onActivate: () =>
+                                              setState(() => _tab = item.idx),
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            onTap: () =>
+                                                setState(() => _tab = item.idx),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 14,
+                                                      vertical: 8),
+                                              decoration: BoxDecoration(
+                                                color: _tab == item.idx
+                                                    ? fg.withValues(alpha: 0.16)
+                                                    : MornyeTheme.controlFill(
+                                                        isDark),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                border: Border.all(
+                                                  color: _tab == item.idx
+                                                      ? accent.withValues(
+                                                          alpha: 0.6)
+                                                      : MornyeTheme
+                                                          .hairlineBorder(
+                                                              isDark),
+                                                ),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    item.icon,
+                                                    size: 16,
+                                                    color: _tab == item.idx
+                                                        ? fg
+                                                        : muted,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    item.label,
+                                                    style: TextStyle(
+                                                      color: _tab == item.idx
+                                                          ? fg
+                                                          : muted,
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
                                                 ],
                                               ),
                                             ),
                                           ),
-                                          if (_tab == 0 &&
-                                              player.internalQueue.length >
-                                                  1) ...[
-                                            const SizedBox(width: 8),
-                                            TextButton(
-                                              onPressed:
-                                                  player.clearQueueKeepCurrent,
-                                              child: Text(s.clearQueue),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    )
-                                  else if (_tab == 0)
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          16, 12, 12, 4),
-                                      child: Row(
-                                        children: [
-                                          Text(
-                                            s.queue,
-                                            style: TextStyle(
-                                              color: fg,
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          const Spacer(),
-                                          if (player.internalQueue.length > 1)
-                                            TvFocusable(
-                                              showBorder: false,
-                                              radius: 10,
-                                              onActivate:
-                                                  player.clearQueueKeepCurrent,
-                                              child: TextButton(
-                                                onPressed: player
-                                                    .clearQueueKeepCurrent,
-                                                child: Text(s.clearQueue),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    )
-                                  else
-                                    const SizedBox(height: 6),
-                                  Expanded(
-                                    child: _tab == 1
-                                        ? LyricsList(
-                                            isDark: isDark,
-                                            showHeader: false,
-                                          )
-                                        : const QueueList(
-                                            large: true,
-                                            padding: EdgeInsets.symmetric(
-                                                horizontal: 14, vertical: 4),
-                                            header: Padding(
-                                              padding:
-                                                  EdgeInsets.only(bottom: 8),
-                                              child: QueueControls(),
-                                            ),
-                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ],
+                                const Spacer(),
+                              ],
+                            ),
+                          ),
+                          MouseRegion(
+                            cursor: SystemMouseCursors.resizeLeftRight,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onHorizontalDragUpdate: (details) {
+                                final newWidth =
+                                    (constraints.maxWidth * proportion) +
+                                        details.delta.dx;
+                                final newProp =
+                                    (newWidth / constraints.maxWidth)
+                                        .clamp(0.3, 0.7);
+                                setState(() => _dragProportion = newProp);
+                              },
+                              onHorizontalDragEnd: (_) {
+                                if (_dragProportion != null) {
+                                  context
+                                      .read<SettingsService>()
+                                      .setFullscreenLeftPaneProportion(
+                                          _dragProportion!);
+                                  setState(() => _dragProportion = null);
+                                }
+                              },
+                              child: SizedBox(
+                                width: 24,
+                                height: double.infinity,
+                                child: Center(
+                                  child: Container(
+                                    width: 4,
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (isDark ? Colors.white : Colors.black)
+                                              .withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(2),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(20),
+                              child: MornyeTheme.glassBlur(
+                                sigma: 28,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: MornyeTheme.glassFill(isDark),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: MornyeTheme.hairlineBorder(isDark),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      if (!DeviceSpec.isTv)
+                                        Padding(
+                                          padding: const EdgeInsets.all(14),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.all(3),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        MornyeTheme.controlFill(
+                                                            isDark),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            10),
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      for (final item in [
+                                                        (
+                                                          idx: 1,
+                                                          label: s.lyrics
+                                                        ),
+                                                        (
+                                                          idx: 0,
+                                                          label: s.queue
+                                                        ),
+                                                      ])
+                                                        Expanded(
+                                                          child:
+                                                              GestureDetector(
+                                                            onTap: () =>
+                                                                setState(() =>
+                                                                    _tab = item
+                                                                        .idx),
+                                                            child: Container(
+                                                              padding:
+                                                                  const EdgeInsets
+                                                                      .symmetric(
+                                                                      vertical:
+                                                                          8),
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                color: _tab ==
+                                                                        item.idx
+                                                                    ? fg.withValues(
+                                                                        alpha:
+                                                                            0.14)
+                                                                    : Colors
+                                                                        .transparent,
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                            8),
+                                                              ),
+                                                              child: Center(
+                                                                child: Text(
+                                                                  item.label,
+                                                                  style:
+                                                                      TextStyle(
+                                                                    color: _tab ==
+                                                                            item.idx
+                                                                        ? fg
+                                                                        : muted,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                    fontSize:
+                                                                        13,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                              if (_tab == 0 &&
+                                                  player.internalQueue.length >
+                                                      1) ...[
+                                                const SizedBox(width: 8),
+                                                TextButton(
+                                                  onPressed: player
+                                                      .clearQueueKeepCurrent,
+                                                  child: Text(s.clearQueue),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        )
+                                      else if (_tab == 0)
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                              16, 12, 12, 4),
+                                          child: Row(
+                                            children: [
+                                              Text(
+                                                s.queue,
+                                                style: TextStyle(
+                                                  color: fg,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              if (player.internalQueue.length >
+                                                  1)
+                                                TvFocusable(
+                                                  showBorder: false,
+                                                  radius: 10,
+                                                  onActivate: player
+                                                      .clearQueueKeepCurrent,
+                                                  child: TextButton(
+                                                    onPressed: player
+                                                        .clearQueueKeepCurrent,
+                                                    child: Text(s.clearQueue),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        )
+                                      else
+                                        const SizedBox(height: 6),
+                                      Expanded(
+                                        child: _tab == 1
+                                            ? LyricsList(
+                                                isDark: isDark,
+                                                showHeader: false,
+                                              )
+                                            : const QueueList(
+                                                large: true,
+                                                padding: EdgeInsets.symmetric(
+                                                    horizontal: 14,
+                                                    vertical: 4),
+                                                header: Padding(
+                                                  padding: EdgeInsets.only(
+                                                      bottom: 8),
+                                                  child: QueueControls(),
+                                                ),
+                                              ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       );
                     },

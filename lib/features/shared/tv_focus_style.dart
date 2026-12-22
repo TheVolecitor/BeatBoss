@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -99,9 +101,13 @@ class TvFocusable extends StatefulWidget {
 class _TvFocusableState extends State<TvFocusable> {
   static const Duration _animDuration = Duration(milliseconds: 160);
   static const Duration _scrollDuration = Duration(milliseconds: 180);
+  static const Duration _holdDuration = Duration(milliseconds: 500);
 
   FocusNode? _ownedNode;
   bool _focused = false;
+  Timer? _holdTimer;
+  bool _longPressFired = false;
+  LogicalKeyboardKey? _pressedKey;
 
   FocusNode get _effectiveNode {
     if (widget.focusNode != null) {
@@ -111,8 +117,52 @@ class _TvFocusableState extends State<TvFocusable> {
     return _ownedNode ??= FocusNode(debugLabel: TvFocusable.focusDebugLabel);
   }
 
+  void _cancelHold() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    _longPressFired = false;
+    _pressedKey = null;
+  }
+
+  static bool _isActivateKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.select ||
+      key == LogicalKeyboardKey.enter ||
+      key == LogicalKeyboardKey.numpadEnter ||
+      key == LogicalKeyboardKey.space ||
+      key == LogicalKeyboardKey.gameButtonA;
+
+  KeyEventResult _handleHoldKeyEvent(FocusNode _, KeyEvent event) {
+    if (widget.onLongPress == null) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (!_isActivateKey(key)) return KeyEventResult.ignored;
+
+    if (event is KeyDownEvent) {
+      _cancelHold();
+      _pressedKey = key;
+      _holdTimer = Timer(_holdDuration, () {
+        if (!mounted) return;
+        _longPressFired = true;
+        widget.onLongPress?.call();
+      });
+      return KeyEventResult.handled;
+    }
+    if (event is KeyRepeatEvent && _pressedKey == key) {
+      return KeyEventResult.handled;
+    }
+    if (event is KeyUpEvent && _pressedKey == key) {
+      final alreadyFired = _longPressFired;
+      _cancelHold();
+      if (!alreadyFired) {
+        widget.onActivate?.call();
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   void dispose() {
+    _cancelHold();
     _ownedNode?.dispose();
     super.dispose();
   }
@@ -141,6 +191,7 @@ class _TvFocusableState extends State<TvFocusable> {
   }
 
   void _handleFocusActive(bool focused) {
+    if (!focused) _cancelHold();
     if (_focused != focused) {
       setState(() => _focused = focused);
       widget.onFocusChanged?.call(focused);
@@ -182,13 +233,19 @@ class _TvFocusableState extends State<TvFocusable> {
           _handleFocusActive(focused);
         }
       },
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.contextMenu): _TvContextMenuIntent(),
-      },
+      shortcuts: widget.onLongPress != null
+          ? const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.contextMenu):
+                  _TvContextMenuIntent(),
+            }
+          : const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.contextMenu):
+                  _TvContextMenuIntent(),
+            },
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
@@ -203,7 +260,11 @@ class _TvFocusableState extends State<TvFocusable> {
           },
         ),
       },
-      child: AnimatedScale(
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _handleHoldKeyEvent,
+        child: AnimatedScale(
         // Avoid scaling bordered full-width rows past their ListView/SliverList clip bounds.
         scale: _focused ? (widget.showBorder ? 1.0 : 1.03) : 1.0,
         duration: _animDuration,
@@ -241,6 +302,7 @@ class _TvFocusableState extends State<TvFocusable> {
                 // Prevent inner IconButton/InkWell from creating a second focus stop/ring.
                 child: ExcludeFocus(child: widget.child),
               ),
+        ),
       ),
     );
   }

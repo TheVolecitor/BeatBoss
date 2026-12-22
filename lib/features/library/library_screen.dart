@@ -20,6 +20,7 @@ import '../../core/services/audio_player_service.dart';
 import '../../core/services/settings_service.dart';
 import '../../core/models/models.dart';
 import '../shared/track_list_tile.dart';
+import '../shared/tv_focus_style.dart';
 import '../shared/expandable_search_button.dart';
 import '../shared/batch_download_dialog.dart';
 import '../../core/utils/app_toast.dart';
@@ -523,12 +524,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
 
     if (style == AppUiStyle.liquid) {
-      return GestureDetector(
-        onTap: () => _openSection(item.id),
-        child: LiquidGlassTheme.glassSurface(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          radius: LiquidGlassTheme.radiusMedium,
-          child: inner,
+      return TvFocusable(
+        radius: LiquidGlassTheme.radiusMedium,
+        onActivate: () => _openSection(item.id),
+        child: GestureDetector(
+          onTap: () => _openSection(item.id),
+          child: LiquidGlassTheme.glassSurface(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            radius: LiquidGlassTheme.radiusMedium,
+            child: inner,
+          ),
         ),
       );
     }
@@ -884,24 +889,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (settings.uiStyle == AppUiStyle.liquid)
-                GlassButton.custom(
-                  onTap: () => _showCreateLibraryDialog(isLocal: true),
-                  style: GlassButtonStyle.prominent,
-                  shape: const LiquidRoundedSuperellipse(borderRadius: 19),
-                  height: 38,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(CupertinoIcons.add, size: 17),
-                        const SizedBox(width: 6),
-                        Text(
-                          AppStrings.of(context).newPlaylist,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 13),
-                        ),
-                      ],
+                TvFocusable(
+                  radius: 19,
+                  showBorder: false,
+                  onActivate: () => _showCreateLibraryDialog(isLocal: true),
+                  child: GlassButton.custom(
+                    onTap: () => _showCreateLibraryDialog(isLocal: true),
+                    style: GlassButtonStyle.prominent,
+                    shape: const LiquidRoundedSuperellipse(borderRadius: 19),
+                    height: 38,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(CupertinoIcons.add, size: 17),
+                          const SizedBox(width: 6),
+                          Text(
+                            AppStrings.of(context).newPlaylist,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 13),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 )
@@ -1260,28 +1270,35 @@ class _LibraryScreenState extends State<LibraryScreen> {
           Row(
             children: [
               if (settings.uiStyle == AppUiStyle.liquid)
-                GlassButton.custom(
-                  onTap: supportsCloud
+                TvFocusable(
+                  radius: 19,
+                  showBorder: false,
+                  onActivate: supportsCloud
                       ? () => _showCreateLibraryDialog(isLocal: false)
                       : () => _showCreateLibraryDialog(isLocal: true),
-                  style: GlassButtonStyle.prominent,
-                  shape: const LiquidRoundedSuperellipse(borderRadius: 19),
-                  height: 38,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(CupertinoIcons.add, size: 17),
-                        const SizedBox(width: 6),
-                        Text(
-                          supportsCloud
-                              ? s.newCloudPlaylist
-                              : s.newLocalPlaylist,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 13),
-                        ),
-                      ],
+                  child: GlassButton.custom(
+                    onTap: supportsCloud
+                        ? () => _showCreateLibraryDialog(isLocal: false)
+                        : () => _showCreateLibraryDialog(isLocal: true),
+                    style: GlassButtonStyle.prominent,
+                    shape: const LiquidRoundedSuperellipse(borderRadius: 19),
+                    height: 38,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(CupertinoIcons.add, size: 17),
+                          const SizedBox(width: 6),
+                          Text(
+                            supportsCloud
+                                ? s.newCloudPlaylist
+                                : s.newLocalPlaylist,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 13),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 )

@@ -57,6 +57,7 @@ class _AppShellState extends State<AppShell> {
   StreamSubscription? _noticeSub;
   final ValueNotifier<bool> _liquidDockMinimized = ValueNotifier<bool>(false);
   Timer? _liquidDockIdleTimer;
+  DateTime? _lastBackExitAttempt;
 
   // Responsive breakpoint
   static const double _mobileBreakpoint = 768;
@@ -194,17 +195,20 @@ class _AppShellState extends State<AppShell> {
 
   void _handleBack() {
     if (Navigator.of(context).canPop()) {
+      _lastBackExitAttempt = null;
       Navigator.of(context).maybePop();
       return;
     }
 
     final navService = context.read<NavigationService>();
     if (navService.canGoBack) {
+      _lastBackExitAttempt = null;
       navService.handleBack();
       return;
     }
 
     if (_selectedIndex != 0) {
+      _lastBackExitAttempt = null;
       setState(() {
         _selectedIndex = 0;
       });
@@ -212,6 +216,14 @@ class _AppShellState extends State<AppShell> {
     }
 
     if (PlatformHelper.isAndroid) {
+      final now = DateTime.now();
+      if (_lastBackExitAttempt == null ||
+          now.difference(_lastBackExitAttempt!) > const Duration(seconds: 2)) {
+        _lastBackExitAttempt = now;
+        AppToast.show(context, 'Press back again to exit');
+        return;
+      }
+      _lastBackExitAttempt = null;
       SystemNavigator.pop();
     }
   }

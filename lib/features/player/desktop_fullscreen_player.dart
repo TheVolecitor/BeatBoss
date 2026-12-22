@@ -113,7 +113,6 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
               player.previousTrack();
               return KeyEventResult.handled;
             case LogicalKeyboardKey.escape:
-            case LogicalKeyboardKey.goBack:
               if (mounted && Navigator.of(context).canPop()) {
                 Navigator.of(context).pop();
               }

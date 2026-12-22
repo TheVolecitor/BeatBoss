@@ -210,8 +210,7 @@ class _MixScreenState extends State<MixScreen> {
       canRequestFocus: false,
       onKeyEvent: (_, event) {
         if (event is KeyDownEvent &&
-            (event.logicalKey == LogicalKeyboardKey.escape ||
-                event.logicalKey == LogicalKeyboardKey.goBack)) {
+            event.logicalKey == LogicalKeyboardKey.escape) {
           Navigator.of(context).maybePop();
           return KeyEventResult.handled;
         }

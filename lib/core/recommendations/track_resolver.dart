@@ -33,7 +33,7 @@ Track trackFromAddon(AddonTrack at) {
 class TrackResolver {
   static const _boxName = 'rec_resolve';
   static const _hitTtl = Duration(days: 7);
-  static const _missTtl = Duration(days: 1);
+  static const _missTtl = Duration(hours: 2);
   static const _coverTtl = Duration(hours: 6);
   static const _maxConcurrentSearches = 4;
 

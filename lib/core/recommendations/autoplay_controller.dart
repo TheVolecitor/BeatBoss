@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import '../models/models.dart';
+import '../services/diagnostic_log_service.dart';
 import '../services/history_service.dart';
 import 'rec_models.dart';
 import 'recommendation_service.dart';
@@ -57,9 +58,12 @@ class AutoplayController {
       return await _nextBatch(seeds, queue, want).timeout(_timeout);
     } on TimeoutException {
       print('[Autoplay] timed out after ${_timeout.inSeconds}s');
+      DiagnosticLogService.logWarning(
+          '[Autoplay] timed out after ${_timeout.inSeconds}s');
       return const [];
     } catch (e) {
       print('[Autoplay] error: $e');
+      DiagnosticLogService.logError('[Autoplay] error: $e');
       return const [];
     }
   }
@@ -87,7 +91,7 @@ class AutoplayController {
 
     // Aim above `want`: some candidates won't be found in the addon.
     final target = want * 3;
-    final provider = recs.active;
+    final provider = recs.autoplayProvider;
 
     // 1. Songs similar to the seed.
     final similar = await recs.similarTo(seed, limit: 50);
@@ -100,7 +104,7 @@ class AutoplayController {
       final artists = await recs.similarArtistsOf(seed.artist, limit: 5);
       for (final artist in artists.take(3)) {
         if (!recs.sourceEnabled) break;
-        final top = await provider.artistTopTracks(artist.name, limit: 10);
+        final top = await recs.topTracksOf(artist.name, limit: 10);
         pool = filterCandidates([...pool, ...top], exclude);
         if (pool.length >= target) break;
       }
@@ -143,9 +147,22 @@ class AutoplayController {
       }
     }
 
-    if (result.isEmpty && pool.isEmpty) return const [];
-    print('[Autoplay] found ${result.length} playable songs '
-        'after searching for $tried (active addon: ${recs.resolver.activeAddonId})');
+    if (result.isEmpty && pool.isEmpty) {
+      DiagnosticLogService.logWarning(
+        '[Autoplay] 0 candidates for "${seed.title}" by ${seed.artist} '
+        '(provider=${provider.id}, addon=${recs.resolver.activeAddonId})',
+      );
+      return const [];
+    }
+    final msg =
+        '[Autoplay] found ${result.length} playable from ${pool.length} candidates '
+        '(searched $tried, provider=${provider.id}, addon=${recs.resolver.activeAddonId})';
+    print(msg);
+    if (result.isEmpty) {
+      DiagnosticLogService.logWarning(msg);
+    } else {
+      DiagnosticLogService.logInfo(msg);
+    }
     return result;
   }
 }

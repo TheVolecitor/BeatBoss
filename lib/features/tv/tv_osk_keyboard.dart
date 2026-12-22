@@ -267,6 +267,11 @@ class _TvOskKeyboardState extends State<TvOskKeyboard> {
       AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.delete_left,
       _ => Icons.backspace_outlined,
     };
+    final clearIcon = switch (widget.uiStyle) {
+      AppUiStyle.aurora => Broken.trash,
+      AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.trash,
+      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.delete_outline_rounded,
+    };
     final searchIcon = switch (widget.uiStyle) {
       AppUiStyle.aurora => Broken.search_normal_1,
       AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.search,
@@ -367,42 +372,14 @@ class _TvOskKeyboardState extends State<TvOskKeyboard> {
                 flex: 18,
                 isAction: true,
                 onTap: widget.onClear,
-                child: Text(
-                  widget.uiStyle == AppUiStyle.monolith ? 'CLEAR' : 'Clear',
-                  style: TextStyle(
-                    fontFamily: _fontFamily,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: widget.uiStyle == AppUiStyle.monolith ? 0.6 : 0,
-                    color: actionFg,
-                  ),
-                ),
+                child: Icon(clearIcon, size: 18, color: actionFg),
               ),
               _buildKey(
                 scheme: scheme,
                 flex: 24,
                 isPrimary: true,
                 onTap: widget.onSubmit,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(searchIcon, size: 15, color: primaryFg),
-                    const SizedBox(width: 5),
-                    Text(
-                      widget.uiStyle == AppUiStyle.monolith
-                          ? 'SEARCH'
-                          : 'Search',
-                      style: TextStyle(
-                        fontFamily: _fontFamily,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing:
-                            widget.uiStyle == AppUiStyle.monolith ? 0.6 : 0,
-                        color: primaryFg,
-                      ),
-                    ),
-                  ],
-                ),
+                child: Icon(searchIcon, size: 19, color: primaryFg),
               ),
             ],
           ),

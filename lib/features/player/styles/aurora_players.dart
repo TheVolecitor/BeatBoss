@@ -1132,9 +1132,7 @@ class _AuroraDesktopFullscreenPlayerState
           player.togglePlayPause();
           return KeyEventResult.handled;
         }
-        if (event.logicalKey == LogicalKeyboardKey.escape ||
-            (DeviceSpec.isTv &&
-                event.logicalKey == LogicalKeyboardKey.goBack)) {
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
           Navigator.of(context).maybePop();
           return KeyEventResult.handled;
         }
