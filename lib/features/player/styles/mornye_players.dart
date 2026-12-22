@@ -1203,8 +1203,11 @@ class _MornyeDesktopFullscreenPlayerState
                       24, 24 + MediaQuery.viewPaddingOf(context).top, 24, 24),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final proportion =
+                      final rawProp =
                           _dragProportion ?? settings.fullscreenLeftPaneProportion;
+                      final proportion = DeviceSpec.isTv
+                          ? rawProp.clamp(0.44, 0.56)
+                          : rawProp;
                       return Row(
                         children: [
                           SizedBox(
@@ -1593,7 +1596,9 @@ class _MornyeDesktopFullscreenPlayerState
                               ),
                             ),
                             const SizedBox(height: 16),
-                            Row(
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 TvFocusable(
@@ -1669,6 +1674,7 @@ class _MornyeDesktopFullscreenPlayerState
                                   ),
                                 ),
                               ],
+                            ),
                             ),
                             if (DeviceSpec.isTv) ...[
                               const SizedBox(height: 14),

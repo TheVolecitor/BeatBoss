@@ -311,7 +311,7 @@ class SettingsScreen extends StatelessWidget {
                         activeThumbColor: AppTheme.primaryGreen,
                       ),
                     ),
-                  if (!kIsWeb && PlatformHelper.isAndroid)
+                  if (!kIsWeb && PlatformHelper.isAndroid && !DeviceSpec.isTv)
                     _SettingsNavRow(
                       icon: Icons.widgets_outlined,
                       title: strings.homeScreenWidget,
@@ -1037,8 +1037,7 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
         canRequestFocus: false,
         onKeyEvent: (_, event) {
           if (event is KeyDownEvent &&
-              (event.logicalKey == LogicalKeyboardKey.escape ||
-                  event.logicalKey == LogicalKeyboardKey.goBack) &&
+              event.logicalKey == LogicalKeyboardKey.escape &&
               Navigator.canPop(context)) {
             Navigator.of(context).maybePop();
             return KeyEventResult.handled;

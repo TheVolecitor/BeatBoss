@@ -26,6 +26,7 @@ class AudioPlayerService with ChangeNotifier {
   // Local state mirrored from Handler
   Track? _currentTrack;
   bool _isPlaying = false;
+  bool _hasPlaybackStarted = false;
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
   Duration _bufferedPosition = Duration.zero; // Added
@@ -262,6 +263,7 @@ class AudioPlayerService with ChangeNotifier {
 
       if (_isPlaying != state.playing) {
         _isPlaying = state.playing;
+        if (_isPlaying) _hasPlaybackStarted = true;
         _updateDiscordPresence(debounced: true);
       }
 
@@ -845,7 +847,7 @@ class AudioPlayerService with ChangeNotifier {
       _discordRpcService.clearPresence();
       return;
     }
-    if (_currentTrack == null) {
+    if (_currentTrack == null || !_hasPlaybackStarted) {
       _discordRpcService.clearPresence();
       return;
     }

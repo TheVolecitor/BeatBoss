@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/settings_service.dart';
@@ -92,7 +93,9 @@ class _TvFocusReticleOverlayState extends State<TvFocusReticleOverlay> {
         w is ChoiceChip ||
         w is FilterChip ||
         w is ActionChip ||
-        w is Chip) {
+        w is Chip ||
+        w is GlassIconButton ||
+        w is GlassButton) {
       return true;
     }
     return ctx.findAncestorWidgetOfExactType<IconButton>() != null ||
@@ -103,7 +106,36 @@ class _TvFocusReticleOverlayState extends State<TvFocusReticleOverlay> {
         ctx.findAncestorWidgetOfExactType<FilledButton>() != null ||
         ctx.findAncestorWidgetOfExactType<OutlinedButton>() != null ||
         ctx.findAncestorWidgetOfExactType<PopupMenuButton>() != null ||
-        ctx.findAncestorWidgetOfExactType<DropdownButton>() != null;
+        ctx.findAncestorWidgetOfExactType<DropdownButton>() != null ||
+        ctx.findAncestorWidgetOfExactType<GlassIconButton>() != null ||
+        ctx.findAncestorWidgetOfExactType<GlassButton>() != null;
+  }
+
+  Rect? _resolveTileRect(BuildContext ctx) {
+    // When a ListTile or GlassListTile hosts an internal Focus/InkWell whose
+    // RenderBox is inset or overflows, snap the reticle to the outer tile box.
+    Rect? boxRectFor(Element? el) {
+      final ro = el?.renderObject;
+      if (ro is RenderBox && ro.attached && ro.hasSize) {
+        return ro.localToGlobal(Offset.zero) & ro.size;
+      }
+      return null;
+    }
+
+    final glassTile = ctx.findAncestorWidgetOfExactType<GlassListTile>();
+    if (glassTile != null) {
+      Element? found;
+      ctx.visitAncestorElements((el) {
+        if (el.widget == glassTile) {
+          found = el;
+          return false;
+        }
+        return true;
+      });
+      final r = boxRectFor(found);
+      if (r != null) return r;
+    }
+    return null;
   }
 
   BorderRadius? _detectBorderRadius(BuildContext ctx, AppUiStyle style) {
@@ -203,8 +235,16 @@ class _TvFocusReticleOverlayState extends State<TvFocusReticleOverlay> {
     final isSlider = targetWidget is Slider ||
         ctx.findAncestorWidgetOfExactType<Slider>() != null;
     final style = context.read<SettingsService>().uiStyle;
-    final rect = node.rect;
     final screen = MediaQuery.maybeOf(context)?.size;
+    var rect = _resolveTileRect(ctx) ?? node.rect;
+    if (screen != null && rect.right > screen.width) {
+      rect = Rect.fromLTRB(
+        rect.left.clamp(0.0, screen.width),
+        rect.top,
+        screen.width,
+        rect.bottom,
+      );
+    }
 
     final isContainer = screen != null &&
         (rect.height >= screen.height * 0.55 && rect.width >= 60 ||
@@ -218,10 +258,13 @@ class _TvFocusReticleOverlayState extends State<TvFocusReticleOverlay> {
     }
 
     final isButton = !isEditable && _isButtonControl(ctx);
-    final isCircular = isButton &&
-        ((rect.width - rect.height).abs() <= 12 &&
-            rect.width <= 64 &&
-            rect.height <= 64);
+    final isGlassIcon = targetWidget is GlassIconButton ||
+        ctx.findAncestorWidgetOfExactType<GlassIconButton>() != null;
+    final isCircular = isGlassIcon ||
+        (isButton &&
+            ((rect.width - rect.height).abs() <= 12 &&
+                rect.width <= 64 &&
+                rect.height <= 64));
     // Hug the exact target bounds cleanly without poking outside or pinching corners.
     final nextRect = rect;
     final nextRadius = isButton

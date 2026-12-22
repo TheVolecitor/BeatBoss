@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/services/settings_service.dart';
@@ -117,7 +118,7 @@ class _TvFocusableState extends State<TvFocusable> {
   }
 
   bool _isCircularChild(Widget w) {
-    if (w is IconButton) return true;
+    if (w is IconButton || w is GlassIconButton) return true;
     if (w is DecoratedBox && w.decoration is BoxDecoration) {
       if ((w.decoration as BoxDecoration).shape == BoxShape.circle) return true;
     }
@@ -204,7 +205,7 @@ class _TvFocusableState extends State<TvFocusable> {
       },
       child: AnimatedScale(
         // Avoid scaling bordered full-width rows past their ListView/SliverList clip bounds.
-        scale: _focused ? (widget.showBorder ? 1.0 : 1.06) : 1.0,
+        scale: _focused ? (widget.showBorder ? 1.0 : 1.03) : 1.0,
         duration: _animDuration,
         curve: Curves.easeOutCubic,
         child: widget.showBorder

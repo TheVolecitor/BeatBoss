@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -1204,10 +1205,14 @@ class _LiquidDesktopFullscreenPlayerState
                             builder: (context, constraints) {
                               final isCompact = _sidePane != null;
                               final artSize = isCompact
-                                  ? (constraints.maxHeight * 0.46)
-                                      .clamp(160.0, 320.0)
-                                  : (constraints.maxHeight * 0.68)
-                                      .clamp(180.0, 420.0);
+                                  ? math
+                                      .min(constraints.maxHeight * 0.40,
+                                          constraints.maxWidth * 0.56)
+                                      .clamp(120.0, 280.0)
+                                  : math
+                                      .min(constraints.maxHeight * 0.64,
+                                          constraints.maxWidth * 0.72)
+                                      .clamp(160.0, 400.0);
 
                               final artWidget = ClipRRect(
                                 borderRadius: BorderRadius.circular(

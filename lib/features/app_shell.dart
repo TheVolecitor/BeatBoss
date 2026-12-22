@@ -203,6 +203,11 @@ class _AppShellState extends State<AppShell> {
       setState(() {
         _selectedIndex = 0;
       });
+      return;
+    }
+
+    if (PlatformHelper.isAndroid) {
+      SystemNavigator.pop();
     }
   }
 
@@ -286,7 +291,6 @@ class _AppShellState extends State<AppShell> {
               player.previousTrack();
               return KeyEventResult.handled;
             case LogicalKeyboardKey.escape:
-            case LogicalKeyboardKey.goBack:
               _handleBack();
               return KeyEventResult.handled;
           }
