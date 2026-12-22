@@ -107,7 +107,7 @@ class SearchScreenState extends State<SearchScreen> {
     setState(() => _showSuggestions = true);
     _suggestTimer?.cancel();
     final seq = ++_suggestSeq;
-    _suggestTimer = Timer(const Duration(milliseconds: 500), () async {
+    _suggestTimer = Timer(const Duration(milliseconds: 250), () async {
       final list = await _ytm.getSearchSuggestions(trimmed);
       if (!mounted || seq != _suggestSeq) return;
       if (_searchController.text.trim() != trimmed) return;

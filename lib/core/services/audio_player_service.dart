@@ -831,7 +831,6 @@ class AudioPlayerService with ChangeNotifier {
   void _updateDiscordPresence({bool debounced = false}) {
     if (debounced) {
       _discordDebounceTimer?.cancel();
-    _sleepTimer?.cancel();
       _discordDebounceTimer = Timer(const Duration(milliseconds: 500), () {
         _performDiscordUpdate();
       });

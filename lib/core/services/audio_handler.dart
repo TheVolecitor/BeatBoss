@@ -588,7 +588,9 @@ class AppAudioHandler {
             strength: _settingsService.hrirCrossfeed,
           ),
         if (hrirMakeupGainDb.abs() > 0.05)
-          RawAudioEffect('volume=${hrirMakeupGainDb.toStringAsFixed(2)}dB'),
+          RawAudioEffect(
+            'lavfi=[volume=${hrirMakeupGainDb.toStringAsFixed(2)}dB]',
+          ),
         const AlimiterEffect(enabled: true, limit: 0.95),
       ],
       if (_settingsService.loudnessNormalization || autoLoudnormForSpatial)
