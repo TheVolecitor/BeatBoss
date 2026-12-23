@@ -240,7 +240,7 @@ void StartInstallThread() {
       std::wstring selfDir(selfPath);
       size_t slash = selfDir.find_last_of(L"\\/");
       if (slash != std::wstring::npos) {
-        setupExe = selfDir.substr(0, slash + 1) + L"BeatBoss-win64-2.0.8.exe";
+        setupExe = selfDir.substr(0, slash + 1) + L"BeatBoss-win64-2.0.9.exe";
       }
     }
 
@@ -382,7 +382,7 @@ void Render(HDC hdc) {
   }
 
   g.DrawString(L"BeatBoss", -1, &heroTitle, R(0, 142, kLeftW, 30), &cfmt, &white);
-  g.DrawString(L"v2.0.8  \u00B7  Windows x64", -1, &smallFont,
+  g.DrawString(L"v2.0.9  \u00B7  Windows x64", -1, &smallFont,
                R(0, 172, kLeftW, 20), &cfmt, &muted);
   g.DrawString(L"Your Music.\nYour Rules.", -1, &taglineFont,
                R(0, 272, kLeftW, 64), &cfmt, &white);
@@ -518,7 +518,7 @@ void Render(HDC hdc) {
                  -1, &smallFont, PointF(kRX, 192), &muted);
   } else if (g_state.stage == Stage::Finished) {
     g.DrawString(L"Ready to play", -1, &headFont, PointF(kRX, 54), &white);
-    g.DrawString(L"BeatBoss 2.0.8 has been installed.", -1, &subFont,
+    g.DrawString(L"BeatBoss 2.0.9 has been installed.", -1, &subFont,
                  PointF(kRX, 86), &softGreen);
     g.DrawString(g_state.installDir.c_str(), -1, &smallFont,
                  PointF(kRX, 146), &muted);
@@ -734,7 +734,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int) {
   int sy = (::GetSystemMetrics(SM_CYSCREEN) - physH) / 2;
 
   HWND hwnd = ::CreateWindowExW(
-      WS_EX_APPWINDOW, wc.lpszClassName, L"BeatBoss 2.0.8 Setup",
+      WS_EX_APPWINDOW, wc.lpszClassName, L"BeatBoss 2.0.9 Setup",
       WS_POPUP | WS_VISIBLE | WS_MINIMIZEBOX,
       sx, sy, physW, physH, nullptr, nullptr, hInst, nullptr);
   g_state.hwnd = hwnd;
