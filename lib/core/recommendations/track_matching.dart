@@ -29,12 +29,12 @@ String normalizeForMatch(String s) {
 // ones, so lookups try cleaned-up variants too.
 
 final _titleDashSuffix = RegExp(
-  r'\s*[-–-|]\s*(?:\d{4}\s+)?(official|lyrics?|audio|video|remaster(ed)?|live|hd|4k|mv|visuali[sz]er|music video)\b.*$',
+  r'\s*[\-–—|]\s*(?:\d{4}\s+)?(official|lyrics?|audio|video|remaster(ed)?|live|hd|4k|mv|visuali[sz]er|music video)\b.*$',
   caseSensitive: false,
 );
 final _titleFeat =
     RegExp(r'\s+(feat\.?|ft\.?|featuring)\s+.*$', caseSensitive: false);
-final _artistTopic = RegExp(r'\s*[-–-]\s*topic$', caseSensitive: false);
+final _artistTopic = RegExp(r'\s*[\-–—]\s*topic$', caseSensitive: false);
 final _artistVevo = RegExp(r'\s*vevo$', caseSensitive: false);
 final _artistSplit = RegExp(
   r'\s*(?:,|;|&)\s*|\s+(?:feat\.?|ft\.?|featuring|x|with)\s+',
@@ -51,7 +51,7 @@ String cleanTitleForLookup(String title, [List<String> artists = const []]) {
   for (final artist in artists) {
     if (artist.trim().isEmpty) continue;
     t = t.replaceFirst(
-      RegExp('^\\s*${RegExp.escape(artist.trim())}\\s*[-–-:]\\s*',
+      RegExp('^\\s*${RegExp.escape(artist.trim())}\\s*[\\-–—:]\\s*',
           caseSensitive: false),
       '',
     );
