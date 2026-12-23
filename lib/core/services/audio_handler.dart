@@ -589,7 +589,7 @@ class AppAudioHandler {
           ),
         if (hrirMakeupGainDb.abs() > 0.05)
           RawAudioEffect(
-            'lavfi=[volume=${hrirMakeupGainDb.toStringAsFixed(2)}dB]',
+            'lavfi=[volume=volume=${math.pow(10.0, hrirMakeupGainDb / 20.0).toStringAsFixed(4)}]',
           ),
         const AlimiterEffect(enabled: true, limit: 0.95),
       ],

@@ -54,8 +54,9 @@ class AppUpdateInfo {
 }
 
 class UpdateService extends ChangeNotifier {
-  static const bool isFdroid = bool.fromEnvironment('FDROID', defaultValue: false);
-  static const String currentVersion = '2.0.8';
+  static const bool isFdroid =
+      bool.fromEnvironment('FDROID', defaultValue: false);
+  static const String currentVersion = '2.0.9';
   static const String manifestUrl =
       'https://beatboss.thevolecitor.qzz.io/version.js';
 
@@ -77,7 +78,8 @@ class UpdateService extends ChangeNotifier {
   List<String> _supportedAbis = const [];
 
   Future<void> _loadSupportedAbis() async {
-    if (kIsWeb || !PlatformHelper.isAndroid || _supportedAbis.isNotEmpty) return;
+    if (kIsWeb || !PlatformHelper.isAndroid || _supportedAbis.isNotEmpty)
+      return;
     try {
       final list = await _androidUpdaterChannel
           .invokeListMethod<String>('getSupportedAbis');
@@ -303,7 +305,8 @@ class UpdateService extends ChangeNotifier {
         onReceiveProgress: (received, total) {
           _downloadedBytes = received;
           _totalBytes = total;
-          _downloadProgress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+          _downloadProgress =
+              total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
           notifyListeners();
         },
       );
@@ -395,9 +398,9 @@ class UpdateService extends ChangeNotifier {
             json['changelog'] as String? ??
             json['releaseNotes'] as String?)
         ?.trim();
-    final publishedAt = (json['publishedAt'] as String? ??
-            json['published_at'] as String?)
-        ?.trim();
+    final publishedAt =
+        (json['publishedAt'] as String? ?? json['published_at'] as String?)
+            ?.trim();
 
     final parsedTargets = <UpdateTarget>[];
     final rawDownloads = json['downloads'];
@@ -595,18 +598,18 @@ class UpdateService extends ChangeNotifier {
       for (final abi in _supportedAbis) {
         final key = 'android-$abi';
         final match = androidTargets.where((t) => t.platform == key).toList();
-        if (match.isNotEmpty) return match;
+        if (match.isNotEmpty) return [match.first];
       }
 
-      // Fallback: universal APK, then generic android target, then all.
+      // Fallback: universal APK, then generic android target, then first.
       final universal = androidTargets
           .where((t) => t.platform == 'android-universal')
           .toList();
-      if (universal.isNotEmpty) return universal;
+      if (universal.isNotEmpty) return [universal.first];
       final generic =
           androidTargets.where((t) => t.platform == 'android').toList();
-      if (generic.isNotEmpty) return generic;
-      return androidTargets;
+      if (generic.isNotEmpty) return [generic.first];
+      return [androidTargets.first];
     }
     if (PlatformHelper.isWindows) {
       return all.where((t) => t.platform == 'windows').toList();
@@ -628,4 +631,3 @@ class UpdateService extends ChangeNotifier {
     return const [];
   }
 }
-
