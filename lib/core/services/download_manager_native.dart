@@ -707,22 +707,7 @@ Future<bool> downloadDashTrack({
       notifyCallback();
     }
 
-    // 3. Remux fragmented MP4 to raw FLAC
-    print('[Download] Remuxing fragmented MP4 to raw FLAC stream...');
-    final audioBuilder = BytesBuilder(copy: false);
-    for (int i = 0; i < segmentBuffers.length; i++) {
-      final buf = segmentBuffers[i];
-      if (buf == null) continue;
-      final mdata = DashUtils.extractBoxData(buf, 'mdat');
-      if (mdata != null) {
-        audioBuilder.add(mdata);
-      }
-    }
-    final rawAudio = audioBuilder.takeBytes();
-
-    final flacBuilder = BytesBuilder(copy: false);
-    flacBuilder.add(Uint8List.fromList([0x66, 0x4C, 0x61, 0x43])); // fLaC Magic
-
+    // 3. Detect FLAC-in-fMP4 (dfLa box in init segment) vs AAC/MP4 fMP4
     Uint8List? flacMetadata;
     if (initBuffer != null) {
       final raw = DashUtils.extractBoxData(initBuffer, 'dfLa');
@@ -731,16 +716,41 @@ Future<bool> downloadDashTrack({
       }
     }
 
+    final Uint8List finalBytes;
+    final String extension;
     if (flacMetadata != null) {
-      final mutableMeta = Uint8List.fromList(flacMetadata);
-      flacBuilder.add(mutableMeta);
-    }
-    flacBuilder.add(rawAudio);
+      print('[Download] Remuxing fragmented MP4 to raw FLAC stream...');
+      final audioBuilder = BytesBuilder(copy: false);
+      for (int i = 0; i < segmentBuffers.length; i++) {
+        final buf = segmentBuffers[i];
+        if (buf == null) continue;
+        final mdata = DashUtils.extractBoxData(buf, 'mdat');
+        if (mdata != null) {
+          audioBuilder.add(mdata);
+        }
+      }
+      final rawAudio = audioBuilder.takeBytes();
 
-    final finalBytes = flacBuilder.takeBytes();
+      final flacBuilder = BytesBuilder(copy: false);
+      flacBuilder.add(Uint8List.fromList([0x66, 0x4C, 0x61, 0x43])); // fLaC Magic
+      flacBuilder.add(Uint8List.fromList(flacMetadata));
+      flacBuilder.add(rawAudio);
+      finalBytes = flacBuilder.takeBytes();
+      extension = '.flac';
+    } else {
+      print('[Download] Saving fragmented MP4 DASH stream as .m4a...');
+      final mp4Builder = BytesBuilder(copy: false);
+      if (initBuffer != null) mp4Builder.add(initBuffer);
+      for (int i = 0; i < segmentBuffers.length; i++) {
+        final buf = segmentBuffers[i];
+        if (buf != null) mp4Builder.add(buf);
+      }
+      finalBytes = mp4Builder.takeBytes();
+      extension = '.m4a';
+    }
 
     // 4. Save to file
-    final finalPath = '$downloadDir${Platform.pathSeparator}$safeName.flac';
+    final finalPath = '$downloadDir${Platform.pathSeparator}$safeName$extension';
     final file = File(finalPath);
     await file.writeAsBytes(finalBytes);
 
