@@ -570,7 +570,7 @@ class AppAudioHandler {
         path: hrirPath,
         channels: _settingsService.hrirChannels,
         sampleRate: _settingsService.hrirSampleRate,
-        gainDb: 0.0,
+        gainDb: hrirMakeupGainDb,
       );
     }
     _lastHrirActive = hrirFilter != null;
@@ -586,10 +586,6 @@ class AppAudioHandler {
           CrossfeedEffect(
             enabled: true,
             strength: _settingsService.hrirCrossfeed,
-          ),
-        if (hrirMakeupGainDb.abs() > 0.05)
-          RawAudioEffect(
-            'lavfi=[volume=volume=${math.pow(10.0, hrirMakeupGainDb / 20.0).toStringAsFixed(4)}]',
           ),
         const AlimiterEffect(enabled: true, limit: 0.95),
       ],
