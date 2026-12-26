@@ -908,7 +908,7 @@ class _MonolithExpandedPlayerSheet extends StatelessWidget {
         final glowColor = artScheme.primary;
         final routePad = MediaQuery.viewPaddingOf(context);
         final effectiveTop =
-            (topInset > 0 ? topInset : routePad.top) + 22.0;
+            (topInset > 0 ? topInset : routePad.top) + 6.0;
         final effectiveBottom =
             (bottomInset > 0 ? bottomInset : routePad.bottom) + 14.0;
         return Scaffold(
@@ -920,7 +920,7 @@ class _MonolithExpandedPlayerSheet extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.fromLTRB(
                 20,
-                effectiveTop.clamp(28.0, 108.0),
+                effectiveTop.clamp(12.0, 108.0),
                 20,
                 effectiveBottom.clamp(16.0, 96.0),
               ),
@@ -1175,7 +1175,6 @@ class _MonolithExpandedPlayerSheet extends StatelessWidget {
                         (constraints.maxHeight - 330.0).clamp(200.0, 420.0);
                     final artSize = maxArtW < maxArtH ? maxArtW : maxArtH;
                     return Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     // Top capsule drag handle + Visualiser
                     Stack(
@@ -1213,6 +1212,10 @@ class _MonolithExpandedPlayerSheet extends StatelessWidget {
                           ),
                       ],
                     ),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
                     // Square Artwork with vibrant glow (same proportions as classic player)
                     ArtworkSwipeDeck(
                       trackKey: track.id,
@@ -1461,6 +1464,9 @@ class _MonolithExpandedPlayerSheet extends StatelessWidget {
                               size: 23, color: muted),
                         ),
                       ],
+                    ),
+                        ],
+                      ),
                     ),
                   ],
                 );

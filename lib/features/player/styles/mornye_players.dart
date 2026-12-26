@@ -672,7 +672,7 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
               padding: isLandscapeMobile
                   ? EdgeInsets.fromLTRB(20 + pad.left, 10 + pad.top,
                       20 + pad.right, 10 + pad.bottom)
-                  : EdgeInsets.fromLTRB(26, 12 + pad.top, 26, 18 + pad.bottom),
+                  : EdgeInsets.fromLTRB(26, 6 + pad.top, 26, 18 + pad.bottom),
               child: Builder(
                 builder: (context) {
                   final topBar = Row(
@@ -1083,7 +1083,6 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                   }
 
                   return Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       Column(
                         mainAxisSize: MainAxisSize.min,
@@ -1100,11 +1099,18 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                           topBar,
                         ],
                       ),
-                      artworkBox,
-                      titleRow,
-                      seekbarBox,
-                      transportRow,
-                      bottomRow,
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            artworkBox,
+                            titleRow,
+                            seekbarBox,
+                            transportRow,
+                            bottomRow,
+                          ],
+                        ),
+                      ),
                     ],
                   );
                 },

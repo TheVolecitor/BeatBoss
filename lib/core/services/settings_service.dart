@@ -140,6 +140,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keyDiscoveryProvider = 'discovery_provider';
   static const String _keySimpleSettingsMode = 'simple_settings_mode';
   static const String _keyUiScale = 'desktop_ui_scale';
+  static const String _keyHideDockOnScroll = 'hide_dock_on_scroll';
 
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
@@ -1598,6 +1599,16 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setUiScale(double value) async {
     await _box.put(_keyUiScale, value.clamp(0.0, 2.25));
+    notifyListeners();
+  }
+
+  /// Whether scrolling down hides the mobile bottom navigation dock, keeping
+  /// only the miniplayer visible. Enabled by default.
+  bool get hideDockOnScroll =>
+      (_box.get(_keyHideDockOnScroll, defaultValue: true) as bool?) ?? true;
+
+  Future<void> setHideDockOnScroll(bool value) async {
+    await _box.put(_keyHideDockOnScroll, value);
     notifyListeners();
   }
 }

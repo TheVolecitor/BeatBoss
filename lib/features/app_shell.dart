@@ -349,12 +349,15 @@ class _AppShellState extends State<AppShell> {
 
   void _resetLiquidDockIdleTimer() {
     _liquidDockIdleTimer?.cancel();
+    final settings = context.read<SettingsService>();
+    if (!settings.hideDockOnScroll) return;
     if (context.read<AudioPlayerService>().currentTrack == null) return;
     _liquidDockIdleTimer = Timer(const Duration(seconds: 5), () {
       if (!mounted) return;
-      final uiStyle = context.read<SettingsService>().uiStyle;
+      final s = context.read<SettingsService>();
       final hasTrack = context.read<AudioPlayerService>().currentTrack != null;
-      if (uiStyle == AppUiStyle.liquid &&
+      if (s.hideDockOnScroll &&
+          s.uiStyle == AppUiStyle.liquid &&
           hasTrack &&
           !_liquidDockMinimized.value) {
         _liquidDockMinimized.value = true;
@@ -364,9 +367,16 @@ class _AppShellState extends State<AppShell> {
 
   bool _handleMobileScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
-    final uiStyle = context.read<SettingsService>().uiStyle;
-    if (uiStyle != AppUiStyle.liquid) return false;
-    _resetLiquidDockIdleTimer();
+    final settings = context.read<SettingsService>();
+    if (!settings.hideDockOnScroll) {
+      if (_liquidDockMinimized.value) {
+        _liquidDockMinimized.value = false;
+      }
+      return false;
+    }
+    if (settings.uiStyle == AppUiStyle.liquid) {
+      _resetLiquidDockIdleTimer();
+    }
     if (notification is ScrollUpdateNotification &&
         notification.scrollDelta != null) {
       final delta = notification.scrollDelta!;
@@ -491,7 +501,13 @@ class _AppShellState extends State<AppShell> {
                     // TV mode uses the top pill nav bar "Now Playing" button instead)
                     if (!DeviceSpec.isTv &&
                         !(isMobile && settings.uiStyle == AppUiStyle.liquid))
-                      PlayerBar(avoidBottomInset: !isMobile),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _liquidDockMinimized,
+                        builder: (context, dockHidden, _) => PlayerBar(
+                          avoidBottomInset: !isMobile ||
+                              (settings.hideDockOnScroll && dockHidden),
+                        ),
+                      ),
                   ],
                 ),
                 // Overlay for Background Imports
@@ -509,10 +525,31 @@ class _AppShellState extends State<AppShell> {
                   ),
               ],
             ),
-            // Bottom nav for non-Liquid mobile only
+            // Bottom nav for non-Liquid mobile only (collapses on scroll when enabled)
             bottomNavigationBar:
                 (isMobile && settings.uiStyle != AppUiStyle.liquid)
-                    ? _buildBottomNav(isDark)
+                    ? ValueListenableBuilder<bool>(
+                        valueListenable: _liquidDockMinimized,
+                        builder: (context, dockHidden, _) {
+                          final hidden =
+                              settings.hideDockOnScroll && dockHidden;
+                          final nav = _buildBottomNav(isDark);
+                          if (nav == null) return const SizedBox.shrink();
+                          return ClipRect(
+                            child: AnimatedAlign(
+                              alignment: Alignment.topCenter,
+                              heightFactor: hidden ? 0.0 : 1.0,
+                              duration: const Duration(milliseconds: 320),
+                              curve: Curves.easeInOutCubicEmphasized,
+                              child: AnimatedOpacity(
+                                opacity: hidden ? 0.0 : 1.0,
+                                duration: const Duration(milliseconds: 220),
+                                child: nav,
+                              ),
+                            ),
+                          );
+                        },
+                      )
                     : null,
           ),
         ),
@@ -1446,10 +1483,14 @@ class _AppShellState extends State<AppShell> {
     final expandedHeight = hasTrack ? 128.0 : 62.0;
     const minimizedHeight = 58.0;
 
+    final hideDockOnScroll =
+        context.select<SettingsService, bool>((s) => s.hideDockOnScroll);
+
     return ValueListenableBuilder<bool>(
       valueListenable: _liquidDockMinimized,
       builder: (context, isMinimized, _) => TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: isMinimized ? 1.0 : 0.0),
+        tween: Tween<double>(
+            end: (hideDockOnScroll && isMinimized) ? 1.0 : 0.0),
         duration: const Duration(milliseconds: 360),
         curve: Curves.easeInOutCubicEmphasized,
         builder: (context, t, _) {

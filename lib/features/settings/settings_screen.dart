@@ -1386,6 +1386,18 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                 ),
               ),
             ListTile(
+              leading: const Icon(Icons.dock_outlined),
+              title: const Text('Hide dock when scrolling'),
+              subtitle: const Text(
+                'Collapse the bottom navigation dock while scrolling, keeping only the miniplayer',
+              ),
+              trailing: _ThemedSwitch(
+                value: settings.hideDockOnScroll,
+                onChanged: (v) => settings.setHideDockOnScroll(v),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            ListTile(
               leading: const Icon(Icons.palette_outlined),
               title: Text(s.accentColor),
               subtitle: Padding(

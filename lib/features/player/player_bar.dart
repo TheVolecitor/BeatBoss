@@ -1278,11 +1278,11 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                   );
 
                   final detailsColumn = Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       // Top row: visualiser button + drag handle + 3-dot menu
                       Padding(
-                        padding: const EdgeInsets.only(top: 6),
+                        padding: EdgeInsets.zero,
                         child: Row(
                         children: [
                           if (!kIsWeb)
@@ -1899,7 +1899,7 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                               child: Padding(
                                 padding: EdgeInsets.fromLTRB(
                                     20,
-                                    10 + viewPadding.top,
+                                    4 + viewPadding.top,
                                     20,
                                     12 + viewPadding.bottom),
                                 child: detailsColumn,

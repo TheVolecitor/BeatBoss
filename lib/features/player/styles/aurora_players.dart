@@ -1042,7 +1042,7 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
             padding: isLandscapeMobile
                 ? EdgeInsets.fromLTRB(
                     20 + pad.left, 10 + pad.top, 20 + pad.right, 10 + pad.bottom)
-                : EdgeInsets.fromLTRB(22, 12 + pad.top, 22, 16 + pad.bottom),
+                : EdgeInsets.fromLTRB(22, 6 + pad.top, 22, 16 + pad.bottom),
             child: isLandscapeMobile
                 ? Row(
                     children: [
@@ -1071,14 +1071,20 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
                     ],
                   )
                 : Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       topBar,
-                      artworkBox,
-                      titleRow,
-                      seekbarBox,
-                      transportRow,
-                      bottomRow,
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            artworkBox,
+                            titleRow,
+                            seekbarBox,
+                            transportRow,
+                            bottomRow,
+                          ],
+                        ),
+                      ),
                     ],
                   ),
           );
