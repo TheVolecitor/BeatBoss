@@ -721,6 +721,8 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
                 onSelected: (value) {
                   if (value == 'add_library') {
                     showAddTracksToLibrarySheet(context, [track]);
+                  } else if (value == 'share') {
+                    shareCurrentTrack(context, track);
                   } else if (value == 'artist') {
                     openArtistForTrack(context, track);
                   } else if (value == 'download') {
@@ -749,6 +751,16 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
                           const Icon(Broken.music_playlist, size: 18),
                           const SizedBox(width: 10),
                           Text(s.addToLibrary),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'share',
+                      child: Row(
+                        children: [
+                          Icon(Icons.share_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Text('Share'),
                         ],
                       ),
                     ),
@@ -1390,7 +1402,9 @@ class _AuroraDesktopFullscreenPlayerState
                                     icon: Icon(Icons.more_vert_rounded,
                                         color: muted),
                                   onSelected: (value) {
-                                    if (value == 'artist') {
+                                    if (value == 'share') {
+                                      shareCurrentTrack(context, track);
+                                    } else if (value == 'artist') {
                                       openArtistForTrack(context, track);
                                     } else if (value == 'album') {
                                       openAlbumForTrack(context, track);
@@ -1414,6 +1428,16 @@ class _AuroraDesktopFullscreenPlayerState
                                     final s = AppStrings.of(ctx);
                                     final radioActive = player.radioSeed != null;
                                     return [
+                                      const PopupMenuItem(
+                                        value: 'share',
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.share_rounded, size: 18),
+                                            SizedBox(width: 10),
+                                            Text('Share'),
+                                          ],
+                                        ),
+                                      ),
                                       PopupMenuItem(
                                         value: 'artist',
                                         child: Row(

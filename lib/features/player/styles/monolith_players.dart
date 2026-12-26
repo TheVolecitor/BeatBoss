@@ -2417,6 +2417,9 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
           case 'stats':
             showAudioStatsDialog(context);
             break;
+          case 'share':
+            shareCurrentTrack(context, track);
+            break;
           case 'cast':
             openCastOutputSwitcher(context);
             break;
@@ -2462,6 +2465,16 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
                 const Icon(Icons.library_add_outlined, size: 18),
                 const SizedBox(width: 10),
                 Text(s.addToLibrary),
+              ],
+            ),
+          ),
+          const PopupMenuItem(
+            value: 'share',
+            child: Row(
+              children: [
+                Icon(Icons.share_rounded, size: 18),
+                SizedBox(width: 10),
+                Text('Share'),
               ],
             ),
           ),

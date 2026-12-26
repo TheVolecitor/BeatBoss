@@ -224,6 +224,10 @@ class ShareService {
       options.add((id: discId, name: _resolveAddonName(addonService, discId)));
     }
     for (final a in addonService.installedAddons) {
+      if (!addonService.isAddonEnabled(a.id)) continue;
+      if (!a.supportsSearch && !a.supportsStream && !a.supportsCatalog) {
+        continue;
+      }
       if (!options.any((o) => o.id == a.id)) {
         options.add((id: a.id, name: a.name));
       }

@@ -1320,6 +1320,8 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                             onSelected: (value) {
                               if (value == 'add_library') {
                                 showAddTracksToLibrarySheet(context, [track]);
+                              } else if (value == 'share') {
+                                shareCurrentTrack(context, track);
                               } else if (value == 'artist') {
                                 _openArtist(context, track);
                               } else if (value == 'album') {
@@ -1353,6 +1355,16 @@ class _ExpandedMobilePlayer extends StatelessWidget {
                                         size: 18),
                                     const SizedBox(width: 10),
                                     Text(s.addToLibrary),
+                                  ],
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'share',
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.share_rounded, size: 18),
+                                    SizedBox(width: 10),
+                                    Text('Share'),
                                   ],
                                 ),
                               ),

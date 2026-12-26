@@ -7,6 +7,7 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/models/models.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/download_manager_service.dart';
+import '../../core/services/share_service.dart';
 import '../../core/utils/app_toast.dart';
 import '../../core/utils/platform_helper.dart';
 import '../queue/queue_widgets.dart';
@@ -152,4 +153,19 @@ class RadioButton extends StatelessWidget {
           toggleRadio(context, context.read<AudioPlayerService>(), track),
     );
   }
+}
+
+/// Opens the Share dialog for [track] from any player screen.
+Future<void> shareCurrentTrack(BuildContext context, Track track) {
+  return ShareService.shareEntity(
+    context,
+    type: ShareEntityType.track,
+    id: track.id.toString(),
+    title: track.title,
+    artist: track.artist,
+    album: track.albumTitle,
+    artworkUrl: track.albumCover,
+    durationSeconds: track.duration,
+    sourceAddonId: track.addonId,
+  );
 }

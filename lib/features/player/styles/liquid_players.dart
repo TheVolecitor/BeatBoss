@@ -1945,6 +1945,11 @@ class _LiquidPlayerMenuButton extends StatelessWidget {
           icon: const Icon(CupertinoIcons.plus_square),
           onTap: () => showAddTracksToLibrarySheet(context, [track]),
         ),
+        GlassMenuItem(
+          title: 'Share',
+          icon: const Icon(CupertinoIcons.share),
+          onTap: () => shareCurrentTrack(context, track),
+        ),
         if (canDownloadTrack(context, track))
           GlassMenuItem(
             title: s.downloadLabel,

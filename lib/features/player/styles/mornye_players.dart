@@ -737,7 +737,9 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                       PopupMenuButton<String>(
                         icon: Icon(CupertinoIcons.ellipsis, color: fg),
                         onSelected: (value) {
-                          if (value == 'artist') {
+                          if (value == 'share') {
+                            shareCurrentTrack(context, track);
+                          } else if (value == 'artist') {
                             openArtistForTrack(context, track);
                           } else if (value == 'download') {
                             downloadTrackWithFeedback(context, track);
@@ -758,6 +760,16 @@ class MornyeExpandedMobilePlayer extends StatelessWidget {
                           final s = AppStrings.of(ctx);
                           final radioActive = player.radioSeed != null;
                           return [
+                            const PopupMenuItem(
+                              value: 'share',
+                              child: Row(
+                                children: [
+                                  Icon(CupertinoIcons.share, size: 18),
+                                  SizedBox(width: 10),
+                                  Text('Share'),
+                                ],
+                              ),
+                            ),
                             PopupMenuItem(
                               value: 'artist',
                               child: Row(
@@ -1442,7 +1454,10 @@ class _MornyeDesktopFullscreenPlayerState
                                                     CupertinoIcons.ellipsis,
                                                     color: muted),
                                                 onSelected: (value) {
-                                                  if (value == 'artist') {
+                                                  if (value == 'share') {
+                                                    shareCurrentTrack(
+                                                        context, track);
+                                                  } else if (value == 'artist') {
                                                     openArtistForTrack(
                                                         context, track);
                                                   } else if (value == 'album') {
@@ -1476,6 +1491,19 @@ class _MornyeDesktopFullscreenPlayerState
                                                   final radioActive =
                                                       player.radioSeed != null;
                                                   return [
+                                                    const PopupMenuItem(
+                                                      value: 'share',
+                                                      child: Row(
+                                                        children: [
+                                                          Icon(
+                                                              CupertinoIcons
+                                                                  .share,
+                                                              size: 18),
+                                                          SizedBox(width: 10),
+                                                          Text('Share'),
+                                                        ],
+                                                      ),
+                                                    ),
                                                     PopupMenuItem(
                                                       value: 'artist',
                                                       child: Row(
