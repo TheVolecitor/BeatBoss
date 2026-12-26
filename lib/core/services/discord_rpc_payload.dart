@@ -31,7 +31,10 @@ Map<String, dynamic>? buildDiscordActivity({
     assets['large_image'] = 'logo';
   }
 
-  if (options.showAlbum &&
+  final qualityText = options.qualityText?.trim() ?? '';
+  if (qualityText.isNotEmpty) {
+    assets['large_text'] = _truncate(qualityText, 120);
+  } else if (options.showAlbum &&
       track.albumTitle != null &&
       track.albumTitle!.trim().isNotEmpty) {
     assets['large_text'] = _truncate(track.albumTitle!.trim(), 120);
@@ -55,26 +58,26 @@ Map<String, dynamic>? buildDiscordActivity({
     'state': _truncate(stateText, 120),
   };
 
-  if (options.showAddonName &&
-      options.addonName != null &&
-      options.addonName!.trim().isNotEmpty) {
-    final firstWord = options.addonName!.trim().split(RegExp(r'\s+')).first;
-    if (firstWord.isNotEmpty) {
-      activity['name'] = _truncate('BeatBoss with $firstWord', 120);
-    }
-  }
+  activity['name'] = _truncate('BeatBoss · ${track.title}', 120);
 
   if (assets.isNotEmpty) {
     activity['assets'] = assets;
   }
 
   if (options.showButtons) {
-    activity['buttons'] = const [
-      {
-        'label': 'Visit BeatBoss',
-        'url': 'https://beatboss.thevolecitor.qzz.io/',
-      },
-    ];
+    final buttons = <Map<String, String>>[];
+    final listenUrl = options.listenUrl;
+    if (listenUrl != null && listenUrl.isNotEmpty && listenUrl.length <= 512) {
+      buttons.add({
+        'label': 'Listen to this track',
+        'url': listenUrl,
+      });
+    }
+    buttons.add({
+      'label': 'Visit BeatBoss',
+      'url': 'https://beatboss.thevolecitor.qzz.io/',
+    });
+    activity['buttons'] = buttons;
   }
 
   if (isPlaying && options.timerMode != 'off') {

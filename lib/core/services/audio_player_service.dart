@@ -16,6 +16,7 @@ import 'last_fm_service.dart';
 import 'listenbrainz_service.dart';
 import 'local_folder_service.dart';
 import 'settings_service.dart';
+import 'share_service.dart';
 
 import 'discord_rpc_service.dart';
 
@@ -862,8 +863,49 @@ class AudioPlayerService with ChangeNotifier {
       return;
     }
     try {
+      final t = _currentTrack!;
+      final qDetail = qualityDetail?.trim() ?? '';
+      final qLabel = qualityLabel?.trim() ?? '';
+      final rpcQuality = qDetail.isNotEmpty && qLabel.isNotEmpty && qDetail != qLabel
+          ? '$qDetail · $qLabel'
+          : (qDetail.isNotEmpty ? qDetail : (qLabel.isNotEmpty ? qLabel : null));
+
+      final addonId =
+          _providerAddonId ?? t.addonId ?? _addonService.activeAddonId ?? 'com.beatboss.ytmusic';
+      final addonName = providerAddonName ?? 'BeatBoss';
+      var listenUrl = ShareService.buildShareUrl(
+        SharePayload(
+          type: ShareEntityType.track,
+          id: t.id.toString(),
+          addonId: addonId,
+          addonName: addonName,
+          title: t.title,
+          artist: t.artist,
+          album: t.albumTitle,
+          artworkUrl: t.albumCover,
+          durationSeconds: t.duration,
+        ),
+      );
+      if (listenUrl.length > 512) {
+        listenUrl = ShareService.buildShareUrl(
+          SharePayload(
+            type: ShareEntityType.track,
+            id: t.id.toString(),
+            addonId: addonId,
+            addonName: addonName,
+            title: t.title,
+            artist: t.artist,
+            album: t.albumTitle,
+            durationSeconds: t.duration,
+          ),
+        );
+      }
+
       final options = s == null
-          ? const DiscordRpcOptions()
+          ? DiscordRpcOptions(
+              qualityText: rpcQuality,
+              listenUrl: listenUrl,
+            )
           : DiscordRpcOptions(
               enabled: s.discordRpcEnabled,
               showAddonName: s.discordShowAddonName,
@@ -874,9 +916,11 @@ class AudioPlayerService with ChangeNotifier {
               showPauseState: s.discordShowPauseState,
               clearOnPause: s.discordClearOnPause,
               showButtons: s.discordShowButtons,
+              qualityText: rpcQuality,
+              listenUrl: listenUrl,
             );
       _discordRpcService.updatePresence(
-        track: _currentTrack!,
+        track: t,
         isPlaying: _isPlaying,
         position: _position,
         duration: _duration,

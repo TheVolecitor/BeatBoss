@@ -11,6 +11,8 @@ class DiscordRpcOptions {
   final bool showPauseState;
   final bool clearOnPause;
   final bool showButtons;
+  final String? qualityText;
+  final String? listenUrl;
 
   const DiscordRpcOptions({
     this.enabled = true,
@@ -22,6 +24,8 @@ class DiscordRpcOptions {
     this.showPauseState = true,
     this.clearOnPause = false,
     this.showButtons = true,
+    this.qualityText,
+    this.listenUrl,
   });
 }
 

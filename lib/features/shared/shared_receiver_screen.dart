@@ -115,19 +115,32 @@ class SharedTrackDialog extends StatelessWidget {
   });
 
   Track _toTrack(AddonService addonService) {
-    final resolvedAddonId = addonInstalled && !payload.isDiscoveryAddon
-        ? payload.addonId
-        : (addonService.activeAddonId ?? 'com.beatboss.ytmusic');
+    // Fast path only when the shared addon is installed and is the active
+    // primary addon; otherwise use metadata-only ('rec:') so AudioHandler and
+    // DownloadManager resolve it through the normal Rec/Home pipeline.
+    final useFastPath = addonInstalled &&
+        !payload.isDiscoveryAddon &&
+        payload.id.isNotEmpty &&
+        payload.addonId == addonService.activeAddonId;
+    if (useFastPath) {
+      return Track(
+        id: payload.id,
+        title: payload.title,
+        artist: payload.artist,
+        albumTitle: payload.album,
+        albumCover: payload.artworkUrl,
+        duration: payload.durationSeconds,
+        addonId: payload.addonId,
+      );
+    }
     return Track(
-      id: payload.id.isNotEmpty
-          ? payload.id
-          : '${payload.title}_${payload.artist}',
+      id: 'rec:${payload.title.toLowerCase()}_${payload.artist.toLowerCase()}',
       title: payload.title,
       artist: payload.artist,
       albumTitle: payload.album,
       albumCover: payload.artworkUrl,
       duration: payload.durationSeconds,
-      addonId: resolvedAddonId,
+      addonId: null,
     );
   }
 
@@ -182,7 +195,9 @@ class SharedTrackDialog extends StatelessWidget {
                         ),
                       ),
                       child: Text(
-                        'Shared via ${payload.addonName}',
+                        addonInstalled
+                            ? 'Shared via ${payload.addonName}'
+                            : 'Shared via ${payload.addonName} · not installed',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -263,65 +278,6 @@ class SharedTrackDialog extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (!addonInstalled) ...[
-                  const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(isMonolith ? 2 : 12),
-                      border: Border.all(
-                        color: Colors.amber.withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.extension_off_rounded,
-                              color: Colors.amber,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                '${payload.addonName} is not installed',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Search in your other installed addons using the shared track metadata instead.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? Colors.white70 : Colors.black87,
-                          ),
-                        ),
-                        if (onSearchQuery != null) ...[
-                          const SizedBox(height: 8),
-                          FilledButton.tonalIcon(
-                            onPressed: () {
-                              Navigator.of(context).pop();
-                              onSearchQuery!(
-                                '${payload.title} ${payload.artist}'.trim(),
-                              );
-                            },
-                            icon: const Icon(Icons.search_rounded, size: 16),
-                            label: const Text('Search in Other Addons'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 16),
                 Row(
                   children: [
