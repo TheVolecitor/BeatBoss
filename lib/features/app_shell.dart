@@ -534,6 +534,7 @@ class _AppShellState extends State<AppShell> {
                 if (isMobile &&
                     !DeviceSpec.isTv &&
                     settings.searchDetachedFromDock &&
+                    settings.uiStyle != AppUiStyle.liquid &&
                     _selectedIndex != 3)
                   _buildDetachedSearchButton(context, isDark, settings),
               ],
@@ -1522,6 +1523,9 @@ class _AppShellState extends State<AppShell> {
                   expandedHeight;
           final miniLeft =
               hasTrack ? (ui.lerpDouble(0.0, 68.0, t) ?? 0.0) : 0.0;
+          final miniRight = (hasTrack && searchDetached)
+              ? (ui.lerpDouble(0.0, 68.0, t) ?? 0.0)
+              : 0.0;
           final miniBottom =
               hasTrack ? (ui.lerpDouble(70.0, 0.0, t) ?? 0.0) : 0.0;
           final showCompactBtn = t >= 0.85;
@@ -1534,8 +1538,11 @@ class _AppShellState extends State<AppShell> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final maxWidth = constraints.maxWidth;
+                  final expandedBarWidth =
+                      searchDetached ? (maxWidth - 68.0) : maxWidth;
                   final pillWidth =
-                      ui.lerpDouble(maxWidth, 58.0, t) ?? maxWidth;
+                      ui.lerpDouble(expandedBarWidth, 58.0, t) ??
+                          expandedBarWidth;
                   final pillHeight = ui.lerpDouble(62.0, 58.0, t) ?? 62.0;
                   final pillRadius = ui.lerpDouble(31.0, 29.0, t) ?? 31.0;
 
@@ -1596,8 +1603,8 @@ class _AppShellState extends State<AppShell> {
                                       borderRadius:
                                           BorderRadius.circular(pillRadius),
                                       child: OverflowBox(
-                                        minWidth: maxWidth,
-                                        maxWidth: maxWidth,
+                                        minWidth: expandedBarWidth,
+                                        maxWidth: expandedBarWidth,
                                         minHeight: 62,
                                         maxHeight: 62,
                                         alignment: Alignment.centerLeft,
@@ -1605,17 +1612,30 @@ class _AppShellState extends State<AppShell> {
                                       ),
                                     )),
                         ),
+                        if (searchDetached)
+                          Positioned(
+                            right: 0,
+                            bottom: 0,
+                            width: 58,
+                            height: 58,
+                            child: GlassButton(
+                              width: 58,
+                              height: 58,
+                              icon: const Icon(CupertinoIcons.search),
+                              onTap: () => _onNavTap(3),
+                            ),
+                          ),
                         if (hasTrack)
                           Positioned(
                             left: miniLeft,
-                            right: 0,
+                            right: miniRight,
                             bottom: miniBottom,
                             height: 58,
                             child: LiquidMobileMiniBar(
                               track: currentTrack,
                               player: player,
                               isDark: isDark,
-                              compact: t > 0.65,
+                              compact: t > 0.65 || (searchDetached && t > 0.45),
                             ),
                           ),
                       ],
@@ -1954,13 +1974,18 @@ class _AppShellState extends State<AppShell> {
       valueListenable: _liquidDockMinimized,
       builder: (context, dockMinimized, _) {
         final hiddenByScroll = dockMinimized && settings.hideDockOnScroll;
+        final double dockHeight = switch (uiStyle) {
+          AppUiStyle.monolith => 62.0,
+          AppUiStyle.aurora => 68.0,
+          AppUiStyle.mornye => 70.0,
+          AppUiStyle.beatboss => 80.0,
+          AppUiStyle.liquid => 62.0,
+        };
         final double bottomOffset;
-        if (uiStyle == AppUiStyle.liquid) {
-          bottomOffset = bottomInset + (hasTrack ? 150.0 : 84.0);
-        } else if (hiddenByScroll) {
-          bottomOffset = bottomInset + (hasTrack ? 76.0 : 18.0);
+        if (hiddenByScroll) {
+          bottomOffset = bottomInset + (hasTrack ? 68.0 : 14.0);
         } else {
-          bottomOffset = bottomInset + (hasTrack ? 148.0 : 82.0);
+          bottomOffset = bottomInset + dockHeight + (hasTrack ? 66.0 : 10.0);
         }
 
         Widget btn;
