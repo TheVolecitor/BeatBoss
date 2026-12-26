@@ -40,12 +40,21 @@ class DiscoveryScreen extends StatefulWidget {
   const DiscoveryScreen({super.key, this.onNavigate});
 
   @override
-  State<DiscoveryScreen> createState() => _DiscoveryScreenState();
+  State<DiscoveryScreen> createState() => DiscoveryScreenState();
 }
 
-class _DiscoveryScreenState extends State<DiscoveryScreen> {
+class DiscoveryScreenState extends State<DiscoveryScreen> {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   final HeroController _heroController = HeroController();
+
+  bool handleBack() {
+    final nav = _navKey.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+      return true;
+    }
+    return false;
+  }
 
   @override
   void dispose() {

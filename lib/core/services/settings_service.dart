@@ -141,6 +141,7 @@ class SettingsService extends ChangeNotifier {
   static const String _keySimpleSettingsMode = 'simple_settings_mode';
   static const String _keyUiScale = 'desktop_ui_scale';
   static const String _keyHideDockOnScroll = 'hide_dock_on_scroll';
+  static const String _keyUndockSearchButton = 'undock_search_button';
 
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
@@ -149,15 +150,7 @@ class SettingsService extends ChangeNotifier {
     AppTheme.uiStyle = uiStyle;
     await _loadSavedCustomFonts();
     await _loadAndMigrateAddonSecrets();
-    if (!kIsWeb && (hrirPath == null || hrirPath!.isEmpty)) {
-      final def = await HrirService.instance.ensureDefaultHrir();
-      if (def != null) {
-        await _box.put(_keyHrirPath, def.path);
-        await _box.put(_keyHrirName, def.name);
-        await _box.put(_keyHrirChannels, def.channels);
-        await _box.put(_keyHrirSampleRate, def.sampleRate);
-      }
-    }
+    await _ensureValidHrirSelection();
     notifyListeners();
   }
 
@@ -168,16 +161,29 @@ class SettingsService extends ChangeNotifier {
     AppTheme.uiStyle = uiStyle;
     await _loadSavedCustomFonts();
     await _loadAndMigrateAddonSecrets();
-    if (!kIsWeb && (hrirPath == null || hrirPath!.isEmpty)) {
-      final def = await HrirService.instance.ensureDefaultHrir();
-      if (def != null) {
-        await _box.put(_keyHrirPath, def.path);
-        await _box.put(_keyHrirName, def.name);
-        await _box.put(_keyHrirChannels, def.channels);
-        await _box.put(_keyHrirSampleRate, def.sampleRate);
-      }
-    }
+    await _ensureValidHrirSelection();
     notifyListeners();
+  }
+
+  Future<void> _ensureValidHrirSelection() async {
+    if (kIsWeb) return;
+    final installed = await HrirService.instance.listInstalledHrirs();
+    if (installed.isEmpty) return;
+    final currentPath = hrirPath;
+    if (currentPath != null &&
+        currentPath.isNotEmpty &&
+        installed.any((h) => h.path == currentPath)) {
+      return;
+    }
+    final wantedName = hrirName;
+    final matched = (wantedName != null && wantedName.isNotEmpty)
+        ? installed.where((h) => h.name == wantedName).firstOrNull
+        : null;
+    final chosen = matched ?? installed.first;
+    await _box.put(_keyHrirPath, chosen.path);
+    await _box.put(_keyHrirName, chosen.name);
+    await _box.put(_keyHrirChannels, chosen.channels);
+    await _box.put(_keyHrirSampleRate, chosen.sampleRate);
   }
 
   int get accentColorValue =>
@@ -1609,6 +1615,18 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setHideDockOnScroll(bool value) async {
     await _box.put(_keyHideDockOnScroll, value);
+    notifyListeners();
+  }
+
+  /// Whether to detach the Search button from the mobile bottom dock when
+  /// Discovery is enabled, floating it above the dock & miniplayer.
+  bool get undockSearchButton =>
+      (_box.get(_keyUndockSearchButton, defaultValue: false) as bool?) ?? false;
+
+  bool get searchDetachedFromDock => discoveryPageEnabled && undockSearchButton;
+
+  Future<void> setUndockSearchButton(bool value) async {
+    await _box.put(_keyUndockSearchButton, value);
     notifyListeners();
   }
 }

@@ -2623,6 +2623,19 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                     }
                   },
                 ),
+              if (settings.discoveryPageEnabled)
+                ListTile(
+                  leading: const Icon(Icons.search_rounded),
+                  title: const Text('Detach Search from dock'),
+                  subtitle: const Text(
+                    'Float the Search button above the mobile dock & miniplayer',
+                  ),
+                  trailing: _ThemedSwitch(
+                    value: settings.undockSearchButton,
+                    onChanged: (val) => settings.setUndockSearchButton(val),
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
+                ),
               ListTile(
                 enabled: settings.recSourceEnabled,
                 leading: const Icon(Icons.auto_awesome),

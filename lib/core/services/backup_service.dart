@@ -251,8 +251,13 @@ class BackupService {
         'onboarding_completed',
         'discovery_page_enabled',
         'discovery_provider',
+        'undock_search_button',
+        'hide_dock_on_scroll',
         'hrir_enabled',
-        'hrir_file_path',
+        'hrir_path',
+        'hrir_name',
+        'hrir_channels',
+        'hrir_sample_rate',
       };
 
       final oldUserKeys = settingsBox.keys

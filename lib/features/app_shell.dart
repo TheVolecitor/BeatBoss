@@ -61,6 +61,8 @@ class _AppShellState extends State<AppShell> {
   final List<Widget> _screens = [];
   final GlobalKey<SearchScreenState> _searchKey =
       GlobalKey<SearchScreenState>();
+  final GlobalKey<DiscoveryScreenState> _discoveryKey =
+      GlobalKey<DiscoveryScreenState>();
   late FocusNode _appFocusNode;
   StreamSubscription? _noticeSub;
   StreamSubscription<Uri>? _deepLinkSub;
@@ -93,7 +95,7 @@ class _AppShellState extends State<AppShell> {
       const SettingsScreen(),
       SearchScreen(key: _searchKey, onNavigate: _onNavTap),
       const AddonsScreen(), // Index 4
-      DiscoveryScreen(onNavigate: _onNavTap), // Index 5
+      DiscoveryScreen(key: _discoveryKey, onNavigate: _onNavTap), // Index 5
     ]);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -324,6 +326,12 @@ class _AppShellState extends State<AppShell> {
       return;
     }
 
+    if (_selectedIndex == 5 &&
+        (_discoveryKey.currentState?.handleBack() ?? false)) {
+      _lastBackExitAttempt = null;
+      return;
+    }
+
     if (_selectedIndex != 0) {
       _lastBackExitAttempt = null;
       setState(() {
@@ -523,6 +531,11 @@ class _AppShellState extends State<AppShell> {
                     bottom: 0,
                     child: _buildBottomNav(isDark) ?? const SizedBox.shrink(),
                   ),
+                if (isMobile &&
+                    !DeviceSpec.isTv &&
+                    settings.searchDetachedFromDock &&
+                    _selectedIndex != 3)
+                  _buildDetachedSearchButton(context, isDark, settings),
               ],
             ),
             // Bottom nav for non-Liquid mobile only (collapses on scroll when enabled)
@@ -1375,6 +1388,8 @@ class _AppShellState extends State<AppShell> {
         context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final discoveryEnabled =
         context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
+    final searchDetached =
+        context.select<SettingsService, bool>((s) => s.searchDetachedFromDock);
     final activeIndex =
         (_selectedIndex > 3 && _selectedIndex != 5) ? 0 : _selectedIndex;
     // Keep the nav items clear of the system navigation bar (gesture pill or
@@ -1436,13 +1451,14 @@ class _AppShellState extends State<AppShell> {
                     AppStrings.of(context).library,
                     activeIndex == 1,
                     isDark),
-                _buildModernNavItem(
-                    3,
-                    Icons.search_rounded,
-                    Icons.search_rounded,
-                    AppStrings.of(context).search,
-                    activeIndex == 3,
-                    isDark),
+                if (!searchDetached)
+                  _buildModernNavItem(
+                      3,
+                      Icons.search_rounded,
+                      Icons.search_rounded,
+                      AppStrings.of(context).search,
+                      activeIndex == 3,
+                      isDark),
                 _buildModernNavItem(
                     2,
                     Icons.settings_rounded,
@@ -1464,10 +1480,17 @@ class _AppShellState extends State<AppShell> {
     final player = context.read<AudioPlayerService>();
     final discoveryEnabled =
         context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
+    final searchDetached =
+        context.select<SettingsService, bool>((s) => s.searchDetachedFromDock);
     final currentTrack =
         context.select<AudioPlayerService, dynamic>((p) => p.currentTrack);
-    final navIndices =
-        discoveryEnabled ? const [0, 5, 1, 3, 2] : const [0, 1, 3, 2];
+    final navIndices = <int>[
+      0,
+      if (discoveryEnabled) 5,
+      1,
+      if (!searchDetached) 3,
+      2,
+    ];
     final currentTab = navIndices.indexOf(activeIndex);
     final safeTab = currentTab < 0 ? 0 : currentTab;
 
@@ -1475,7 +1498,7 @@ class _AppShellState extends State<AppShell> {
       CupertinoIcons.house_fill,
       if (discoveryEnabled) CupertinoIcons.compass_fill,
       CupertinoIcons.music_albums_fill,
-      CupertinoIcons.search,
+      if (!searchDetached) CupertinoIcons.search,
       CupertinoIcons.gear_alt_fill,
     ];
 
@@ -1535,10 +1558,11 @@ class _AppShellState extends State<AppShell> {
                         icon: const Icon(CupertinoIcons.music_albums_fill),
                         label: s.library,
                       ),
-                      GlassTab(
-                        icon: const Icon(CupertinoIcons.search),
-                        label: s.search,
-                      ),
+                      if (!searchDetached)
+                        GlassTab(
+                          icon: const Icon(CupertinoIcons.search),
+                          label: s.search,
+                        ),
                       GlassTab(
                         icon: const Icon(CupertinoIcons.gear_alt_fill),
                         label: s.settings,
@@ -1611,6 +1635,8 @@ class _AppShellState extends State<AppShell> {
     final s = AppStrings.of(context);
     final discoveryEnabled =
         context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
+    final searchDetached =
+        context.select<SettingsService, bool>((s) => s.searchDetachedFromDock);
     final accent = Theme.of(context).colorScheme.primary;
     final borderCol = MonolithTheme.border(isDark);
     final muted = MonolithTheme.mutedText(isDark);
@@ -1619,7 +1645,7 @@ class _AppShellState extends State<AppShell> {
       if (discoveryEnabled)
         (5, Icons.explore_outlined, Icons.explore, s.discover),
       (1, Icons.library_music_outlined, Icons.library_music, s.library),
-      (3, Icons.search, Icons.search, s.search),
+      if (!searchDetached) (3, Icons.search, Icons.search, s.search),
       (2, Icons.tune, Icons.tune, s.settings),
     ];
     return Container(
@@ -1679,11 +1705,13 @@ class _AppShellState extends State<AppShell> {
     final s = AppStrings.of(context);
     final discoveryEnabled =
         context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
+    final searchDetached =
+        context.select<SettingsService, bool>((s) => s.searchDetachedFromDock);
     final items = [
       (0, Broken.home_2, s.home),
       if (discoveryEnabled) (5, Icons.explore_rounded, s.discover),
       (1, Broken.music_library_2, s.library),
-      (3, Broken.search_normal_1, s.search),
+      if (!searchDetached) (3, Broken.search_normal_1, s.search),
       (2, Broken.setting_2, s.settings),
     ];
     return Container(
@@ -1773,6 +1801,8 @@ class _AppShellState extends State<AppShell> {
     final s = AppStrings.of(context);
     final discoveryEnabled =
         context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
+    final searchDetached =
+        context.select<SettingsService, bool>((s) => s.searchDetachedFromDock);
     final items = [
       (0, CupertinoIcons.house, CupertinoIcons.house_fill, s.home),
       if (discoveryEnabled)
@@ -1868,42 +1898,185 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
           ),
-          const SizedBox(width: 10),
-          // Separate circular Search capsule
-          ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: MornyeTheme.glassBlur(
-              sigma: 28,
-              child: GestureDetector(
-                onTap: () => _onNavTap(3),
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: activeIndex == 3
-                        ? scheme.primary.withValues(alpha: 0.24)
-                        : MornyeTheme.glassFill(isDark),
-                    border: Border.all(
+          if (!searchDetached) ...[
+            const SizedBox(width: 10),
+            // Separate circular Search capsule
+            ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: MornyeTheme.glassBlur(
+                sigma: 28,
+                child: GestureDetector(
+                  onTap: () => _onNavTap(3),
+                  child: Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
                       color: activeIndex == 3
-                          ? scheme.primary.withValues(alpha: 0.6)
-                          : MornyeTheme.hairlineBorder(isDark),
-                      width: 0.7,
+                          ? scheme.primary.withValues(alpha: 0.24)
+                          : MornyeTheme.glassFill(isDark),
+                      border: Border.all(
+                        color: activeIndex == 3
+                            ? scheme.primary.withValues(alpha: 0.6)
+                            : MornyeTheme.hairlineBorder(isDark),
+                        width: 0.7,
+                      ),
                     ),
-                  ),
-                  child: Icon(
-                    CupertinoIcons.search,
-                    size: 22,
-                    color: activeIndex == 3
-                        ? scheme.primary
-                        : (isDark ? Colors.white : Colors.black87),
+                    child: Icon(
+                      CupertinoIcons.search,
+                      size: 22,
+                      color: activeIndex == 3
+                          ? scheme.primary
+                          : (isDark ? Colors.white : Colors.black87),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _buildDetachedSearchButton(
+      BuildContext context, bool isDark, SettingsService settings) {
+    final currentTrack =
+        context.select<AudioPlayerService, dynamic>((p) => p.currentTrack);
+    final hasTrack = currentTrack != null;
+    final viewBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final padBottom = MediaQuery.paddingOf(context).bottom;
+    final bottomInset = viewBottom > padBottom ? viewBottom : padBottom;
+    final uiStyle = settings.uiStyle;
+    final scheme = Theme.of(context).colorScheme;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: _liquidDockMinimized,
+      builder: (context, dockMinimized, _) {
+        final hiddenByScroll = dockMinimized && settings.hideDockOnScroll;
+        final double bottomOffset;
+        if (uiStyle == AppUiStyle.liquid) {
+          bottomOffset = bottomInset + (hasTrack ? 150.0 : 84.0);
+        } else if (hiddenByScroll) {
+          bottomOffset = bottomInset + (hasTrack ? 76.0 : 18.0);
+        } else {
+          bottomOffset = bottomInset + (hasTrack ? 148.0 : 82.0);
+        }
+
+        Widget btn;
+        switch (uiStyle) {
+          case AppUiStyle.liquid:
+            btn = GlassButton(
+              width: 52,
+              height: 52,
+              icon: const Icon(CupertinoIcons.search),
+              onTap: () => _onNavTap(3),
+            );
+          case AppUiStyle.monolith:
+            btn = Material(
+              color: MonolithTheme.sidebarBackground(isDark),
+              child: InkWell(
+                onTap: () => _onNavTap(3),
+                child: Container(
+                  width: 50,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: MonolithTheme.border(isDark),
+                      width: 1,
+                    ),
+                  ),
+                  child: Icon(Icons.search, color: scheme.primary, size: 22),
+                ),
+              ),
+            );
+          case AppUiStyle.mornye:
+            btn = ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: MornyeTheme.glassBlur(
+                sigma: 24,
+                child: Material(
+                  color: MornyeTheme.glassFill(isDark),
+                  child: InkWell(
+                    onTap: () => _onNavTap(3),
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: MornyeTheme.hairlineBorder(isDark),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Icon(
+                        CupertinoIcons.search,
+                        size: 22,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          case AppUiStyle.aurora:
+            btn = Material(
+              color: scheme.primaryContainer,
+              elevation: 4,
+              borderRadius: BorderRadius.circular(18),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => _onNavTap(3),
+                child: SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: Icon(
+                    Broken.search_normal_1,
+                    color: scheme.onPrimaryContainer,
+                    size: 22,
+                  ),
+                ),
+              ),
+            );
+          case AppUiStyle.beatboss:
+            btn = Material(
+              color: AppTheme.primaryGreen,
+              elevation: 5,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => _onNavTap(3),
+                child: const SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: Icon(
+                    Icons.search_rounded,
+                    color: Colors.black,
+                    size: 24,
+                  ),
+                ),
+              ),
+            );
+        }
+
+        return Positioned(
+          right: 16,
+          bottom: bottomOffset,
+          child: IgnorePointer(
+            ignoring: dockMinimized,
+            child: AnimatedSlide(
+              offset: dockMinimized ? const Offset(0, 1.4) : Offset.zero,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeInOutCubicEmphasized,
+              child: AnimatedOpacity(
+                opacity: dockMinimized ? 0.0 : 1.0,
+                duration: const Duration(milliseconds: 200),
+                child: btn,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

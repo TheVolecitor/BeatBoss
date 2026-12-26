@@ -10,6 +10,7 @@ import '../../core/services/settings_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/fluid_motion.dart';
 import '../../core/theme/monolith_theme.dart';
+import '../../core/utils/device_spec.dart';
 import 'theme_style_picker_grid.dart';
 
 enum OnboardingMusicChoice {
@@ -229,10 +230,12 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
       case 2:
         return _DiscoverySetupStep(
           enabled: settings.discoveryPageEnabled,
+          undockSearch: settings.undockSearchButton,
           provider: DiscoveryProviderId.fromString(settings.discoveryProvider),
           isDark: isDark,
           accent: accent,
           onToggle: (val) => settings.setDiscoveryPageEnabled(val),
+          onToggleUndockSearch: (val) => settings.setUndockSearchButton(val),
           onSelectProvider: (p) async {
             await settings.setDiscoveryProvider(p.name);
             if (mounted) {
@@ -361,18 +364,22 @@ class _SpatialAudioStep extends StatelessWidget {
 
 class _DiscoverySetupStep extends StatelessWidget {
   final bool enabled;
+  final bool undockSearch;
   final DiscoveryProviderId provider;
   final bool isDark;
   final Color accent;
   final ValueChanged<bool> onToggle;
+  final ValueChanged<bool> onToggleUndockSearch;
   final ValueChanged<DiscoveryProviderId> onSelectProvider;
 
   const _DiscoverySetupStep({
     required this.enabled,
+    required this.undockSearch,
     required this.provider,
     required this.isDark,
     required this.accent,
     required this.onToggle,
+    required this.onToggleUndockSearch,
     required this.onSelectProvider,
   });
 
@@ -480,6 +487,39 @@ class _DiscoverySetupStep extends StatelessWidget {
               ),
             );
           }),
+          if (!DeviceSpec.isTv) ...[
+            const SizedBox(height: 6),
+            SwitchListTile.adaptive(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: undockSearch
+                      ? accent
+                      : (isDark ? Colors.white12 : Colors.black12),
+                ),
+              ),
+              tileColor: undockSearch
+                  ? accent.withValues(alpha: isDark ? 0.16 : 0.10)
+                  : (isDark
+                      ? Colors.white.withValues(alpha: 0.04)
+                      : Colors.black.withValues(alpha: 0.03)),
+              title: const Text(
+                'Detach Search from dock',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+              ),
+              subtitle: Text(
+                'Float Search above the dock & miniplayer',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: isDark ? Colors.white60 : Colors.black54,
+                ),
+              ),
+              value: undockSearch,
+              onChanged: onToggleUndockSearch,
+            ),
+          ],
         ],
       ],
       ),
