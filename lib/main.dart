@@ -20,6 +20,8 @@ import 'core/services/settings_service.dart';
 import 'core/services/audio_player_service.dart';
 import 'core/services/audio_handler.dart';
 import 'core/services/desktop_tray_service.dart';
+import 'core/discovery/discovery_models.dart';
+import 'core/discovery/discovery_service.dart';
 import 'core/services/download_manager_service.dart';
 import 'core/services/stream_cache_service.dart';
 import 'core/services/discord_auth_service.dart';
@@ -345,6 +347,12 @@ void main(List<String> args) async {
             ChangeNotifierProvider.value(value: navigationService),
             ChangeNotifierProvider.value(value: updateService),
             ChangeNotifierProvider.value(value: desktopTrayService),
+            ChangeNotifierProvider(
+              create: (_) => DiscoveryService(
+                initialProvider: DiscoveryProviderId.fromString(
+                    settingsService.discoveryProvider),
+              ),
+            ),
             Provider.value(value: discordRpcService),
             Provider.value(value: youtubeService),
             Provider.value(value: spotifyService),
@@ -391,11 +399,43 @@ class BeatBossApp extends StatelessWidget {
       themeMode: themeMode,
       builder: (context, child) {
         final media = MediaQuery.of(context);
+        final isDesktop = !kIsWeb &&
+            !DeviceSpec.isTv &&
+            (PlatformHelper.isWindows ||
+                PlatformHelper.isLinux ||
+                PlatformHelper.isMacOS);
+        // Scale UI on desktop: manual override when set (>0), or auto on 2K/4K
+        // monitors based on the display's logical width (constant during
+        // window resize so rapid resizing never thrashes Transform/DPR).
+        final display = View.of(context).display;
+        final displayLogicalWidth =
+            display.size.width / display.devicePixelRatio;
+        final manualScale = settings.uiScale;
+        final desktopScale = !isDesktop
+            ? 1.0
+            : (manualScale > 0.0
+                ? manualScale.clamp(0.75, 2.25)
+                : (displayLogicalWidth > 2050
+                    ? (displayLogicalWidth / 1920.0).clamp(1.0, 1.65)
+                    : 1.0));
+        final effectiveMedia = (desktopScale - 1.0).abs() > 0.01
+            ? media.copyWith(
+                size: Size(
+                  media.size.width / desktopScale,
+                  media.size.height / desktopScale,
+                ),
+                devicePixelRatio: media.devicePixelRatio * desktopScale,
+                padding: media.padding / desktopScale,
+                viewPadding: media.viewPadding / desktopScale,
+                viewInsets: media.viewInsets / desktopScale,
+              )
+            : media;
         final combinedScale =
-            (media.textScaler.scale(1.0) * settings.fontScale).clamp(0.7, 2.0);
+            (effectiveMedia.textScaler.scale(1.0) * settings.fontScale)
+                .clamp(0.7, 2.0);
         final isDark = settings.isDarkMode;
         final scaffoldBg = AppTheme.shellBackground(isDark, settings.uiStyle);
-        final content = AnnotatedRegion<SystemUiOverlayStyle>(
+        final innerContent = AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
             statusBarIconBrightness:
@@ -410,7 +450,8 @@ class BeatBossApp extends StatelessWidget {
           ),
           child: ThemePhaseTransitionHost(
             child: MediaQuery(
-              data: media.copyWith(textScaler: TextScaler.linear(combinedScale)),
+              data: effectiveMedia.copyWith(
+                  textScaler: TextScaler.linear(combinedScale)),
               child: isMiniPlayer
                   ? Navigator(
                       onGenerateRoute: (_) => MaterialPageRoute<void>(
@@ -421,17 +462,18 @@ class BeatBossApp extends StatelessWidget {
                       ? Stack(
                           children: [
                             MediaQuery(
-                              data: media.copyWith(
+                              data: effectiveMedia.copyWith(
                                 textScaler: TextScaler.linear(combinedScale),
-                                padding: media.padding.copyWith(
-                                  top: media.padding.top < 32.0
+                                padding: effectiveMedia.padding.copyWith(
+                                  top: effectiveMedia.padding.top < 32.0
                                       ? 32.0
-                                      : media.padding.top,
+                                      : effectiveMedia.padding.top,
                                 ),
-                                viewPadding: media.viewPadding.copyWith(
-                                  top: media.viewPadding.top < 32.0
+                                viewPadding:
+                                    effectiveMedia.viewPadding.copyWith(
+                                  top: effectiveMedia.viewPadding.top < 32.0
                                       ? 32.0
-                                      : media.viewPadding.top,
+                                      : effectiveMedia.viewPadding.top,
                                 ),
                               ),
                               child: child ?? const SizedBox.shrink(),
@@ -448,6 +490,23 @@ class BeatBossApp extends StatelessWidget {
             ),
           ),
         );
+        final content = (desktopScale - 1.0).abs() > 0.01
+            ? MediaQuery(
+                data: effectiveMedia,
+                child: UnconstrainedBox(
+                  alignment: Alignment.topLeft,
+                  child: Transform.scale(
+                    scale: desktopScale,
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: effectiveMedia.size.width,
+                      height: effectiveMedia.size.height,
+                      child: innerContent,
+                    ),
+                  ),
+                ),
+              )
+            : innerContent;
         return DeviceSpec.isTv
             ? TvFocusReticleOverlay(child: content)
             : content;

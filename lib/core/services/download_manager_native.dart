@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -707,52 +708,42 @@ Future<bool> downloadDashTrack({
       notifyCallback();
     }
 
-    // 3. Detect FLAC-in-fMP4 (dfLa box in init segment) vs AAC/MP4 fMP4
-    Uint8List? flacMetadata;
-    if (initBuffer != null) {
-      final raw = DashUtils.extractBoxData(initBuffer, 'dfLa');
-      if (raw != null && raw.length > 4) {
-        flacMetadata = raw.sublist(4);
-      }
-    }
-
-    final Uint8List finalBytes;
-    final String extension;
-    if (flacMetadata != null) {
-      print('[Download] Remuxing fragmented MP4 to raw FLAC stream...');
-      final audioBuilder = BytesBuilder(copy: false);
-      for (int i = 0; i < segmentBuffers.length; i++) {
-        final buf = segmentBuffers[i];
-        if (buf == null) continue;
-        final mdata = DashUtils.extractBoxData(buf, 'mdat');
-        if (mdata != null) {
-          audioBuilder.add(mdata);
+    // 3 & 4. Remux (FLAC or fMP4) and stream/write to disk on a background isolate
+    final finalPath = await Isolate.run(() async {
+      Uint8List? flacMetadata;
+      if (initBuffer != null) {
+        final raw = DashUtils.extractBoxData(initBuffer, 'dfLa');
+        if (raw != null && raw.length > 4) {
+          flacMetadata = raw.sublist(4);
         }
       }
-      final rawAudio = audioBuilder.takeBytes();
 
-      final flacBuilder = BytesBuilder(copy: false);
-      flacBuilder.add(Uint8List.fromList([0x66, 0x4C, 0x61, 0x43])); // fLaC Magic
-      flacBuilder.add(Uint8List.fromList(flacMetadata));
-      flacBuilder.add(rawAudio);
-      finalBytes = flacBuilder.takeBytes();
-      extension = '.flac';
-    } else {
-      print('[Download] Saving fragmented MP4 DASH stream as .m4a...');
-      final mp4Builder = BytesBuilder(copy: false);
-      if (initBuffer != null) mp4Builder.add(initBuffer);
-      for (int i = 0; i < segmentBuffers.length; i++) {
-        final buf = segmentBuffers[i];
-        if (buf != null) mp4Builder.add(buf);
+      final String extension = flacMetadata != null ? '.flac' : '.m4a';
+      final outPath = '$downloadDir${Platform.pathSeparator}$safeName$extension';
+      final sink = File(outPath).openWrite();
+      try {
+        if (flacMetadata != null) {
+          sink.add(const [0x66, 0x4C, 0x61, 0x43]); // fLaC Magic
+          sink.add(flacMetadata);
+          for (int i = 0; i < segmentBuffers.length; i++) {
+            final buf = segmentBuffers[i];
+            if (buf == null) continue;
+            final mdata = DashUtils.extractBoxData(buf, 'mdat');
+            if (mdata != null) sink.add(mdata);
+          }
+        } else {
+          if (initBuffer != null) sink.add(initBuffer);
+          for (int i = 0; i < segmentBuffers.length; i++) {
+            final buf = segmentBuffers[i];
+            if (buf != null) sink.add(buf);
+          }
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
       }
-      finalBytes = mp4Builder.takeBytes();
-      extension = '.m4a';
-    }
-
-    // 4. Save to file
-    final finalPath = '$downloadDir${Platform.pathSeparator}$safeName$extension';
-    final file = File(finalPath);
-    await file.writeAsBytes(finalBytes);
+      return outPath;
+    });
 
     // 5. Write Metadata
     await writeNativeMetadata(finalPath, track, dio);

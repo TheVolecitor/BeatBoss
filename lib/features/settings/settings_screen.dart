@@ -9,6 +9,8 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/discovery/discovery_models.dart';
+import '../../core/discovery/discovery_service.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/recommendations/recommendation_provider.dart';
 import '../../core/recommendations/recommendation_service.dart';
@@ -31,6 +33,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/aurora_icons.dart';
 import '../../core/theme/liquid_theme.dart';
 import '../../core/theme/monolith_theme.dart';
+import '../../core/utils/hive/hive_provider.dart';
+import '../shared/onboarding_dialog.dart';
+import '../shared/theme_style_picker_grid.dart';
 import '../../core/theme/mornye_theme.dart';
 import '../player/widgets/sleep_timer_sheet.dart';
 import '../shared/qr_scanner_dialog.dart';
@@ -256,6 +261,15 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
               ],
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: _SettingsModeSwitcher(
+                  isSimple: settings.simpleSettingsMode,
+                  isDark: isDark,
+                  isMonolith: settings.uiStyle == AppUiStyle.monolith,
+                  onSelect: (simple) => settings.setSimpleSettingsMode(simple),
+                ),
+              ),
               _SettingsSection(
                 title: strings.appAndPlayback,
                 isDark: isDark,
@@ -287,7 +301,8 @@ class SettingsScreen extends StatelessWidget {
                     isDark: isDark,
                     onTap: () => _open(context, const _GeneralSettingsPage()),
                   ),
-                  if (!kIsWeb &&
+                  if (!settings.simpleSettingsMode &&
+                      !kIsWeb &&
                       !DeviceSpec.isTv &&
                       (PlatformHelper.isWindows || PlatformHelper.isLinux))
                     ListTile(
@@ -1267,9 +1282,10 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
           title: s.themeAndColors,
           isDark: isDark,
           children: [
-            _ThemeStylePickerGrid(
+            ThemeStylePickerGrid(
               selected: settings.uiStyle,
               isDark: isDark,
+              focusDebugLabel: _SettingsPageScaffoldState._themeGridLabel,
               labels: {
                 AppUiStyle.beatboss: s.uiThemeBeatboss,
                 AppUiStyle.aurora: s.uiThemeAurora,
@@ -1295,16 +1311,57 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                 activeThumbColor: AppTheme.primaryGreen,
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: Text(s.dynamicPlayerColors),
-              subtitle: Text(s.dynamicPlayerColorsSub),
-              trailing: _ThemedSwitch(
-                value: settings.useDynamicPlayerColors,
-                onChanged: (v) => settings.setUseDynamicPlayerColors(v),
-                activeThumbColor: AppTheme.primaryGreen,
+            if (!settings.simpleSettingsMode &&
+                !kIsWeb &&
+                !DeviceSpec.isTv &&
+                (PlatformHelper.isWindows ||
+                    PlatformHelper.isLinux ||
+                    PlatformHelper.isMacOS))
+              ListTile(
+                leading: const Icon(Icons.aspect_ratio_rounded),
+                title: const Text('UI Scale'),
+                subtitle: _TvSafeSlider(
+                  value: (settings.uiScale <= 0.0 ? 1.0 : settings.uiScale)
+                      .clamp(0.75, 2.0),
+                  min: 0.75,
+                  max: 2.0,
+                  divisions: 25, // snaps in 0.05x steps
+                  activeColor: AppTheme.primaryGreen,
+                  onChanged: (v) {
+                    final snapped = (v * 20).round() / 20.0;
+                    settings.setUiScale(snapped);
+                  },
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      settings.uiScale <= 0.0
+                          ? 'Auto'
+                          : '${settings.uiScale.toStringAsFixed(2)}x',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    if (settings.uiScale > 0.0) ...[
+                      const SizedBox(width: 6),
+                      TextButton(
+                        onPressed: () => settings.setUiScale(0.0),
+                        child: const Text('Auto'),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
+            if (!settings.simpleSettingsMode)
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: Text(s.dynamicPlayerColors),
+                subtitle: Text(s.dynamicPlayerColorsSub),
+                trailing: _ThemedSwitch(
+                  value: settings.useDynamicPlayerColors,
+                  onChanged: (v) => settings.setUseDynamicPlayerColors(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
             ListTile(
               leading: const Icon(Icons.palette_outlined),
               title: Text(s.accentColor),
@@ -1446,9 +1503,10 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        _SettingsSection(
-          title: s.typographyAndFonts,
+        if (!settings.simpleSettingsMode) ...[
+          const SizedBox(height: 20),
+          _SettingsSection(
+            title: s.typographyAndFonts,
           isDark: isDark,
           children: [
             Padding(
@@ -1762,70 +1820,26 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                 ),
               ),
             if (!kIsWeb)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.graphic_eq_rounded, size: 22),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Audio Visualiser',
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              Text(
-                                AudioVisualizerView.labelFor(
-                                    settings.visualizerStyle),
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color:
-                                      isDark ? Colors.white60 : Colors.black54,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+              _buildResponsiveDropdownTile<String>(
+                context: context,
+                isDark: isDark,
+                icon: Icons.graphic_eq_rounded,
+                title: 'Audio Visualiser',
+                subtitle: AudioVisualizerView.labelFor(settings.visualizerStyle),
+                value: AudioVisualizerView.styles
+                        .any((st) => st.id == settings.visualizerStyle)
+                    ? settings.visualizerStyle
+                    : AudioVisualizerView.styles.first.id,
+                items: [
+                  for (final style in AudioVisualizerView.styles)
+                    DropdownMenuItem<String>(
+                      value: style.id,
+                      child: Text(style.label),
                     ),
-                    const SizedBox(height: 10),
-                    _TvHorizontalGroup(
-                      groupId: 'visualizer_style',
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final style in AudioVisualizerView.styles)
-                            ChoiceChip(
-                              label: Text(style.label),
-                              selected: settings.visualizerStyle == style.id,
-                              selectedColor: AppTheme.primaryGreen
-                                  .withValues(alpha: isDark ? 0.22 : 0.18),
-                              labelStyle: TextStyle(
-                                fontWeight:
-                                    settings.visualizerStyle == style.id
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                color: settings.visualizerStyle == style.id
-                                    ? AppTheme.primaryGreen
-                                    : (isDark ? Colors.white70 : Colors.black87),
-                              ),
-                              onSelected: (_) =>
-                                  settings.setVisualizerStyle(style.id),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                ],
+                onChanged: (v) {
+                  if (v != null) settings.setVisualizerStyle(v);
+                },
               ),
             ListTile(
               leading: const Icon(Icons.rounded_corner_rounded),
@@ -2056,6 +2070,7 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
             ),
           ],
         ),
+        ],
       ],
     );
   }
@@ -2075,201 +2090,22 @@ class _GeneralSettingsPage extends StatelessWidget {
     return _SettingsPageScaffold(
       title: s.generalAndPlayback,
       children: [
-        _SettingsSection(
-          title: s.playbackSection,
-          isDark: isDark,
-          children: [
-            if (!kIsWeb)
+        if (!kIsWeb) ...[
+          _SettingsSection(
+            title: s.audioOutputAndEq,
+            isDark: isDark,
+            children: [
               _SettingsNavRow(
                 icon: Icons.surround_sound_outlined,
                 title: 'Immersive 3D Audio',
                 subtitle: settings.bitPerfectMode
                     ? s.bypassedBitPerfect
-                    : 'Binaural Convolver · ${settings.hrirEnabled ? '${s.onLabel} (${settings.hrirName ?? 'oal_dflt.wav'})' : s.offLabel}',
+                    : 'Binaural Convolver · ${settings.hrirEnabled ? '${s.onLabel} (${settings.hrirName ?? 'bbspatial.wav'})' : s.offLabel}',
                 isDark: isDark,
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const HrirSettingsPage()),
                 ),
-              ),
-            ListTile(
-              leading: const Icon(Icons.bolt),
-              title: Text(s.instantTrackSwitching),
-              subtitle: Text(s.instantTrackSwitchingSub),
-              trailing: _ThemedSwitch(
-                value: settings.enablePrefetch,
-                onChanged: (val) => settings.setEnablePrefetch(val),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            if (settings.enablePrefetch)
-              ListTile(
-                leading: const SizedBox(width: 24),
-                title: Text(s.prefetchDuration),
-                subtitle: Text(s.nSeconds(settings.prefetchDuration)),
-                trailing: _buildStepper(
-                  currentValue: settings.prefetchDuration,
-                  step: 5,
-                  minValue: 0,
-                  isDark: isDark,
-                  onChanged: (val) => settings.setPrefetchDuration(val),
-                ),
-              ),
-            ListTile(
-              leading: const Icon(Icons.link_rounded),
-              title: const Text('Gapless Playback'),
-              subtitle: const Text(
-                'Pre-buffer next track for seamless zero-gap transitions',
-              ),
-              trailing: _ThemedSwitch(
-                value: settings.gaplessPlayback,
-                onChanged: settings.bitPerfectMode
-                    ? null
-                    : (val) => settings.setGaplessPlayback(val),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.auto_fix_high_rounded),
-              title: const Text('Smart Crossfade (AutoMix)'),
-              subtitle: const Text(
-                'Adaptive transitions; keeps gapless flow on same-album tracks',
-              ),
-              trailing: _ThemedSwitch(
-                value: settings.smartCrossfade,
-                onChanged: settings.bitPerfectMode
-                    ? null
-                    : (val) => settings.setSmartCrossfade(val),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            Opacity(
-              opacity: (settings.bitPerfectMode || settings.smartCrossfade)
-                  ? 0.45
-                  : 1.0,
-              child: ListTile(
-                leading: const Icon(Icons.swap_horiz),
-                title: Text(s.crossfadeDuration),
-                subtitle: Text(
-                  settings.bitPerfectMode
-                      ? s.disabledBitPerfect
-                      : settings.smartCrossfade
-                          ? 'Disabled while Smart Crossfade (AutoMix) is active'
-                          : (settings.crossfadeDuration > 0
-                              ? s.nSeconds(settings.crossfadeDuration)
-                              : s.offLabel),
-                ),
-                trailing: IgnorePointer(
-                  ignoring: settings.bitPerfectMode || settings.smartCrossfade,
-                  child: _buildStepper(
-                    currentValue: settings.crossfadeDuration,
-                    step: 1,
-                    minValue: 0,
-                    isDark: isDark,
-                    onChanged: (val) => settings.setCrossfadeDuration(val),
-                  ),
-                ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.replay_10),
-              title: Text(s.podcastSkipBack),
-              subtitle: Text(s.nSeconds(settings.podcastBackwardSeconds)),
-              trailing: _buildStepper(
-                currentValue: settings.podcastBackwardSeconds,
-                step: 5,
-                minValue: 5,
-                isDark: isDark,
-                onChanged: (val) => settings.setPodcastBackwardSeconds(val),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.forward_30),
-              title: Text(s.podcastSkipForward),
-              subtitle: Text(s.nSeconds(settings.podcastForwardSeconds)),
-              trailing: _buildStepper(
-                currentValue: settings.podcastForwardSeconds,
-                step: 5,
-                minValue: 5,
-                isDark: isDark,
-                onChanged: (val) => settings.setPodcastForwardSeconds(val),
-              ),
-            ),
-          ],
-        ),
-        if (!kIsWeb) ...[
-          const SizedBox(height: 20),
-          _SettingsSection(
-            title: s.audioOutputAndEq,
-            isDark: isDark,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.high_quality_outlined),
-                title: Text(s.bitPerfectMode),
-                subtitle: Text(
-                  s.bitPerfectModeSub,
-                ),
-                trailing: _ThemedSwitch(
-                  value: settings.bitPerfectMode,
-                  onChanged: (val) => settings.setBitPerfectMode(val),
-                  activeThumbColor: AppTheme.primaryGreen,
-                ),
-              ),
-              ListTile(
-                enabled: !settings.bitPerfectMode,
-                leading: const Icon(Icons.graphic_eq_rounded),
-                title: const Text('Loudness Normalization'),
-                subtitle: Text(
-                  settings.bitPerfectMode
-                      ? s.bypassedBitPerfect
-                      : 'Balance volume across tracks & sources (EBU R128)',
-                ),
-                trailing: _ThemedSwitch(
-                  value: settings.loudnessNormalization &&
-                      !settings.bitPerfectMode,
-                  onChanged: settings.bitPerfectMode
-                      ? null
-                      : (val) => settings.setLoudnessNormalization(val),
-                  activeThumbColor: AppTheme.primaryGreen,
-                ),
-              ),
-              _buildResponsiveDropdownTile<String>(
-                context: context,
-                isDark: isDark,
-                icon: Icons.speaker_outlined,
-                title: s.audioOutputDriver,
-                subtitle: settings.audioDriver == 'auto'
-                    ? s.autoRecommended
-                    : settings.audioDriver,
-                value: settings.audioDriver,
-                dropdownColor: isDark ? const Color(0xFF282828) : Colors.white,
-                selectedLabels: [
-                  s.autoLabel,
-                  'WASAPI',
-                  'CoreAudio',
-                  'PipeWire',
-                  'PulseAudio',
-                  'ALSA',
-                  'AAudio',
-                ],
-                items: [
-                  DropdownMenuItem(value: 'auto', child: Text(s.autoLabel)),
-                  const DropdownMenuItem(
-                      value: 'wasapi', child: Text('WASAPI (Windows)')),
-                  const DropdownMenuItem(
-                      value: 'coreaudio', child: Text('CoreAudio (macOS/iOS)')),
-                  const DropdownMenuItem(
-                      value: 'pipewire', child: Text('PipeWire (Linux)')),
-                  const DropdownMenuItem(
-                      value: 'pulse', child: Text('PulseAudio (Linux)')),
-                  const DropdownMenuItem(
-                      value: 'alsa', child: Text('ALSA (Linux)')),
-                  const DropdownMenuItem(
-                      value: 'aaudio', child: Text('AAudio (Android)')),
-                ],
-                onChanged: (val) {
-                  if (val != null) settings.setAudioDriver(val);
-                },
               ),
               _SettingsNavRow(
                 icon: Icons.equalizer_outlined,
@@ -2286,33 +2122,218 @@ class _GeneralSettingsPage extends StatelessWidget {
                       builder: (_) => const _EqualizerSettingsPage()),
                 ),
               ),
-              Consumer<AudioPlayerService>(
-                builder: (context, player, _) {
-                  final rem = player.sleepTimerRemaining;
-                  final sub = rem != null
-                      ? '${rem.inMinutes}:${(rem.inSeconds % 60).toString().padLeft(2, '0')} remaining'
-                      : (player.sleepAfterCurrentTrack
-                          ? 'Stops after current track'
-                          : s.offLabel);
-                  return ListTile(
-                    leading: Icon(
-                      player.isSleepTimerActive
-                          ? Icons.bedtime_rounded
-                          : Icons.bedtime_outlined,
-                      color: player.isSleepTimerActive
-                          ? AppTheme.primaryGreen
-                          : null,
-                    ),
-                    title: const Text('Sleep Timer'),
-                    subtitle: Text(sub),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => showSleepTimerSheet(context),
-                  );
-                },
-              ),
+              if (!settings.simpleSettingsMode) ...[
+                ListTile(
+                  leading: const Icon(Icons.high_quality_outlined),
+                  title: Text(s.bitPerfectMode),
+                  subtitle: Text(s.bitPerfectModeSub),
+                  trailing: _ThemedSwitch(
+                    value: settings.bitPerfectMode,
+                    onChanged: (val) => settings.setBitPerfectMode(val),
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
+                ),
+                ListTile(
+                  enabled: !settings.bitPerfectMode,
+                  leading: const Icon(Icons.graphic_eq_rounded),
+                  title: const Text('Loudness Normalization'),
+                  subtitle: Text(
+                    settings.bitPerfectMode
+                        ? s.bypassedBitPerfect
+                        : 'Balance volume across tracks & sources (EBU R128)',
+                  ),
+                  trailing: _ThemedSwitch(
+                    value: settings.loudnessNormalization &&
+                        !settings.bitPerfectMode,
+                    onChanged: settings.bitPerfectMode
+                        ? null
+                        : (val) => settings.setLoudnessNormalization(val),
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
+                ),
+                _buildResponsiveDropdownTile<String>(
+                  context: context,
+                  isDark: isDark,
+                  icon: Icons.speaker_outlined,
+                  title: s.audioOutputDriver,
+                  subtitle: settings.audioDriver == 'auto'
+                      ? s.autoRecommended
+                      : settings.audioDriver,
+                  value: settings.audioDriver,
+                  dropdownColor: isDark ? const Color(0xFF282828) : Colors.white,
+                  selectedLabels: [
+                    s.autoLabel,
+                    'WASAPI',
+                    'CoreAudio',
+                    'PipeWire',
+                    'PulseAudio',
+                    'ALSA',
+                    'AAudio',
+                  ],
+                  items: [
+                    DropdownMenuItem(value: 'auto', child: Text(s.autoLabel)),
+                    const DropdownMenuItem(
+                        value: 'wasapi', child: Text('WASAPI (Windows)')),
+                    const DropdownMenuItem(
+                        value: 'coreaudio', child: Text('CoreAudio (macOS/iOS)')),
+                    const DropdownMenuItem(
+                        value: 'pipewire', child: Text('PipeWire (Linux)')),
+                    const DropdownMenuItem(
+                        value: 'pulse', child: Text('PulseAudio (Linux)')),
+                    const DropdownMenuItem(
+                        value: 'alsa', child: Text('ALSA (Linux)')),
+                    const DropdownMenuItem(
+                        value: 'aaudio', child: Text('AAudio (Android)')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) settings.setAudioDriver(val);
+                  },
+                ),
+              ],
             ],
           ),
+          const SizedBox(height: 20),
         ],
+        _SettingsSection(
+          title: s.playbackSection,
+          isDark: isDark,
+          children: [
+            Consumer<AudioPlayerService>(
+              builder: (context, player, _) {
+                final rem = player.sleepTimerRemaining;
+                final sub = rem != null
+                    ? '${rem.inMinutes}:${(rem.inSeconds % 60).toString().padLeft(2, '0')} remaining'
+                    : (player.sleepAfterCurrentTrack
+                        ? 'Stops after current track'
+                        : s.offLabel);
+                return ListTile(
+                  leading: Icon(
+                    player.isSleepTimerActive
+                        ? Icons.bedtime_rounded
+                        : Icons.bedtime_outlined,
+                    color: player.isSleepTimerActive
+                        ? AppTheme.primaryGreen
+                        : null,
+                  ),
+                  title: const Text('Sleep Timer'),
+                  subtitle: Text(sub),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showSleepTimerSheet(context),
+                );
+              },
+            ),
+            if (!settings.simpleSettingsMode) ...[
+              ListTile(
+                leading: const Icon(Icons.bolt),
+                title: Text(s.instantTrackSwitching),
+                subtitle: Text(s.instantTrackSwitchingSub),
+                trailing: _ThemedSwitch(
+                  value: settings.enablePrefetch,
+                  onChanged: (val) => settings.setEnablePrefetch(val),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              if (settings.enablePrefetch)
+                ListTile(
+                  leading: const SizedBox(width: 24),
+                  title: Text(s.prefetchDuration),
+                  subtitle: Text(s.nSeconds(settings.prefetchDuration)),
+                  trailing: _buildStepper(
+                  currentValue: settings.prefetchDuration,
+                  step: 5,
+                  minValue: 0,
+                  isDark: isDark,
+                  onChanged: (val) => settings.setPrefetchDuration(val),
+                ),
+              ),
+            ],
+            if (!kIsWeb) ...[
+              ListTile(
+                leading: const Icon(Icons.link_rounded),
+                title: const Text('Gapless Playback'),
+                subtitle: const Text(
+                  'Pre-buffer next track for seamless zero-gap transitions',
+                ),
+                trailing: _ThemedSwitch(
+                  value: settings.gaplessPlayback,
+                  onChanged: settings.bitPerfectMode
+                      ? null
+                      : (val) => settings.setGaplessPlayback(val),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              if (!settings.simpleSettingsMode)
+                ListTile(
+                  leading: const Icon(Icons.auto_fix_high_rounded),
+                  title: const Text('Smart Crossfade (AutoMix)'),
+                  subtitle: const Text(
+                    'Adaptive transitions; keeps gapless flow on same-album tracks',
+                  ),
+                  trailing: _ThemedSwitch(
+                    value: settings.smartCrossfade,
+                    onChanged: settings.bitPerfectMode
+                        ? null
+                        : (val) => settings.setSmartCrossfade(val),
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
+                ),
+              Opacity(
+                opacity: (settings.bitPerfectMode || settings.smartCrossfade)
+                    ? 0.45
+                    : 1.0,
+                child: ListTile(
+                  leading: const Icon(Icons.swap_horiz),
+                  title: Text(s.crossfadeDuration),
+                  subtitle: Text(
+                    settings.bitPerfectMode
+                        ? s.disabledBitPerfect
+                        : settings.smartCrossfade
+                            ? 'Disabled while Smart Crossfade (AutoMix) is active'
+                            : (settings.crossfadeDuration > 0
+                                ? s.nSeconds(settings.crossfadeDuration)
+                                : s.offLabel),
+                  ),
+                  trailing: IgnorePointer(
+                    ignoring: settings.bitPerfectMode || settings.smartCrossfade,
+                    child: _buildStepper(
+                      currentValue: settings.crossfadeDuration,
+                      step: 1,
+                      minValue: 0,
+                      isDark: isDark,
+                      onChanged: (val) => settings.setCrossfadeDuration(val),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (!settings.simpleSettingsMode) ...[
+              ListTile(
+                leading: const Icon(Icons.replay_10),
+                title: Text(s.podcastSkipBack),
+                subtitle: Text(s.nSeconds(settings.podcastBackwardSeconds)),
+                trailing: _buildStepper(
+                  currentValue: settings.podcastBackwardSeconds,
+                  step: 5,
+                  minValue: 5,
+                  isDark: isDark,
+                  onChanged: (val) => settings.setPodcastBackwardSeconds(val),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.forward_30),
+                title: Text(s.podcastSkipForward),
+                subtitle: Text(s.nSeconds(settings.podcastForwardSeconds)),
+                trailing: _buildStepper(
+                  currentValue: settings.podcastForwardSeconds,
+                  step: 5,
+                  minValue: 5,
+                  isDark: isDark,
+                  onChanged: (val) => settings.setPodcastForwardSeconds(val),
+                ),
+              ),
+            ],
+          ],
+        ),
       ],
     );
   }
@@ -2471,7 +2492,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
           children: [
             _LastFmTile(isDark: isDark),
             _ListenBrainzTile(isDark: isDark),
-            _DiscordAccountTile(isDark: isDark),
+            if (!kIsWeb) _DiscordAccountTile(isDark: isDark),
           ],
         ),
         const SizedBox(height: 20),
@@ -2480,16 +2501,18 @@ class _IntegrationsSettingsPage extends StatelessWidget {
           isDark: isDark,
           children: [
             if (!kIsWeb) ...[
-              ListTile(
-                leading: const Icon(Icons.search_rounded),
-                title: Text(s.searchSuggestions),
-                subtitle: Text(s.searchSuggestionsSub),
-                trailing: _ThemedSwitch(
-                  value: settings.searchSuggestionsEnabled,
-                  onChanged: (val) => settings.setSearchSuggestionsEnabled(val),
-                  activeThumbColor: AppTheme.primaryGreen,
+              if (!settings.simpleSettingsMode)
+                ListTile(
+                  leading: const Icon(Icons.search_rounded),
+                  title: Text(s.searchSuggestions),
+                  subtitle: Text(s.searchSuggestionsSub),
+                  trailing: _ThemedSwitch(
+                    value: settings.searchSuggestionsEnabled,
+                    onChanged: (val) =>
+                        settings.setSearchSuggestionsEnabled(val),
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
                 ),
-              ),
               _buildResponsiveDropdownTile<String>(
                 context: context,
                 isDark: isDark,
@@ -2512,19 +2535,59 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                   if (id != null) settings.setRecProviderId(id);
                 },
               ),
+              if (!settings.simpleSettingsMode)
+                ListTile(
+                  enabled: settings.recSourceEnabled,
+                  leading: const Icon(Icons.recommend_outlined),
+                  title: Text(s.personalRecs),
+                  subtitle: Text(s.personalRecsSub(sourceName)),
+                  trailing: _ThemedSwitch(
+                    value: settings.useLastFmRecommendations,
+                    onChanged: settings.recSourceEnabled
+                        ? (val) => settings.setUseLastFmRecommendations(val)
+                        : null,
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
+                ),
               ListTile(
-                enabled: settings.recSourceEnabled,
-                leading: const Icon(Icons.recommend_outlined),
-                title: Text(s.personalRecs),
-                subtitle: Text(s.personalRecsSub(sourceName)),
+                leading: const Icon(Icons.explore_outlined),
+                title: const Text('Discovery Page'),
+                subtitle: const Text(
+                  'Show a dedicated Discover tab between Home and Search',
+                ),
                 trailing: _ThemedSwitch(
-                  value: settings.useLastFmRecommendations,
-                  onChanged: settings.recSourceEnabled
-                      ? (val) => settings.setUseLastFmRecommendations(val)
-                      : null,
+                  value: settings.discoveryPageEnabled,
+                  onChanged: (val) => settings.setDiscoveryPageEnabled(val),
                   activeThumbColor: AppTheme.primaryGreen,
                 ),
               ),
+              if (settings.discoveryPageEnabled)
+                _buildResponsiveDropdownTile<String>(
+                  context: context,
+                  isDark: isDark,
+                  icon: Icons.storefront_outlined,
+                  title: 'Discovery Storefront',
+                  subtitle: 'Metadata provider for mood & chart browsing',
+                  value: DiscoveryProviderId.fromString(
+                          settings.discoveryProvider)
+                      .name,
+                  items: [
+                    for (final p in DiscoveryProviderId.values)
+                      DropdownMenuItem<String>(
+                        value: p.name,
+                        child: Text(p.label),
+                      ),
+                  ],
+                  onChanged: (val) async {
+                    if (val == null) return;
+                    await settings.setDiscoveryProvider(val);
+                    if (context.mounted) {
+                      context.read<DiscoveryService>().setProvider(
+                            DiscoveryProviderId.fromString(val),
+                          );
+                    }
+                  },
+                ),
               ListTile(
                 enabled: settings.recSourceEnabled,
                 leading: const Icon(Icons.auto_awesome),
@@ -2575,109 +2638,112 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                       }
                     : null,
               ),
-              _buildResponsiveDropdownTile<String>(
-                context: context,
-                isDark: isDark,
-                icon: Icons.manage_search_outlined,
-                title: s.primaryResolveMethod,
-                subtitle: s.primaryResolveMethodSub,
-                value: settings.primaryResolveMethod ==
-                        SettingsService.resolveMethodTitleArtist
-                    ? SettingsService.resolveMethodTitleArtist
-                    : SettingsService.resolveMethodIsrc,
-                items: [
-                  const DropdownMenuItem(
-                    value: SettingsService.resolveMethodIsrc,
-                    child: Text('ISRC'),
-                  ),
-                  DropdownMenuItem(
-                    value: SettingsService.resolveMethodTitleArtist,
-                    child: Text(s.titlePlusArtist),
-                  ),
-                ],
-                onChanged: (method) {
-                  if (method != null) {
-                    settings.setPrimaryResolveMethod(method);
-                  }
-                },
-              ),
-            ],
-            ListTile(
-              leading: const Icon(Icons.extension_outlined),
-              title: Text(s.addonRecommendations),
-              subtitle: Text(s.addonRecommendationsSub),
-              trailing: _ThemedSwitch(
-                value: settings.useAddonCatalogRecommendations,
-                onChanged: (val) =>
-                    settings.setUseAddonCatalogRecommendations(val),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            if (settings.useAddonCatalogRecommendations)
-              for (var i = 0; i < settings.addonCatalogShelfOrder.length; i++)
-                Builder(
-                  builder: (context) {
-                    final order = settings.addonCatalogShelfOrder;
-                    final key = order[i];
-                    final label = switch (key) {
-                      'tracks' => 'Addon Tracks',
-                      'albums' => s.albums,
-                      'playlists' => s.playlists,
-                      _ => key,
-                    };
-                    final icon = switch (key) {
-                      'tracks' => Icons.music_note_outlined,
-                      'albums' => Icons.album_outlined,
-                      'playlists' => Icons.playlist_play_rounded,
-                      _ => Icons.view_carousel_outlined,
-                    };
-                    final enabled = settings.isAddonCatalogShelfEnabled(key);
-                    return ListTile(
-                      leading: Icon(icon, size: 20),
-                      title: Text(label),
-                      subtitle: const Text('Reorder or toggle addon shelf'),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Move up',
-                            onPressed: i > 0
-                                ? () {
-                                    final next = List<String>.from(order);
-                                    final item = next.removeAt(i);
-                                    next.insert(i - 1, item);
-                                    settings.setAddonCatalogShelfOrder(next);
-                                  }
-                                : null,
-                            icon: const Icon(Icons.arrow_upward_rounded,
-                                size: 18),
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Move down',
-                            onPressed: i < order.length - 1
-                                ? () {
-                                    final next = List<String>.from(order);
-                                    final item = next.removeAt(i);
-                                    next.insert(i + 1, item);
-                                    settings.setAddonCatalogShelfOrder(next);
-                                  }
-                                : null,
-                            icon: const Icon(Icons.arrow_downward_rounded,
-                                size: 18),
-                          ),
-                          _ThemedSwitch(
-                            value: enabled,
-                            onChanged: (v) =>
-                                settings.setAddonCatalogShelfEnabled(key, v),
-                            activeThumbColor: AppTheme.primaryGreen,
-                          ),
-                        ],
-                      ),
-                    );
+              if (!settings.simpleSettingsMode)
+                _buildResponsiveDropdownTile<String>(
+                  context: context,
+                  isDark: isDark,
+                  icon: Icons.manage_search_outlined,
+                  title: s.primaryResolveMethod,
+                  subtitle: s.primaryResolveMethodSub,
+                  value: settings.primaryResolveMethod ==
+                          SettingsService.resolveMethodTitleArtist
+                      ? SettingsService.resolveMethodTitleArtist
+                      : SettingsService.resolveMethodIsrc,
+                  items: [
+                    const DropdownMenuItem(
+                      value: SettingsService.resolveMethodIsrc,
+                      child: Text('ISRC'),
+                    ),
+                    DropdownMenuItem(
+                      value: SettingsService.resolveMethodTitleArtist,
+                      child: Text(s.titlePlusArtist),
+                    ),
+                  ],
+                  onChanged: (method) {
+                    if (method != null) {
+                      settings.setPrimaryResolveMethod(method);
+                    }
                   },
                 ),
+            ],
+            if (!settings.simpleSettingsMode) ...[
+              ListTile(
+                leading: const Icon(Icons.extension_outlined),
+                title: Text(s.addonRecommendations),
+                subtitle: Text(s.addonRecommendationsSub),
+                trailing: _ThemedSwitch(
+                  value: settings.useAddonCatalogRecommendations,
+                  onChanged: (val) =>
+                      settings.setUseAddonCatalogRecommendations(val),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              if (settings.useAddonCatalogRecommendations)
+                for (var i = 0; i < settings.addonCatalogShelfOrder.length; i++)
+                  Builder(
+                    builder: (context) {
+                      final order = settings.addonCatalogShelfOrder;
+                      final key = order[i];
+                      final label = switch (key) {
+                        'tracks' => 'Addon Tracks',
+                        'albums' => s.albums,
+                        'playlists' => s.playlists,
+                        _ => key,
+                      };
+                      final icon = switch (key) {
+                        'tracks' => Icons.music_note_outlined,
+                        'albums' => Icons.album_outlined,
+                        'playlists' => Icons.playlist_play_rounded,
+                        _ => Icons.view_carousel_outlined,
+                      };
+                      final enabled = settings.isAddonCatalogShelfEnabled(key);
+                      return ListTile(
+                        leading: Icon(icon, size: 20),
+                        title: Text(label),
+                        subtitle: const Text('Reorder or toggle addon shelf'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Move up',
+                              onPressed: i > 0
+                                  ? () {
+                                      final next = List<String>.from(order);
+                                      final item = next.removeAt(i);
+                                      next.insert(i - 1, item);
+                                      settings.setAddonCatalogShelfOrder(next);
+                                    }
+                                  : null,
+                              icon: const Icon(Icons.arrow_upward_rounded,
+                                  size: 18),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Move down',
+                              onPressed: i < order.length - 1
+                                  ? () {
+                                      final next = List<String>.from(order);
+                                      final item = next.removeAt(i);
+                                      next.insert(i + 1, item);
+                                      settings.setAddonCatalogShelfOrder(next);
+                                    }
+                                  : null,
+                              icon: const Icon(Icons.arrow_downward_rounded,
+                                  size: 18),
+                            ),
+                            _ThemedSwitch(
+                              value: enabled,
+                              onChanged: (v) =>
+                                  settings.setAddonCatalogShelfEnabled(key, v),
+                              activeThumbColor: AppTheme.primaryGreen,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+            ],
           ],
         ),
         if (!kIsWeb) ...[
@@ -2696,19 +2762,20 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                   activeThumbColor: AppTheme.primaryGreen,
                 ),
               ),
-              ListTile(
-                enabled: settings.discordRpcEnabled,
-                leading: const Icon(Icons.extension_rounded),
-                title: Text(s.showAddonName),
-                subtitle: Text(s.showAddonNameSub),
-                trailing: _ThemedSwitch(
-                  value: settings.discordShowAddonName,
-                  onChanged: settings.discordRpcEnabled
-                      ? (val) => settings.setDiscordShowAddonName(val)
-                      : null,
-                  activeThumbColor: AppTheme.primaryGreen,
+              if (!settings.simpleSettingsMode) ...[
+                ListTile(
+                  enabled: settings.discordRpcEnabled,
+                  leading: const Icon(Icons.extension_rounded),
+                  title: Text(s.showAddonName),
+                  subtitle: Text(s.showAddonNameSub),
+                  trailing: _ThemedSwitch(
+                    value: settings.discordShowAddonName,
+                    onChanged: settings.discordRpcEnabled
+                        ? (val) => settings.setDiscordShowAddonName(val)
+                        : null,
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
                 ),
-              ),
               _buildResponsiveDropdownTile<String>(
                 context: context,
                 isDark: isDark,
@@ -2808,6 +2875,7 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                   activeThumbColor: AppTheme.primaryGreen,
                 ),
               ),
+              ],
             ],
           ),
         ],
@@ -3465,8 +3533,115 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 16),
+        _SettingsSection(
+          title: 'SETUP & RESET',
+          isDark: isDark,
+          children: [
+            if (!DeviceSpec.isTv)
+              ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined),
+                title: const Text('Run Setup Wizard'),
+                subtitle: const Text(
+                  'Re-open onboarding to pick look, 3D audio & discovery',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showOnboardingDialog(context),
+              ),
+            ListTile(
+              leading: const Icon(
+                Icons.delete_forever_outlined,
+                color: Colors.redAccent,
+              ),
+              title: const Text(
+                'Reset App Data',
+                style: TextStyle(color: Colors.redAccent),
+              ),
+              subtitle: const Text(
+                'Clear all settings, libraries, history & re-run setup',
+              ),
+              onTap: () => _confirmResetAppData(context),
+            ),
+          ],
+        ),
       ],
     );
+  }
+
+  Future<void> _confirmResetAppData(BuildContext context) async {
+    final firstConfirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset App Data?'),
+        content: const Text(
+          'This will erase all local libraries, playlists, favourites, history, addons, and settings on this device. Downloaded audio files on disk are not deleted unless removed manually.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    if (firstConfirm != true || !context.mounted) return;
+
+    final secondConfirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Are you sure?'),
+        content: const Text(
+          'This cannot be undone. Export a .bbdat backup first if you want to keep your data.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Yes, Reset Everything'),
+          ),
+        ],
+      ),
+    );
+    if (secondConfirm != true || !context.mounted) return;
+
+    final settings = context.read<SettingsService>();
+    final localLib = context.read<LocalLibraryService>();
+    final history = context.read<HistoryService>();
+    final discovery = context.read<DiscoveryService>();
+
+    for (final boxName in const [
+      'beatboss_settings',
+      'local_libraries',
+      'dab_history',
+      'beatboss_addons',
+    ]) {
+      try {
+        if (Hive.isBoxOpen(boxName)) {
+          await Hive.box(boxName).clear();
+        }
+      } catch (_) {}
+    }
+    discovery.clearCache();
+    await settings.setOnboardingCompleted(false);
+    await settings.setTvFirstBootPrompted(false);
+    await localLib.init();
+    await history.init();
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('App data reset.')),
+    );
+    if (!DeviceSpec.isTv) {
+      await showOnboardingDialog(context);
+    }
   }
 }
 
@@ -3571,57 +3746,53 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
           title: s.downloads,
           isDark: isDark,
           children: [
-            ListTile(
-              leading: const Icon(Icons.folder_open),
-              title: Text(s.downloadLocation),
-              subtitle: FutureBuilder<String>(
-                future: settings.getDownloadLocation(),
-                builder: (context, snapshot) => Text(
-                  snapshot.data ?? 'Loading...',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+            if (!kIsWeb)
+              ListTile(
+                leading: const Icon(Icons.folder_open),
+                title: Text(s.downloadLocation),
+                subtitle: FutureBuilder<String>(
+                  future: settings.getDownloadLocation(),
+                  builder: (context, snapshot) => Text(
+                    snapshot.data ?? 'Loading...',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              trailing: kIsWeb
-                  ? null
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (settings.hasCustomDownloadLocation)
-                          IconButton(
-                            tooltip: s.reset,
-                            icon:
-                                const Icon(Icons.restart_alt_rounded, size: 20),
-                            onPressed: () async {
-                              await settings.resetDownloadLocation();
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                      'Download location reset to default'),
-                                ),
-                              );
-                            },
-                          ),
-                        const Icon(Icons.edit_outlined, size: 19),
-                      ],
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (settings.hasCustomDownloadLocation)
+                      IconButton(
+                        tooltip: s.reset,
+                        icon: const Icon(Icons.restart_alt_rounded, size: 20),
+                        onPressed: () async {
+                          await settings.resetDownloadLocation();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content:
+                                  Text('Download location reset to default'),
+                            ),
+                          );
+                        },
+                      ),
+                    const Icon(Icons.edit_outlined, size: 19),
+                  ],
+                ),
+                onTap: () async {
+                  final picked = await FilePicker.platform.getDirectoryPath(
+                    dialogTitle: s.downloadLocation,
+                  );
+                  if (picked == null || picked.trim().isEmpty) return;
+                  await settings.setDownloadLocation(picked.trim());
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Download location set to $picked'),
                     ),
-              onTap: kIsWeb
-                  ? null
-                  : () async {
-                      final picked = await FilePicker.platform.getDirectoryPath(
-                        dialogTitle: s.downloadLocation,
-                      );
-                      if (picked == null || picked.trim().isEmpty) return;
-                      await settings.setDownloadLocation(picked.trim());
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Download location set to $picked'),
-                        ),
-                      );
-                    },
-            ),
+                  );
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.download_done),
               title: Text(s.downloadedTracks),
@@ -4858,79 +5029,81 @@ class _HrirSettingsPageState extends State<HrirSettingsPage> {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
-            ListTile(
-              enabled: !settings.bitPerfectMode && settings.hrirEnabled,
-              leading: const Icon(Icons.graphic_eq_rounded),
-              title: const Text('Auto Loudness Normalizer (Spatial)'),
-              subtitle: const Text(
-                'Normalize spatial tracks automatically when HRIR is active',
-              ),
-              trailing: _ThemedSwitch(
-                value: settings.hrirSpatialAutoLoudnorm,
-                onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
-                    ? (val) => settings.setHrirSpatialAutoLoudnorm(val)
-                    : null,
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            if (!settings.hrirSpatialAutoLoudnorm)
+            if (!settings.simpleSettingsMode) ...[
               ListTile(
                 enabled: !settings.bitPerfectMode && settings.hrirEnabled,
-                leading: const Icon(Icons.graphic_eq_outlined),
-                title: const Text('Spatial Extra Gain'),
+                leading: const Icon(Icons.graphic_eq_rounded),
+                title: const Text('Auto Loudness Normalizer (Spatial)'),
+                subtitle: const Text(
+                  'Normalize spatial tracks automatically when HRIR is active',
+                ),
+                trailing: _ThemedSwitch(
+                  value: settings.hrirSpatialAutoLoudnorm,
+                  onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                      ? (val) => settings.setHrirSpatialAutoLoudnorm(val)
+                      : null,
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              if (!settings.hrirSpatialAutoLoudnorm)
+                ListTile(
+                  enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+                  leading: const Icon(Icons.graphic_eq_outlined),
+                  title: const Text('Spatial Extra Gain'),
+                  subtitle: _TvSafeSlider(
+                    value: settings.hrirSpatialBoostDb.clamp(0.0, 12.0),
+                    min: 0.0,
+                    max: 12.0,
+                    divisions: 24,
+                    activeColor: AppTheme.primaryGreen,
+                    onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                        ? (val) => settings.setHrirSpatialBoostDb(val)
+                        : null,
+                  ),
+                  trailing: Text(
+                    '+${settings.hrirSpatialBoostDb.toStringAsFixed(1)} dB',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ListTile(
+                enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+                leading: const Icon(Icons.width_wide_outlined),
+                title: const Text('Soundstage Width'),
                 subtitle: _TvSafeSlider(
-                  value: settings.hrirSpatialBoostDb.clamp(0.0, 12.0),
-                  min: 0.0,
-                  max: 12.0,
-                  divisions: 24,
+                  value: settings.hrirWidth.clamp(1.0, 2.0),
+                  min: 1.0,
+                  max: 2.0,
+                  divisions: 20,
                   activeColor: AppTheme.primaryGreen,
                   onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
-                      ? (val) => settings.setHrirSpatialBoostDb(val)
+                      ? (val) => settings.setHrirWidth(val)
                       : null,
                 ),
                 trailing: Text(
-                  '+${settings.hrirSpatialBoostDb.toStringAsFixed(1)} dB',
+                  '${settings.hrirWidth.toStringAsFixed(2)}x',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
               ),
-            ListTile(
-              enabled: !settings.bitPerfectMode && settings.hrirEnabled,
-              leading: const Icon(Icons.width_wide_outlined),
-              title: const Text('Soundstage Width'),
-              subtitle: _TvSafeSlider(
-                value: settings.hrirWidth.clamp(1.0, 2.0),
-                min: 1.0,
-                max: 2.0,
-                divisions: 20,
-                activeColor: AppTheme.primaryGreen,
-                onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
-                    ? (val) => settings.setHrirWidth(val)
-                    : null,
+              ListTile(
+                enabled: !settings.bitPerfectMode && settings.hrirEnabled,
+                leading: const Icon(Icons.headphones_outlined),
+                title: const Text('Crossfeed'),
+                subtitle: _TvSafeSlider(
+                  value: settings.hrirCrossfeed.clamp(0.0, 0.7),
+                  min: 0.0,
+                  max: 0.7,
+                  divisions: 14,
+                  activeColor: AppTheme.primaryGreen,
+                  onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
+                      ? (val) => settings.setHrirCrossfeed(val)
+                      : null,
+                ),
+                trailing: Text(
+                  '${(settings.hrirCrossfeed * 100).round()}%',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
-              trailing: Text(
-                '${settings.hrirWidth.toStringAsFixed(2)}x',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            ListTile(
-              enabled: !settings.bitPerfectMode && settings.hrirEnabled,
-              leading: const Icon(Icons.headphones_outlined),
-              title: const Text('Crossfeed'),
-              subtitle: _TvSafeSlider(
-                value: settings.hrirCrossfeed.clamp(0.0, 0.7),
-                min: 0.0,
-                max: 0.7,
-                divisions: 14,
-                activeColor: AppTheme.primaryGreen,
-                onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
-                    ? (val) => settings.setHrirCrossfeed(val)
-                    : null,
-              ),
-              trailing: Text(
-                '${(settings.hrirCrossfeed * 100).round()}%',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
+            ],
           ],
         ),
         const SizedBox(height: 20),
@@ -5013,408 +5186,6 @@ class _HrirSettingsPageState extends State<HrirSettingsPage> {
 
 /// Visual silhouette picker replacing the UI Theme dropdown across desktop, TV,
 /// and mobile portrait layouts (zero image assets, pure geometric wireframes).
-class _ThemeStylePickerGrid extends StatelessWidget {
-  final AppUiStyle selected;
-  final bool isDark;
-  final Map<AppUiStyle, String> labels;
-  final ValueChanged<AppUiStyle> onSelect;
-
-  const _ThemeStylePickerGrid({
-    required this.selected,
-    required this.isDark,
-    required this.labels,
-    required this.onSelect,
-  });
-
-  Widget _silhouette(AppUiStyle style, bool isLandscape) {
-    final isMonolith = style == AppUiStyle.monolith;
-    final isAurora = style == AppUiStyle.aurora;
-    final isMornye = style == AppUiStyle.mornye;
-    final isLiquid = style == AppUiStyle.liquid;
-
-    final Color bg = switch (style) {
-      AppUiStyle.monolith => isDark ? const Color(0xFF050505) : const Color(0xFFF6F6F6),
-      AppUiStyle.aurora => isDark ? const Color(0xFF141824) : const Color(0xFFEEF1F8),
-      AppUiStyle.mornye => isDark ? const Color(0xFF141416) : const Color(0xFFF7F7F8),
-      AppUiStyle.liquid => isDark ? const Color(0xFF111622) : const Color(0xFFEAF0F7),
-      AppUiStyle.beatboss => isDark ? const Color(0xFF121212) : const Color(0xFFF3F3F3),
-    };
-    final Color surface = switch (style) {
-      AppUiStyle.monolith => isDark ? const Color(0xFF141414) : Colors.white,
-      AppUiStyle.aurora => isDark ? const Color(0xFF23293B) : Colors.white,
-      AppUiStyle.mornye => isDark ? const Color(0xFF222226) : Colors.white,
-      AppUiStyle.liquid => isDark
-          ? Colors.white.withValues(alpha: 0.14)
-          : Colors.white.withValues(alpha: 0.78),
-      AppUiStyle.beatboss => isDark ? const Color(0xFF212121) : Colors.white,
-    };
-    final Color accent = switch (style) {
-      AppUiStyle.monolith => const Color(0xFFE53935),
-      AppUiStyle.aurora => const Color(0xFF7C8CFF),
-      AppUiStyle.mornye => isDark ? const Color(0xFFD0D4DC) : const Color(0xFF3A3D45),
-      AppUiStyle.liquid => const Color(0xFF64B5F6),
-      AppUiStyle.beatboss => const Color(0xFF1DB954),
-    };
-    final double r = isMonolith ? 0 : (isAurora ? 6 : (isLiquid ? 7 : 4));
-    final Border? wireBorder = isMonolith
-        ? Border.all(
-            color: isDark ? const Color(0xFF2E2E2E) : const Color(0xFFCCCCCC),
-            width: 0.8,
-          )
-        : (isLiquid || isMornye
-            ? Border.all(
-                color: (isDark ? Colors.white : Colors.black)
-                    .withValues(alpha: isLiquid ? 0.25 : 0.12),
-                width: 0.6,
-              )
-            : null);
-
-    Widget block({double? h, double? w, Color? color, double? radius}) =>
-        Container(
-          height: h,
-          width: w,
-          decoration: BoxDecoration(
-            color: color ?? surface,
-            borderRadius: BorderRadius.circular(radius ?? r),
-            border: wireBorder,
-          ),
-        );
-
-    final inner = isLandscape
-        ? (DeviceSpec.isTv
-            // TV silhouette: top pill deck + content blocks + RHS mini-player
-            ? Column(
-                children: [
-                  Row(
-                    children: [
-                      block(h: 7, w: 14, color: accent),
-                      const Spacer(),
-                      Container(
-                        height: 8,
-                        width: 48,
-                        decoration: BoxDecoration(
-                          color: surface,
-                          borderRadius: BorderRadius.circular(isMonolith ? 0 : 8),
-                          border: wireBorder,
-                        ),
-                      ),
-                      const Spacer(),
-                      const SizedBox(width: 14),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: Column(
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Expanded(child: block()),
-                                    const SizedBox(width: 4),
-                                    Expanded(child: block()),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              block(h: 9),
-                              const SizedBox(height: 4),
-                              block(h: 9),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          flex: 1,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: surface,
-                              borderRadius: BorderRadius.circular(r),
-                              border: wireBorder,
-                            ),
-                            padding: const EdgeInsets.all(3),
-                            child: Column(
-                              children: [
-                                Expanded(child: block(color: accent.withValues(alpha: 0.35))),
-                                const SizedBox(height: 3),
-                                block(h: 4, color: accent),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              )
-            // Desktop silhouette: left sidebar + content grid + bottom bar
-            : Column(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 18,
-                          decoration: BoxDecoration(
-                            color: surface,
-                            borderRadius: BorderRadius.circular(r),
-                            border: wireBorder,
-                          ),
-                          padding: const EdgeInsets.all(3),
-                          child: Column(
-                            children: [
-                              block(h: 5, color: accent),
-                              const SizedBox(height: 4),
-                              block(h: 4),
-                              const SizedBox(height: 3),
-                              block(h: 4),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Expanded(child: block()),
-                                    const SizedBox(width: 4),
-                                    Expanded(child: block()),
-                                    const SizedBox(width: 4),
-                                    Expanded(child: block()),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              block(h: 8),
-                              const SizedBox(height: 4),
-                              block(h: 8),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  block(h: 8, color: accent.withValues(alpha: 0.35)),
-                ],
-              ))
-        // Mobile portrait silhouette: accurate compact wireframe per theme
-        : Column(
-            children: [
-              Row(
-                children: [
-                  block(h: 4, w: isMonolith ? 22 : 18, color: accent),
-                  const Spacer(),
-                  block(h: 4, w: 4, radius: isMonolith ? 0 : 99),
-                ],
-              ),
-              const SizedBox(height: 4),
-              if (isAurora || isLiquid) ...[
-                // Hero / ambient card on top for Aurora & Liquid
-                Expanded(
-                  flex: 3,
-                  child: block(
-                    color: isLiquid
-                        ? accent.withValues(alpha: 0.24)
-                        : surface,
-                    radius: isLiquid ? 7 : 8,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Expanded(
-                  flex: 2,
-                  child: Row(
-                    children: [
-                      Expanded(child: block(radius: isLiquid ? 5 : 6)),
-                      const SizedBox(width: 3),
-                      Expanded(child: block(radius: isLiquid ? 5 : 6)),
-                    ],
-                  ),
-                ),
-              ] else ...[
-                // 2-up grid + track rows for Classic / Mornye / Monolith
-                Expanded(
-                  child: Row(
-                    children: [
-                      Expanded(child: block()),
-                      const SizedBox(width: 3),
-                      Expanded(child: block()),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 3),
-                block(h: 6),
-                const SizedBox(height: 2.5),
-                block(h: 6),
-              ],
-              const SizedBox(height: 4),
-              // Mini player strip (BeatBoss / Mornye / Monolith)
-              if (!isLiquid && !isAurora) ...[
-                block(
-                  h: 5,
-                  color: isMonolith
-                      ? accent.withValues(alpha: 0.55)
-                      : accent.withValues(alpha: 0.28),
-                ),
-                const SizedBox(height: 2.5),
-              ],
-              // Bottom nav bar / floating pill dock
-              Container(
-                height: isLiquid ? 7 : 6,
-                margin: isLiquid
-                    ? const EdgeInsets.symmetric(horizontal: 6)
-                    : EdgeInsets.zero,
-                decoration: BoxDecoration(
-                  color: isLiquid ? surface : (isMonolith ? bg : surface),
-                  borderRadius: BorderRadius.circular(
-                    isMonolith ? 0 : (isLiquid || isAurora ? 99 : 3),
-                  ),
-                  border: wireBorder,
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Container(width: 5, height: 2.5, color: accent),
-                    Container(width: 5, height: 2.5, color: bg),
-                    Container(width: 5, height: 2.5, color: bg),
-                  ],
-                ),
-              ),
-            ],
-          );
-
-    return Container(
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(isMonolith ? 0 : 10),
-        gradient: isLiquid
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  accent.withValues(alpha: isDark ? 0.28 : 0.24),
-                  bg,
-                ],
-              )
-            : null,
-      ),
-      padding: const EdgeInsets.all(7),
-      child: inner,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
-    return Focus(
-      debugLabel: _SettingsPageScaffoldState._themeGridLabel,
-      canRequestFocus: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = DeviceSpec.isTv || constraints.maxWidth >= 560;
-          const styles = AppUiStyle.values;
-          final cols = isWide ? 5 : 3;
-          const gap = 8.0;
-          final cardW =
-              ((constraints.maxWidth - gap * (cols - 1)) / cols).floorToDouble();
-
-          return Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            children: [
-              for (final style in styles)
-                SizedBox(
-                  width: cardW,
-                  child: TvFocusable(
-                    radius: style == AppUiStyle.monolith ? 0 : 12,
-                    showBorder: true,
-                    onActivate: () => onSelect(style),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: InkWell(
-                        canRequestFocus: false,
-                        borderRadius: BorderRadius.circular(
-                          style == AppUiStyle.monolith ? 0 : 12,
-                        ),
-                        onTap: () => onSelect(style),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(
-                              style == AppUiStyle.monolith ? 0 : 12,
-                            ),
-                            border: Border.all(
-                              color: selected == style
-                                  ? accent
-                                  : (isDark ? Colors.white12 : Colors.black12),
-                              width: selected == style ? 1.6 : 0.8,
-                            ),
-                            color: selected == style
-                                ? accent.withValues(alpha: 0.08)
-                                : Colors.transparent,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              AspectRatio(
-                                aspectRatio: isWide ? 1.35 : 0.92,
-                                child: _silhouette(style, isWide),
-                              ),
-                              const SizedBox(height: 5),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      labels[style] ?? style.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: isWide ? 11.5 : 10.5,
-                                        fontWeight: selected == style
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
-                                        color: selected == style
-                                            ? accent
-                                            : (isDark
-                                                ? Colors.white
-                                                : Colors.black87),
-                                      ),
-                                    ),
-                                  ),
-                                  if (selected == style)
-                                    Icon(
-                                      Icons.check_circle_rounded,
-                                      size: 14,
-                                      color: accent,
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-      ),
-    );
-  }
-}
-
 /// TV-safe wrapper around [Slider]: completely excludes the inner Material
 /// [Slider] from the focus tree so its built-in Up/Down shortcuts can never
 /// hijack D-pad navigation or leak `+1`/`-1` ticks. Left/Right adjust value.
@@ -5470,6 +5241,128 @@ class _TvSafeSlider extends StatelessWidget {
         return KeyEventResult.ignored;
       },
       child: ExcludeFocus(child: slider),
+    );
+  }
+}
+
+class _SettingsModeSwitcher extends StatelessWidget {
+  final bool isSimple;
+  final bool isDark;
+  final bool isMonolith;
+  final ValueChanged<bool> onSelect;
+
+  const _SettingsModeSwitcher({
+    required this.isSimple,
+    required this.isDark,
+    required this.isMonolith,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    final radius = isMonolith ? 0.0 : 14.0;
+    final bg = isDark
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.black.withValues(alpha: 0.05);
+
+    Widget pill({
+      required bool selected,
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(radius),
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                color: selected
+                    ? accent.withValues(alpha: isDark ? 0.22 : 0.14)
+                    : Colors.transparent,
+                border: Border.all(
+                  color: selected ? accent : Colors.transparent,
+                  width: 1.4,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: selected
+                        ? accent
+                        : (isDark ? Colors.white60 : Colors.black54),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? accent : null,
+                          ),
+                        ),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.white54 : Colors.black54,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(isMonolith ? 0 : 18),
+        border: Border.all(
+          color: isDark ? Colors.white12 : Colors.black12,
+        ),
+      ),
+      child: Row(
+        children: [
+          pill(
+            selected: isSimple,
+            icon: Icons.auto_awesome_rounded,
+            title: 'Simple',
+            subtitle: 'Essential controls',
+            onTap: () => onSelect(true),
+          ),
+          const SizedBox(width: 6),
+          pill(
+            selected: !isSimple,
+            icon: Icons.tune_rounded,
+            title: 'Advanced',
+            subtitle: 'All pro options',
+            onTap: () => onSelect(false),
+          ),
+        ],
+      ),
     );
   }
 }

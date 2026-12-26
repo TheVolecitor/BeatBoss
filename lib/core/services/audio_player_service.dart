@@ -3,6 +3,8 @@ import 'mpv_kit_bridge.dart' show Player, PcmFrame, FftFrame;
 
 import 'diagnostic_log_service.dart';
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import '../models/models.dart';
 import '../models/addon_models.dart';
@@ -351,6 +353,9 @@ class AudioPlayerService with ChangeNotifier {
           notifyIntervalMs) {
         lastNotify = DateTime.now();
         positionNotifier.value = _position;
+        if (!kIsWeb && PlatformHelper.isWindows) {
+          _maybeSaveGpuRecoverySnapshot();
+        }
       }
     });
 
@@ -555,6 +560,7 @@ class AudioPlayerService with ChangeNotifier {
   }
 
   Future<void> _fetchLyrics(Track track) async {
+    final expectedTrackId = track.id;
     _isFetchingLyrics = true;
     _lyrics = [];
     _currentLyricIndex = -1;
@@ -568,6 +574,7 @@ class AudioPlayerService with ChangeNotifier {
       if (localPath != null && localPath.isNotEmpty) {
         final embedded =
             await LocalFolderService.instance.readEmbeddedLyrics(localPath);
+        if (_currentTrack?.id != expectedTrackId) return;
         if (embedded != null && embedded.trim().isNotEmpty) {
           final parsed = _parseLrc(embedded);
           if (parsed.isNotEmpty) {
@@ -596,6 +603,7 @@ class AudioPlayerService with ChangeNotifier {
         trackId: track.addonTrackId ?? track.id,
         allowFallback: overrideId == null,
       );
+      if (_currentTrack?.id != expectedTrackId) return;
 
       if (lrcText != null) {
         _lyrics = _parseLrc(lrcText);
@@ -605,12 +613,14 @@ class AudioPlayerService with ChangeNotifier {
         ];
       }
     } catch (e) {
+      if (_currentTrack?.id != expectedTrackId) return;
       print('[Player] Lyrics fetch error: $e');
       _lyrics = [
         LyricLine(timestamp: Duration.zero, text: 'Failed to load lyrics.')
       ];
     }
 
+    if (_currentTrack?.id != expectedTrackId) return;
     _isFetchingLyrics = false;
     notifyListeners();
   }
@@ -874,6 +884,72 @@ class AudioPlayerService with ChangeNotifier {
       );
     } catch (e) {
       print('[DiscordRPC] Update error: $e');
+    }
+  }
+
+  static String get _gpuRecoveryStatePath =>
+      '${Directory.systemTemp.path}${Platform.pathSeparator}beatboss_gpu_recovery_state.json';
+  DateTime _lastGpuSnapshotAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _savingGpuSnapshot = false;
+
+  void _maybeSaveGpuRecoverySnapshot() {
+    if (_savingGpuSnapshot || _queue.isEmpty || _currentIndex < 0) return;
+    final now = DateTime.now();
+    if (now.difference(_lastGpuSnapshotAt).inSeconds < 4) return;
+    _lastGpuSnapshotAt = now;
+    _savingGpuSnapshot = true;
+
+    final payload = jsonEncode({
+      'queue': _queue.take(50).map((t) => t.toJson()).toList(),
+      'index': _currentIndex.clamp(0, _queue.length - 1),
+      'positionMs': _position.inMilliseconds,
+      'isPlaying': _isPlaying,
+    });
+    File(_gpuRecoveryStatePath)
+        .writeAsString(payload)
+        .catchError((_) => File(_gpuRecoveryStatePath))
+        .whenComplete(() {
+      _savingGpuSnapshot = false;
+    });
+  }
+
+  /// Checks for a `gpu_recovery.marker` written by `windows_gpu_recovery`
+  /// before engine recreation and restores the last playback queue/position.
+  Future<bool> restoreWindowsGpuRecoveryState() async {
+    if (kIsWeb || !PlatformHelper.isWindows) return false;
+    try {
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final marker = File('$exeDir/gpu_recovery.marker');
+      if (!marker.existsSync()) return false;
+      marker.deleteSync();
+
+      final stateFile = File(_gpuRecoveryStatePath);
+      if (!stateFile.existsSync()) return false;
+      final raw = await stateFile.readAsString();
+      if (raw.isEmpty) return false;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final rawQueue = map['queue'] as List<dynamic>? ?? const [];
+      final tracks = rawQueue
+          .whereType<Map<String, dynamic>>()
+          .map(Track.fromJson)
+          .toList();
+      if (tracks.isEmpty) return false;
+
+      final idx = (map['index'] as num?)?.toInt() ?? 0;
+      final posMs = (map['positionMs'] as num?)?.toInt() ?? 0;
+      final wasPlaying = map['isPlaying'] as bool? ?? true;
+
+      await playAll(tracks, startIndex: idx.clamp(0, tracks.length - 1));
+      if (posMs > 1000) {
+        await seekTo(Duration(milliseconds: posMs));
+      }
+      if (!wasPlaying) {
+        await _handler.pause();
+      }
+      return true;
+    } catch (e) {
+      print('[GpuRecovery] Restore error: $e');
+      return false;
     }
   }
 

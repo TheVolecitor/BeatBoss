@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../utils/device_spec.dart';
 import '../utils/platform_helper.dart';
 
 /// Mornye UI theme system: Apple-inspired pure dark/light surfaces,
@@ -13,12 +14,14 @@ class MornyeTheme {
   static const double radiusSheet = 32.0;
 
   /// Avoids ANGLE BackdropFilter GPU readbacks on Windows/Linux (which crash
-  /// some drivers such as Intel Arc 140V) while keeping live blur on mobile/macOS.
+  /// some drivers such as Intel Arc 140V) and on TVs where live blur causes
+  /// frame drops over large viewports.
   static Widget glassBlur({
     required Widget child,
     double sigma = 20,
   }) {
-    if (!kIsWeb && (PlatformHelper.isWindows || PlatformHelper.isLinux)) {
+    if (DeviceSpec.isTv ||
+        (!kIsWeb && (PlatformHelper.isWindows || PlatformHelper.isLinux))) {
       return child;
     }
     return BackdropFilter(

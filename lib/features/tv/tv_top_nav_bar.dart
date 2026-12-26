@@ -28,12 +28,21 @@ class TvTopNavBar extends StatefulWidget {
 }
 
 class _TvTopNavBarState extends State<TvTopNavBar> {
-  static const _tabs = <({int index, String label, bool isNowPlaying})>[
+  static const _baseTabs = <({int index, String label, bool isNowPlaying})>[
     (index: 0, label: 'Home', isNowPlaying: false),
     (index: 1, label: 'Library', isNowPlaying: false),
     (index: 3, label: 'Search', isNowPlaying: false),
     (index: 2, label: 'Settings', isNowPlaying: false),
     (index: 5, label: 'Now Playing', isNowPlaying: true),
+  ];
+
+  static const _discoveryTabs = <({int index, String label, bool isNowPlaying})>[
+    (index: 0, label: 'Home', isNowPlaying: false),
+    (index: 5, label: 'Discover', isNowPlaying: false),
+    (index: 1, label: 'Library', isNowPlaying: false),
+    (index: 3, label: 'Search', isNowPlaying: false),
+    (index: 2, label: 'Settings', isNowPlaying: false),
+    (index: 6, label: 'Now Playing', isNowPlaying: true),
   ];
 
   late final List<FocusNode> _pillNodes;
@@ -42,7 +51,7 @@ class _TvTopNavBarState extends State<TvTopNavBar> {
   void initState() {
     super.initState();
     _pillNodes = List<FocusNode>.generate(
-      _tabs.length,
+      _discoveryTabs.length,
       (i) => FocusNode(
         debugLabel: TvFocusable.focusDebugLabel,
         onKeyEvent: (node, event) => _handlePillKeyEvent(i, node, event),
@@ -68,8 +77,11 @@ class _TvTopNavBarState extends State<TvTopNavBar> {
     }
 
     final key = event.logicalKey;
+    final activeCount = context.read<SettingsService>().discoveryPageEnabled
+        ? _discoveryTabs.length
+        : _baseTabs.length;
     if (key == LogicalKeyboardKey.arrowRight) {
-      if (index < _pillNodes.length - 1) {
+      if (index < activeCount - 1) {
         _pillNodes[index + 1].requestFocus();
       }
       return KeyEventResult.handled;
@@ -176,30 +188,40 @@ class _TvTopNavBarState extends State<TvTopNavBar> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          for (var i = 0; i < _tabs.length; i++)
-                            FocusTraversalOrder(
-                              order: NumericFocusOrder(i.toDouble()),
-                              child: _TopNavPill(
-                                focusNode: _pillNodes[i],
-                                label: isMonolith
-                                    ? _tabs[i].label.toUpperCase()
-                                    : _tabs[i].label,
-                                selected: !_tabs[i].isNowPlaying &&
-                                    widget.selectedIndex == _tabs[i].index,
-                                radius: pillRadius,
-                                activeBg: activePillBg,
-                                activeFg: activePillFg,
-                                inactiveFg: inactiveFg,
-                                focusedInactiveFg:
-                                    isDark ? Colors.white : Colors.black,
-                                focusBorderColor: focusBorderColor,
-                                focusBorderWidth: focusBorderWidth,
-                                isMonolith: isMonolith,
-                                onTap: _tabs[i].isNowPlaying
-                                    ? widget.onOpenNowPlaying
-                                    : () => widget.onSelect(_tabs[i].index),
-                              ),
-                            ),
+                          for (var i = 0;
+                              i <
+                                  (settings.discoveryPageEnabled
+                                      ? _discoveryTabs.length
+                                      : _baseTabs.length);
+                              i++)
+                            () {
+                              final tab = settings.discoveryPageEnabled
+                                  ? _discoveryTabs[i]
+                                  : _baseTabs[i];
+                              return FocusTraversalOrder(
+                                order: NumericFocusOrder(i.toDouble()),
+                                child: _TopNavPill(
+                                  focusNode: _pillNodes[i],
+                                  label: isMonolith
+                                      ? tab.label.toUpperCase()
+                                      : tab.label,
+                                  selected: !tab.isNowPlaying &&
+                                      widget.selectedIndex == tab.index,
+                                  radius: pillRadius,
+                                  activeBg: activePillBg,
+                                  activeFg: activePillFg,
+                                  inactiveFg: inactiveFg,
+                                  focusedInactiveFg:
+                                      isDark ? Colors.white : Colors.black,
+                                  focusBorderColor: focusBorderColor,
+                                  focusBorderWidth: focusBorderWidth,
+                                  isMonolith: isMonolith,
+                                  onTap: tab.isNowPlaying
+                                      ? widget.onOpenNowPlaying
+                                      : () => widget.onSelect(tab.index),
+                                ),
+                              );
+                            }(),
                         ],
                       ),
                     ),

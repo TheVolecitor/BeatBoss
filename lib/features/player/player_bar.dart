@@ -10,6 +10,7 @@ import '../shared/universal_image.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/fluid_motion.dart';
 import '../../core/theme/monolith_theme.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/desktop_tray_service.dart';
@@ -373,19 +374,8 @@ class _DesktopPlayerBar extends StatelessWidget {
                   onTap: () {
                     onCloseLyrics();
                     Navigator.of(context, rootNavigator: true).push(
-                      PageRouteBuilder(
-                        pageBuilder: (context, animation, secondaryAnimation) => const DesktopFullscreenPlayer(),
-                        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                          const begin = Offset(0.0, 1.0);
-                          const end = Offset.zero;
-                          const curve = Curves.easeInOutCubic;
-                          var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
-                          return SlideTransition(
-                            position: animation.drive(tween),
-                            child: child,
-                          );
-                        },
-                        transitionDuration: const Duration(milliseconds: 400),
+                      FluidMotion.fullscreenRoute(
+                        const DesktopFullscreenPlayer(),
                       ),
                     );
                   },
@@ -408,19 +398,8 @@ class _DesktopPlayerBar extends StatelessWidget {
                       onTap: () {
                         onCloseLyrics();
                         Navigator.of(context, rootNavigator: true).push(
-                          PageRouteBuilder(
-                            pageBuilder: (context, animation, secondaryAnimation) => const DesktopFullscreenPlayer(),
-                            transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                              const begin = Offset(0.0, 1.0);
-                              const end = Offset.zero;
-                              const curve = Curves.easeInOutCubic;
-                              var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
-                              return SlideTransition(
-                                position: animation.drive(tween),
-                                child: child,
-                              );
-                            },
-                            transitionDuration: const Duration(milliseconds: 400),
+                          FluidMotion.fullscreenRoute(
+                            const DesktopFullscreenPlayer(),
                           ),
                         );
                       },
@@ -465,7 +444,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                                 track.audioQuality!.displayText,
                                 style: const TextStyle(
                                     color: Colors.black,
-                                    fontSize: 9,
+                                    fontSize: 10.5,
                                     fontWeight: FontWeight.bold),
                               ),
                             ),
@@ -546,51 +525,66 @@ class _DesktopPlayerBar extends StatelessWidget {
                         constraints: const BoxConstraints(),
                       ),
                       const SizedBox(width: 15),
-                      InkWell(
-                        onTap: player.togglePlayPause,
-                        borderRadius: BorderRadius.circular(
-                            settings.uiStyle == AppUiStyle.aurora ? 11 : 30),
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 5),
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: settings.uiStyle == AppUiStyle.mornye
-                                ? (isDark
-                                    ? Colors.white.withValues(alpha: 0.12)
-                                    : Colors.black.withValues(alpha: 0.08))
-                                : AppTheme.primaryGreen,
-                            shape: settings.uiStyle == AppUiStyle.aurora
-                                ? BoxShape.rectangle
-                                : BoxShape.circle,
-                            borderRadius: settings.uiStyle == AppUiStyle.aurora
-                                ? BorderRadius.circular(11)
-                                : null,
-                          ),
-                          child: player.isBuffering
-                              ? Center(
-                                  child: SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color:
-                                          settings.uiStyle == AppUiStyle.mornye
+                      Semantics(
+                        button: true,
+                        label: player.isPlaying ? 'Pause' : 'Play',
+                        child: FluidPressScale(
+                        pressScale: 0.90,
+                        child: InkWell(
+                          onTap: player.togglePlayPause,
+                          borderRadius: BorderRadius.circular(
+                              settings.uiStyle == AppUiStyle.aurora ? 11 : 30),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: FluidMotion.springSnappy,
+                            margin: const EdgeInsets.symmetric(horizontal: 5),
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: settings.uiStyle == AppUiStyle.mornye
+                                  ? (isDark
+                                      ? Colors.white.withValues(alpha: 0.12)
+                                      : Colors.black.withValues(alpha: 0.08))
+                                  : AppTheme.primaryGreen,
+                              shape: settings.uiStyle == AppUiStyle.aurora
+                                  ? BoxShape.rectangle
+                                  : BoxShape.circle,
+                              borderRadius:
+                                  settings.uiStyle == AppUiStyle.aurora
+                                      ? BorderRadius.circular(11)
+                                      : null,
+                            ),
+                            child: FluidIconSwitcher(
+                              child: player.isBuffering
+                                  ? Center(
+                                      key: const ValueKey('buf'),
+                                      child: SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: settings.uiStyle ==
+                                                  AppUiStyle.mornye
                                               ? textColor
                                               : Colors.black,
+                                        ),
+                                      ),
+                                    )
+                                  : Icon(
+                                      player.isPlaying
+                                          ? Icons.pause
+                                          : Icons.play_arrow,
+                                      key: ValueKey<bool>(player.isPlaying),
+                                      color: settings.uiStyle ==
+                                              AppUiStyle.mornye
+                                          ? textColor
+                                          : Colors.black,
+                                      size: 20,
                                     ),
-                                  ),
-                                )
-                              : Icon(
-                                  player.isPlaying
-                                      ? Icons.pause
-                                      : Icons.play_arrow,
-                                  color: settings.uiStyle == AppUiStyle.mornye
-                                      ? textColor
-                                      : Colors.black,
-                                  size: 20,
-                                ),
+                            ),
+                          ),
                         ),
+                      ),
                       ),
                       const SizedBox(width: 15),
                       IconButton(
@@ -629,10 +623,11 @@ class _DesktopPlayerBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Seek slider (isolated in ValueListenableBuilder so position ticks don't rebuild buttons/info)
+                // Seek slider (isolated in RepaintBoundary + ValueListenableBuilder)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: ValueListenableBuilder<Duration>(
+                  child: RepaintBoundary(
+                    child: ValueListenableBuilder<Duration>(
                     valueListenable: player.positionNotifier,
                     builder: (context, pos, _) => Row(
                       children: [
@@ -691,6 +686,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                       ],
                     ),
                   ),
+                ),
                 ),
               ],
             ),

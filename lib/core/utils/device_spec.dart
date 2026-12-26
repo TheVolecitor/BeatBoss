@@ -1,3 +1,6 @@
+/// Runtime graphics tier for blur and heavy visual effects.
+enum GraphicsTier { high, balanced, low }
+
 /// Runtime device specification (e.g. TV / leanback mode).
 ///
 /// Enable during Windows/desktop testing with either:
@@ -13,6 +16,11 @@ class DeviceSpec {
 
   /// True when running in TV / 10-foot leanback mode.
   static bool get isTv => _isTv;
+
+  /// Automatic graphics tier: TVs default to [GraphicsTier.balanced] (no live
+  /// BackdropFilter readbacks) while mobile/desktop default to [GraphicsTier.high].
+  static GraphicsTier get graphicsTier =>
+      _isTv ? GraphicsTier.balanced : GraphicsTier.high;
 
   static void init({List<String> args = const [], bool? forceTv}) {
     if (forceTv != null) {

@@ -354,9 +354,16 @@ class ListenBrainzService extends ChangeNotifier {
       final uri = Uri.parse('$_apiRoot/explore/lb-radio').replace(
         queryParameters: {'prompt': prompt, 'mode': mode},
       );
-      final resp = await _client.get(uri, headers: _authHeaders);
+      final resp = await _client
+          .get(uri, headers: _authHeaders)
+          .timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200) return const [];
-      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final body = resp.body.trimLeft();
+      if (!body.startsWith('{')) {
+        print('ListenBrainz lb-radio non-JSON response (len=${body.length})');
+        return const [];
+      }
+      final data = jsonDecode(body) as Map<String, dynamic>;
       final payload = data['payload'] as Map<String, dynamic>? ?? const {};
       final playlist = payload['jspf']?['playlist'] ?? payload['playlist'];
       final tracks =

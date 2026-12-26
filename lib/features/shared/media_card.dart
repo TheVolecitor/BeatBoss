@@ -190,30 +190,34 @@ class MediaCard extends StatelessWidget {
         );
 
     return RepaintBoundary(
-      child: SizedBox(
-        width: width,
-        child: GestureDetector(
-          onSecondaryTapUp: onSecondaryTapUp,
-          child: uiStyle == AppUiStyle.liquid && !circle
-              ? LiquidGlassTheme.glassSurface(
-                  radius: 16.0,
-                  padding: const EdgeInsets.all(8),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      onTap: onTap,
-                      onLongPress: onLongPress,
-                      borderRadius: BorderRadius.circular(12),
-                      child: cardContent,
+      child: Semantics(
+        label: subtitle != null ? '$title, $subtitle' : title,
+        button: onTap != null,
+        child: SizedBox(
+          width: width,
+          child: GestureDetector(
+            onSecondaryTapUp: onSecondaryTapUp,
+            child: uiStyle == AppUiStyle.liquid && !circle
+                ? LiquidGlassTheme.glassSurface(
+                    radius: 16.0,
+                    padding: const EdgeInsets.all(8),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        onTap: onTap,
+                        onLongPress: onLongPress,
+                        borderRadius: BorderRadius.circular(12),
+                        child: cardContent,
+                      ),
                     ),
+                  )
+                : InkWell(
+                    onTap: onTap,
+                    onLongPress: onLongPress,
+                    borderRadius: BorderRadius.circular(12),
+                    child: cardContent,
                   ),
-                )
-              : InkWell(
-                  onTap: onTap,
-                  onLongPress: onLongPress,
-                  borderRadius: BorderRadius.circular(12),
-                  child: cardContent,
-                ),
+          ),
         ),
       ),
     );

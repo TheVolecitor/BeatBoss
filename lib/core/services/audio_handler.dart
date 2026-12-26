@@ -205,7 +205,9 @@ class AppAudioHandler {
   bool _isPreparingGapless = false;
 
   // Cache / prefetch state
-  final Map<String, AddonStreamResult> _prefetchCache = {};
+  static const Duration _prefetchTtl = Duration(minutes: 20);
+  final Map<String, ({AddonStreamResult result, DateTime fetchedAt})>
+      _prefetchCache = {};
   bool _isPrefetching = false;
   ProxyCacheHandle? _activeHandle;
   ProxyCacheHandle? _prefetchedHandle;
@@ -535,7 +537,9 @@ class AppAudioHandler {
 
     if (bitPerfect) {
       // Bypass all DSP/EQ in bit-perfect mode and cancel any active crossfade.
+      if (_isCrossfading || _isPreparingCrossfade || _crossfadePlayer != null) {
       _cancelCrossfade();
+    }
       _lastHrirActive = false;
       try {
         await p.setAudioEffects(const []);
@@ -663,6 +667,7 @@ class AppAudioHandler {
     _subscriptions.add(p.stream.duration.listen((dur) {
       _broadcastState();
       if (_q.currentIndex >= 0 && _q.currentIndex < _q.length && dur > Duration.zero) {
+        _activeHandle?.reportDuration(dur);
         final track = _q.tracks[_q.currentIndex];
         _homeWidget.update(
           track: track,
@@ -889,7 +894,10 @@ class AppAudioHandler {
           artist: nextTrack.artist,
         );
         if (streamResult != null && streamResult.url.isNotEmpty) {
-          _prefetchCache[nextTrack.id] = streamResult;
+          _prefetchCache[nextTrack.id] = (
+            result: streamResult,
+            fetchedAt: DateTime.now(),
+          );
           final fmt = streamResult.format?.toLowerCase();
           final man = streamResult.manifest?.toLowerCase();
           final isDash = man == 'dash' ||
@@ -1073,6 +1081,9 @@ class AppAudioHandler {
       _broadcastState();
       return;
     }
+    if (_isCrossfading || _isPreparingCrossfade || _crossfadePlayer != null) {
+      _cancelCrossfade();
+    }
     try {
       await _player.pause();
     } catch (_) {}
@@ -1081,7 +1092,9 @@ class AppAudioHandler {
   }
 
   Future<void> stop() async {
-    _cancelCrossfade();
+    if (_isCrossfading || _isPreparingCrossfade || _crossfadePlayer != null) {
+      _cancelCrossfade();
+    }
     _currentSourcePath = null;
     await _stopDashProxy();
     _releaseCacheHandle();
@@ -1466,7 +1479,9 @@ class AppAudioHandler {
 
     _isRecoveringFatalError = true;
     try {
+      if (_isCrossfading || _isPreparingCrossfade || _crossfadePlayer != null) {
       _cancelCrossfade();
+    }
       final cur = _q.tracks[idx];
       final failedAddon = _resolvedProviderAddonId ?? cur.addonId;
       final isLocal = cur.addonId == 'local_file' ||
@@ -1506,7 +1521,7 @@ class AppAudioHandler {
   Future<({bool started, String? error})> _waitForPlayerStart(
     Player target,
     int requestId, {
-    Duration timeout = const Duration(seconds: 7),
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     if (requestId != _lastRequestId) {
       return (started: false, error: 'cancelled');
@@ -1567,7 +1582,7 @@ class AppAudioHandler {
 
   Future<({bool started, String? error})> _waitForPlaybackStart(
     int requestId, {
-    Duration timeout = const Duration(seconds: 7),
+    Duration timeout = const Duration(seconds: 15),
   }) =>
       _waitForPlayerStart(_player, requestId, timeout: timeout);
 
@@ -1578,7 +1593,9 @@ class AppAudioHandler {
   }) async {
     if (index < 0 || index >= _q.length) return;
     final int requestId = ++_lastRequestId;
-    _cancelCrossfade();
+    if (_isCrossfading || _isPreparingCrossfade || _crossfadePlayer != null) {
+      _cancelCrossfade();
+    }
     _releaseCacheHandle();
     await _stopDashProxy();
     if (requestId != _lastRequestId) return;
@@ -1664,6 +1681,7 @@ class AppAudioHandler {
 
       for (var attempt = 0; attempt < maxAddonAttempts; attempt++) {
         if (requestId != _lastRequestId) return;
+        var usedPrefetchedUrl = false;
 
         if (!isLocalFile) {
           audioUrl = null;
@@ -1675,9 +1693,14 @@ class AppAudioHandler {
           if (requestId != _lastRequestId) return;
 
           AddonStreamResult? streamResult;
-          if (attempt == 0 && _prefetchCache.containsKey(track.id)) {
-            streamResult = _prefetchCache.remove(track.id);
-            audioUrl = streamResult?.url;
+          final cachedPrefetch =
+              attempt == 0 ? _prefetchCache.remove(track.id) : null;
+          if (cachedPrefetch != null &&
+              DateTime.now().difference(cachedPrefetch.fetchedAt) <=
+                  _prefetchTtl) {
+            streamResult = cachedPrefetch.result;
+            audioUrl = streamResult.url;
+            usedPrefetchedUrl = true;
           } else {
             streamResult = await _addonService
                 .getStreamResult(
@@ -1800,7 +1823,9 @@ class AppAudioHandler {
                   : Uri.decodeComponent(body);
             }
           } else {
-            final resp = await http.get(Uri.parse(audioUrl));
+            final resp = await http
+                .get(Uri.parse(audioUrl))
+                .timeout(const Duration(seconds: 15));
             if (resp.statusCode == 200) {
               mpdXml = resp.body;
             }
@@ -1848,6 +1873,7 @@ class AppAudioHandler {
                 DiagnosticLogService.logWarning(
                   '[AudioHandler] DASH stream stalled/failed on addon=$failedAddon for "${activeTrack.title}": ${startResult.error}',
                 );
+                if (usedPrefetchedUrl) continue;
                 if (failedAddon != null &&
                     failedAddon.isNotEmpty &&
                     excludedAddons.add(failedAddon)) {
@@ -2100,18 +2126,23 @@ class AppAudioHandler {
         if (cachedPath != null) {
           audioUrl = cachedPath;
           isLocalFile = true;
-        } else if (_prefetchCache.containsKey(nextTrack.id)) {
-          nextStreamResult = _prefetchCache.remove(nextTrack.id);
-          audioUrl = nextStreamResult?.url;
         } else {
-          nextStreamResult = await _addonService.getStreamResult(
-            nextTrack.addonTrackId ?? nextTrack.id,
-            addonId: nextTrack.addonId,
-            isrc: nextTrack.isrc,
-            title: nextTrack.title,
-            artist: nextTrack.artist,
-          );
-          audioUrl = nextStreamResult?.url;
+          final cachedPrefetch = _prefetchCache.remove(nextTrack.id);
+          if (cachedPrefetch != null &&
+              DateTime.now().difference(cachedPrefetch.fetchedAt) <=
+                  _prefetchTtl) {
+            nextStreamResult = cachedPrefetch.result;
+            audioUrl = nextStreamResult.url;
+          } else {
+            nextStreamResult = await _addonService.getStreamResult(
+              nextTrack.addonTrackId ?? nextTrack.id,
+              addonId: nextTrack.addonId,
+              isrc: nextTrack.isrc,
+              title: nextTrack.title,
+              artist: nextTrack.artist,
+            );
+            audioUrl = nextStreamResult?.url;
+          }
         }
       }
 
@@ -2311,9 +2342,13 @@ class AppAudioHandler {
         if (!isLocalFile) {
           audioUrl = null;
           nextStreamResult = null;
-          if (attempt == 0 && _prefetchCache.containsKey(nextTrack.id)) {
-            nextStreamResult = _prefetchCache.remove(nextTrack.id);
-            audioUrl = nextStreamResult?.url;
+          final cachedPrefetch =
+              attempt == 0 ? _prefetchCache.remove(nextTrack.id) : null;
+          if (cachedPrefetch != null &&
+              DateTime.now().difference(cachedPrefetch.fetchedAt) <=
+                  _prefetchTtl) {
+            nextStreamResult = cachedPrefetch.result;
+            audioUrl = nextStreamResult.url;
           } else {
             nextStreamResult = await _addonService
                 .getStreamResult(
@@ -2612,7 +2647,9 @@ class AppAudioHandler {
   }
 
   Future<void> dispose() async {
-    _cancelCrossfade();
+    if (_isCrossfading || _isPreparingCrossfade || _crossfadePlayer != null) {
+      _cancelCrossfade();
+    }
     await _stopDashProxy();
     _settingsService.removeListener(_onSettingsChanged);
     _prefetchedHandle?.cancel();

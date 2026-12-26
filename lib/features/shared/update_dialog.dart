@@ -1,7 +1,13 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/services/backup_service.dart';
+import '../../core/services/history_service.dart';
 import '../../core/services/update_service.dart';
+import '../../core/utils/platform_helper.dart';
 
 Future<void> showUpdateDialog(BuildContext context) async {
   final updateService = context.read<UpdateService>();
@@ -14,8 +20,70 @@ Future<void> showUpdateDialog(BuildContext context) async {
   );
 }
 
-class _UpdateDialog extends StatelessWidget {
+class _UpdateDialog extends StatefulWidget {
   const _UpdateDialog();
+
+  @override
+  State<_UpdateDialog> createState() => _UpdateDialogState();
+}
+
+class _UpdateDialogState extends State<_UpdateDialog> {
+  bool _isLegacyAndroidPackage = false;
+  bool _exportingBackup = false;
+  String? _backupStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!kIsWeb && PlatformHelper.isAndroid) {
+      PackageInfo.fromPlatform().then((info) {
+        if (!mounted) return;
+        if (info.packageName == 'com.example.beatboss') {
+          setState(() => _isLegacyAndroidPackage = true);
+        }
+      }).catchError((_) {});
+    }
+  }
+
+  Future<void> _createBackup() async {
+    if (_exportingBackup) return;
+    setState(() {
+      _exportingBackup = true;
+      _backupStatus = null;
+    });
+    try {
+      final history = context.read<HistoryService>();
+      final bytes = await BackupService.instance.exportToBytes(
+        includeLibraries: true,
+        includeAddons: true,
+        includeUserData: true,
+        historyService: history,
+      );
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_'
+          '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
+      final fileName = 'beatboss_backup_$stamp.bbdat';
+      final outPath = await FilePicker.platform.saveFile(
+        dialogTitle: 'Export BeatBoss Backup',
+        fileName: fileName,
+        type: FileType.custom,
+        allowedExtensions: const ['bbdat'],
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      setState(() {
+        _exportingBackup = false;
+        _backupStatus = outPath != null ? 'Saved $fileName' : null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _exportingBackup = false;
+        _backupStatus = 'Backup failed: $e';
+      });
+    }
+  }
 
   String _formatBytes(int bytes) {
     if (bytes <= 0) return '0 B';
@@ -80,6 +148,74 @@ class _UpdateDialog extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (_isLegacyAndroidPackage) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cs.tertiaryContainer.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: cs.tertiary.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.backup_rounded,
+                                size: 18, color: cs.tertiary),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Create a backup before updating',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'BeatBoss is switching its Android package ID to com.thevolecitor.beatboss. '
+                          'Export a .bbdat backup first, install the update, restore your backup in the new app, and then uninstall this old version.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurface.withValues(alpha: 0.85),
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.tonalIcon(
+                          onPressed:
+                              _exportingBackup || isBusy ? null : _createBackup,
+                          icon: _exportingBackup
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.save_alt_rounded, size: 16),
+                          label: Text(_exportingBackup
+                              ? 'Creating Backup...'
+                              : 'Create Backup (.bbdat)'),
+                        ),
+                        if (_backupStatus != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            _backupStatus!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: cs.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
                 if (info.notes != null && info.notes!.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   Text(

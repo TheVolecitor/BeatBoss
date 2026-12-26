@@ -131,10 +131,16 @@ class LastFmService extends ChangeNotifier {
     Map<String, String> params,
   ) async {
     try {
-      final response = await _client.post(
-        Uri.parse(_baseUrl),
-        body: {'method': method, 'format': 'json', ...params},
-      );
+      final response = await _client
+          .post(
+            Uri.parse(_baseUrl),
+            headers: const {
+              'User-Agent': 'BeatBoss/2.0 (Flutter)',
+              'Accept': 'application/json',
+            },
+            body: {'method': method, 'format': 'json', ...params},
+          )
+          .timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
         print('Last.fm $method failed: HTTP ${response.statusCode}');
         return null;

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,6 +10,8 @@ import '../models/addon_models.dart';
 import '../services/settings_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/monolith_theme.dart';
+import 'device_spec.dart';
+import 'platform_helper.dart';
 
 class _ToastTheme {
   final AppUiStyle style;
@@ -171,7 +174,11 @@ class _AnimatedToastShellState extends State<_AnimatedToastShell>
       child: widget.child,
     );
 
-    if (t.useBlur) {
+    if (t.useBlur &&
+        (kIsWeb ||
+            (!PlatformHelper.isWindows &&
+                !PlatformHelper.isLinux &&
+                !DeviceSpec.isTv))) {
       surface = ClipRRect(
         borderRadius: BorderRadius.circular(t.radius),
         child: BackdropFilter(

@@ -1,4 +1,4 @@
-package com.example.beatboss
+package com.thevolecitor.beatboss
 
 import android.content.Context
 import android.content.Intent

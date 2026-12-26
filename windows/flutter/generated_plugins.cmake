@@ -17,6 +17,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   video_player_win
   webview_windows
   window_manager
+  windows_gpu_recovery
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

@@ -91,6 +91,8 @@ class Win32Window {
   static void UpdateTheme(HWND const window);
 
   bool quit_on_close_ = false;
+  bool is_resizing_ = false;
+  static constexpr UINT_PTR kResizeThrottleTimerId = 1;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;

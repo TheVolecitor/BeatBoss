@@ -42,6 +42,8 @@ class AddonDetailScreen extends StatefulWidget {
   final String addonId;
   final String? initialTitle;
   final String? initialArtwork;
+  final String? initialSubtitle;
+  final Future<List<Track>> Function()? customTrackLoader;
 
   const AddonDetailScreen({
     super.key,
@@ -50,6 +52,8 @@ class AddonDetailScreen extends StatefulWidget {
     required this.addonId,
     this.initialTitle,
     this.initialArtwork,
+    this.initialSubtitle,
+    this.customTrackLoader,
   });
 
   @override
@@ -85,6 +89,20 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
     final addonService = context.read<AddonService>();
     
     try {
+      if (widget.customTrackLoader != null) {
+        final loaded = await widget.customTrackLoader!();
+        if (mounted) {
+          setState(() {
+            _title = widget.initialTitle ?? '';
+            _subtitle = widget.initialSubtitle ?? '';
+            _artwork = widget.initialArtwork;
+            _tracks = loaded;
+            _isLoading = false;
+          });
+        }
+        return;
+      }
+
       if (widget.type == AddonDetailType.album) {
         final album = await addonService.getAlbumDetail(widget.id, addonId: widget.addonId);
         if (album != null) {
@@ -1275,8 +1293,7 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
       _tracks.where((t) => _selectedTrackIds.contains(t.id)).toList();
 
   Widget _buildTracksHeader(bool isDark) {
-    final uiStyle =
-        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final uiStyle = context.read<SettingsService>().uiStyle;
     final isMonolith = uiStyle == AppUiStyle.monolith;
     final textColor = isDark ? Colors.white : Colors.black87;
     final subColor = isMonolith

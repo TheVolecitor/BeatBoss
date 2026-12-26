@@ -125,8 +125,10 @@ class BackupService {
       final settingsBox = await _openBox(_settingsBoxName);
       final jsPluginsBox = await _openBox(_jsPluginsBoxName);
       final jsStorageBox = await _openBox(_jsStorageBoxName);
+      final addonSecrets = await SettingsService.readExportableAddonSecrets();
       sections['addons'] = {
         'settings': _dumpBox(settingsBox, filter: _isAddonSettingsKey),
+        if (addonSecrets.isNotEmpty) 'addonSecrets': addonSecrets,
         'jsPlugins': _dumpBox(jsPluginsBox),
         'jsPluginStorage': _dumpBox(jsStorageBox),
       };
@@ -220,6 +222,11 @@ class BackupService {
         for (final entry in map.entries) {
           await settingsBox.put(entry.key, entry.value);
         }
+      }
+      if (addons['addonSecrets'] is Map) {
+        await settingsService.restoreAddonSecrets(
+          Map<String, dynamic>.from(addons['addonSecrets'] as Map),
+        );
       }
       await _restoreBox(_jsPluginsBoxName, addons['jsPlugins']);
       await _restoreBox(_jsStorageBoxName, addons['jsPluginStorage']);

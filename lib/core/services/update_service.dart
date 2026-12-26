@@ -56,7 +56,7 @@ class AppUpdateInfo {
 class UpdateService extends ChangeNotifier {
   static const bool isFdroid =
       bool.fromEnvironment('FDROID', defaultValue: false);
-  static const String currentVersion = '2.0.9';
+  static const String currentVersion = '2.1.0';
   static const String manifestUrl =
       'https://beatboss.thevolecitor.qzz.io/version.js';
 

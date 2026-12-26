@@ -13,6 +13,8 @@ import 'package:provider/provider.dart';
 import '../core/l10n/app_strings.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/aurora_icons.dart';
+import '../core/theme/fluid_motion.dart';
+import '../core/theme/liquid_theme.dart';
 import '../core/theme/monolith_theme.dart';
 import '../core/theme/mornye_theme.dart';
 import '../core/utils/app_toast.dart';
@@ -31,10 +33,12 @@ import 'library/library_screen.dart';
 import 'settings/settings_screen.dart';
 import 'search/search_screen.dart';
 import 'addons/addons_screen.dart';
+import 'discovery/discovery_screen.dart';
 import 'player/desktop_fullscreen_player.dart';
 import 'player/player_bar.dart';
 import 'player/styles/liquid_players.dart';
 import 'shared/batch_download_dialog.dart';
+import 'shared/onboarding_dialog.dart';
 import 'shared/universal_image.dart';
 import 'shared/update_dialog.dart';
 import 'tv/tv_mini_player_sidebar.dart';
@@ -52,7 +56,8 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
   final List<Widget> _screens = [];
-  final GlobalKey<SearchScreenState> _searchKey = GlobalKey<SearchScreenState>();
+  final GlobalKey<SearchScreenState> _searchKey =
+      GlobalKey<SearchScreenState>();
   late FocusNode _appFocusNode;
   StreamSubscription? _noticeSub;
   final ValueNotifier<bool> _liquidDockMinimized = ValueNotifier<bool>(false);
@@ -82,11 +87,23 @@ class _AppShellState extends State<AppShell> {
       const SettingsScreen(),
       SearchScreen(key: _searchKey, onNavigate: _onNavTap),
       const AddonsScreen(), // Index 4
+      DiscoveryScreen(onNavigate: _onNavTap), // Index 5
     ]);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkForUpdatesOnStartup();
       _maybeShowTvFirstBootPrompt();
+      _maybeShowFirstRunOnboarding();
+      if (!kIsWeb && PlatformHelper.isWindows) {
+        context
+            .read<AudioPlayerService>()
+            .restoreWindowsGpuRecoveryState()
+            .then((restored) {
+          if (restored && mounted) {
+            AppToast.show(context, 'Recovered from GPU reset');
+          }
+        });
+      }
     });
   }
 
@@ -116,7 +133,8 @@ class _AppShellState extends State<AppShell> {
       context: context,
       barrierDismissible: true,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
         title: Text(
           isMonolith
               ? s.welcomeToBeatBossTv.toUpperCase()
@@ -151,12 +169,43 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  Future<void> _maybeShowFirstRunOnboarding() async {
+    if (DeviceSpec.isTv || !mounted) return;
+    final settings = context.read<SettingsService>();
+    if (settings.onboardingCompleted) return;
+
+    final localLib = context.read<LocalLibraryService>();
+    final history = context.read<HistoryService>();
+    final hasAnyData = localLib.getLibraries().isNotEmpty ||
+        localLib.getFavourites().isNotEmpty ||
+        history.recentlyPlayed.isNotEmpty ||
+        history.recentSearches.isNotEmpty;
+    if (hasAnyData) {
+      await settings.setOnboardingCompleted(true);
+      return;
+    }
+
+    if (!mounted) return;
+    final choice = await showOnboardingDialog(context);
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case OnboardingMusicChoice.discover:
+        _onNavTap(3);
+        break;
+      case OnboardingMusicChoice.localFolder:
+      case OnboardingMusicChoice.importPlaylist:
+        _onNavTap(1);
+        break;
+    }
+  }
+
   Future<void> _checkForUpdatesOnStartup() async {
     if (UpdateService.isFdroid) return;
     await Future<void>.delayed(const Duration(seconds: 2));
     if (!mounted) return;
     final updateService = context.read<UpdateService>();
-    final info = await updateService.checkForUpdates(force: false, silent: true);
+    final info =
+        await updateService.checkForUpdates(force: false, silent: true);
     if (!mounted || info == null) return;
     await showUpdateDialog(context);
   }
@@ -177,14 +226,13 @@ class _AppShellState extends State<AppShell> {
     } catch (_) {}
   }
 
-
   void _onNavTap(int index) {
     _resetLiquidDockIdleTimer();
     setState(() {
       _selectedIndex = index;
     });
     _liquidDockMinimized.value = false;
-    
+
     // Auto-focus search field if navigating to search tab (not on TV so D-pad doesn't get trapped)
     if (index == 3 && !DeviceSpec.isTv) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -552,7 +600,8 @@ class _AppShellState extends State<AppShell> {
               width: 300,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppTheme.primaryGreen.withValues(alpha: 0.3)),
+                border: Border.all(
+                    color: AppTheme.primaryGreen.withValues(alpha: 0.3)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -616,7 +665,8 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _buildDesktopLayout(bool isDark) {
-    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     if (DeviceSpec.isTv) {
       // Deezer TV-inspired top-down layout with restored RHS mini-player sidebar.
       // "Now Playing" (and the sidebar Fullscreen button) open the real existing
@@ -664,29 +714,66 @@ class _AppShellState extends State<AppShell> {
                     if (bleedUrl.isNotEmpty)
                       Positioned.fill(
                         child: IgnorePointer(
-                          child: ShaderMask(
-                            shaderCallback: (rect) => const LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.white,
-                                Color(0xAAFFFFFF),
-                                Colors.transparent,
-                              ],
-                              stops: [0.0, 0.45, 1.0],
-                            ).createShader(rect),
-                            blendMode: BlendMode.dstIn,
-                            child: Opacity(
-                              opacity: isDark ? 0.30 : 0.18,
-                              child: AppArtworkImage(
-                                imageUrl: bleedUrl,
-                                fit: BoxFit.cover,
-                                memCacheWidth: 128,
-                                errorWidget: (_, __, ___) =>
-                                    const SizedBox.shrink(),
-                              ),
-                            ),
-                          ),
+                          child: (DeviceSpec.isTv ||
+                                  (!kIsWeb &&
+                                      (PlatformHelper.isWindows ||
+                                          PlatformHelper.isLinux)))
+                              ? Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Opacity(
+                                      opacity: isDark ? 0.30 : 0.18,
+                                      child: AppArtworkImage(
+                                        imageUrl: bleedUrl,
+                                        fit: BoxFit.cover,
+                                        memCacheWidth: 128,
+                                        errorWidget: (_, __, ___) =>
+                                            const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            Colors.transparent,
+                                            AppTheme.shellBackground(
+                                                    isDark, uiStyle)
+                                                .withValues(alpha: 0.45),
+                                            AppTheme.shellBackground(
+                                                isDark, uiStyle),
+                                          ],
+                                          stops: const [0.0, 0.45, 1.0],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : ShaderMask(
+                                  shaderCallback: (rect) =>
+                                      const LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.white,
+                                      Color(0xAAFFFFFF),
+                                      Colors.transparent,
+                                    ],
+                                    stops: [0.0, 0.45, 1.0],
+                                  ).createShader(rect),
+                                  blendMode: BlendMode.dstIn,
+                                  child: Opacity(
+                                    opacity: isDark ? 0.30 : 0.18,
+                                    child: AppArtworkImage(
+                                      imageUrl: bleedUrl,
+                                      fit: BoxFit.cover,
+                                      memCacheWidth: 128,
+                                      errorWidget: (_, __, ___) =>
+                                          const SizedBox.shrink(),
+                                    ),
+                                  ),
+                                ),
                         ),
                       ),
                     child!,
@@ -702,14 +789,18 @@ class _AppShellState extends State<AppShell> {
       color: AppTheme.shellBackground(isDark, uiStyle),
       child: Row(
         children: [
-          // Sidebar (flush to top edge)
-          _buildSidebar(isDark, uiStyle),
+          // Sidebar (isolated repaint boundary so static nav doesn't repaint on scroll)
+          RepaintBoundary(
+            child: _buildSidebar(isDark, uiStyle),
+          ),
           // Main viewport (backgrounds/blooms fill to y=0; individual headers/controls
           // use MediaQuery.padding.top / SafeArea to clear the caption buttons)
           Expanded(
-            child: SlideIndexedStack(
-              index: _selectedIndex,
-              children: _screens,
+            child: RepaintBoundary(
+              child: SlideIndexedStack(
+                index: _selectedIndex,
+                children: _screens,
+              ),
             ),
           ),
         ],
@@ -806,15 +897,25 @@ class _AppShellState extends State<AppShell> {
     }
 
     if (isLiquid) {
+      final useLightweightGlass = DeviceSpec.isTv ||
+          (!kIsWeb && (PlatformHelper.isWindows || PlatformHelper.isLinux));
       return Padding(
         padding: const EdgeInsets.fromLTRB(10, 10, 0, 10),
         child: RepaintBoundary(
-          child: GlassContainer(
-            width: 232,
-            quality: GlassQuality.minimal,
-            useOwnLayer: true,
-            child: sidebarContent,
-          ),
+          child: useLightweightGlass
+              ? SizedBox(
+                  width: 232,
+                  child: LiquidGlassTheme.glassSurface(
+                    radius: 24.0,
+                    child: sidebarContent,
+                  ),
+                )
+              : GlassContainer(
+                  width: 232,
+                  quality: GlassQuality.minimal,
+                  useOwnLayer: true,
+                  child: sidebarContent,
+                ),
         ),
       );
     }
@@ -903,7 +1004,8 @@ class _AppShellState extends State<AppShell> {
 
   List<Widget> _buildNavItems(bool isDark) {
     final s = AppStrings.of(context);
-    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final homeIcon = switch (uiStyle) {
       AppUiStyle.aurora => Broken.home_2,
       AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.house,
@@ -922,7 +1024,9 @@ class _AppShellState extends State<AppShell> {
     final libIcon = switch (uiStyle) {
       AppUiStyle.aurora => Broken.music_library_2,
       AppUiStyle.mornye || AppUiStyle.liquid => CupertinoIcons.music_albums,
-      AppUiStyle.beatboss || AppUiStyle.monolith => Icons.library_music_outlined,
+      AppUiStyle.beatboss ||
+      AppUiStyle.monolith =>
+        Icons.library_music_outlined,
     };
     final libActive = switch (uiStyle) {
       AppUiStyle.aurora => Broken.music_library_2,
@@ -947,16 +1051,25 @@ class _AppShellState extends State<AppShell> {
       AppUiStyle.beatboss || AppUiStyle.monolith => Icons.settings_rounded,
     };
 
+    final discoveryEnabled =
+        context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
+
     return [
       _sidebarSectionLabel(s.discover, isDark),
       _buildNavItem(0, homeIcon, homeActive, s.home, isDark),
+      if (discoveryEnabled)
+        _buildNavItem(
+          5,
+          Icons.explore_outlined,
+          Icons.explore_rounded,
+          s.discover,
+          isDark,
+        ),
       _buildNavItem(3, searchIcon, searchIcon, s.search, isDark),
-
       _sidebarSectionLabel(s.librarySection, isDark),
       _buildNavItem(1, libIcon, libActive, s.library, isDark),
       _buildActionItem(addIcon, s.createLibrary, isDark,
           onTap: _showCreateLibraryDialog),
-
       _sidebarSectionLabel(s.systemSection, isDark),
       _buildNavItem(2, settingsIcon, settingsActive, s.settings, isDark),
     ];
@@ -965,7 +1078,8 @@ class _AppShellState extends State<AppShell> {
   Widget _buildNavItem(int index, IconData icon, IconData activeIcon,
       String label, bool isDark) {
     final isSelected = _selectedIndex == index;
-    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final navRadius = switch (uiStyle) {
       AppUiStyle.aurora || AppUiStyle.liquid => 14.0,
       AppUiStyle.monolith => 0.0,
@@ -974,62 +1088,74 @@ class _AppShellState extends State<AppShell> {
     final selectedBg = switch (uiStyle) {
       AppUiStyle.beatboss =>
         AppTheme.primaryGreen.withValues(alpha: isDark ? 0.16 : 0.12),
-      AppUiStyle.aurora =>
-        Theme.of(context).colorScheme.primary.withValues(alpha: isDark ? 0.22 : 0.15),
-      AppUiStyle.mornye || AppUiStyle.liquid =>
-        (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.11 : 0.07),
+      AppUiStyle.aurora => Theme.of(context)
+          .colorScheme
+          .primary
+          .withValues(alpha: isDark ? 0.22 : 0.15),
+      AppUiStyle.mornye ||
+      AppUiStyle.liquid =>
+        (isDark ? Colors.white : Colors.black)
+            .withValues(alpha: isDark ? 0.11 : 0.07),
       AppUiStyle.monolith =>
         AppTheme.primaryGreen.withValues(alpha: isDark ? 0.14 : 0.10),
     };
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-      child: Material(
-        color: isSelected ? selectedBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(navRadius),
-        child: InkWell(
+    return FluidPressScale(
+      pressScale: 0.96,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Material(
+          color: isSelected ? selectedBg : Colors.transparent,
           borderRadius: BorderRadius.circular(navRadius),
-          onTap: () => _onNavTap(index),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Row(
-              children: [
-                if (uiStyle == AppUiStyle.beatboss)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    width: 3,
-                    height: isSelected ? 18 : 0,
-                    margin: const EdgeInsets.only(right: 10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryGreen,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  )
-                else
-                  const SizedBox(width: 4),
-                Icon(
-                  isSelected ? activeIcon : icon,
-                  color: isSelected
-                      ? AppTheme.primaryGreen
-                      : (isDark ? Colors.white70 : Colors.black54),
-                  size: 21,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(navRadius),
+            onTap: () => _onNavTap(index),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              child: Row(
+                children: [
+                  if (uiStyle == AppUiStyle.beatboss)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: FluidMotion.springSnappy,
+                      width: 3,
+                      height: isSelected ? 18 : 0,
+                      margin: const EdgeInsets.only(right: 10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryGreen,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    )
+                  else
+                    const SizedBox(width: 4),
+                  FluidIconSwitcher(
+                    child: Icon(
+                      isSelected ? activeIcon : icon,
+                      key: ValueKey<bool>(isSelected),
                       color: isSelected
-                          ? (isDark ? Colors.white : Colors.black)
+                          ? AppTheme.primaryGreen
                           : (isDark ? Colors.white70 : Colors.black54),
-                      fontSize: 14,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                      size: 21,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isSelected
+                            ? (isDark ? Colors.white : Colors.black)
+                            : (isDark ? Colors.white70 : Colors.black54),
+                        fontSize: 14,
+                        fontWeight:
+                            isSelected ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1039,7 +1165,8 @@ class _AppShellState extends State<AppShell> {
 
   Widget _buildActionItem(IconData icon, String label, bool isDark,
       {required VoidCallback onTap, Color? color}) {
-    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final navRadius = uiStyle == AppUiStyle.aurora ? 14.0 : 10.0;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -1066,7 +1193,8 @@ class _AppShellState extends State<AppShell> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: color ?? (isDark ? Colors.white70 : Colors.black54),
+                      color:
+                          color ?? (isDark ? Colors.white70 : Colors.black54),
                       fontSize: 14,
                       fontWeight: FontWeight.w500,
                     ),
@@ -1079,8 +1207,6 @@ class _AppShellState extends State<AppShell> {
       ),
     );
   }
-
-
 
   void _showCreateLibraryDialog() {
     final controller = TextEditingController();
@@ -1119,13 +1245,13 @@ class _AppShellState extends State<AppShell> {
                 if (mounted) {
                   Navigator.pop(dialogContext);
                   if (success) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text(s.createdLibraryToast(name))));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(s.createdLibraryToast(name))));
                     // Navigate to Library screen to see it
                     setState(() => _selectedIndex = 1);
                   } else {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text(s.createLibraryAddonError)));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(s.createLibraryAddonError)));
                   }
                 }
               }
@@ -1138,8 +1264,12 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget? _buildBottomNav(bool isDark) {
-    final uiStyle = context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
-    final activeIndex = _selectedIndex > 3 ? 0 : _selectedIndex;
+    final uiStyle =
+        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+    final discoveryEnabled =
+        context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
+    final activeIndex =
+        (_selectedIndex > 3 && _selectedIndex != 5) ? 0 : _selectedIndex;
     // Keep the nav items clear of the system navigation bar (gesture pill or
     // 3-button bar) when the app is drawn edge-to-edge.
     final viewBottom = MediaQuery.viewPaddingOf(context).bottom;
@@ -1182,10 +1312,37 @@ class _AppShellState extends State<AppShell> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildModernNavItem(0, Icons.home_rounded, Icons.home_rounded, AppStrings.of(context).home, activeIndex == 0, isDark),
-                _buildModernNavItem(1, Icons.library_music_rounded, Icons.library_music_rounded, AppStrings.of(context).library, activeIndex == 1, isDark),
-                _buildModernNavItem(3, Icons.search_rounded, Icons.search_rounded, AppStrings.of(context).search, activeIndex == 3, isDark),
-                _buildModernNavItem(2, Icons.settings_rounded, Icons.settings_rounded, AppStrings.of(context).settings, activeIndex == 2, isDark),
+                _buildModernNavItem(0, Icons.home_rounded, Icons.home_rounded,
+                    AppStrings.of(context).home, activeIndex == 0, isDark),
+                if (discoveryEnabled)
+                  _buildModernNavItem(
+                      5,
+                      Icons.explore_outlined,
+                      Icons.explore_rounded,
+                      AppStrings.of(context).discover,
+                      activeIndex == 5,
+                      isDark),
+                _buildModernNavItem(
+                    1,
+                    Icons.library_music_rounded,
+                    Icons.library_music_rounded,
+                    AppStrings.of(context).library,
+                    activeIndex == 1,
+                    isDark),
+                _buildModernNavItem(
+                    3,
+                    Icons.search_rounded,
+                    Icons.search_rounded,
+                    AppStrings.of(context).search,
+                    activeIndex == 3,
+                    isDark),
+                _buildModernNavItem(
+                    2,
+                    Icons.settings_rounded,
+                    Icons.settings_rounded,
+                    AppStrings.of(context).settings,
+                    activeIndex == 2,
+                    isDark),
               ],
             ),
           ),
@@ -1198,14 +1355,18 @@ class _AppShellState extends State<AppShell> {
       bool isDark, int activeIndex, double bottomInset) {
     final s = AppStrings.of(context);
     final player = context.read<AudioPlayerService>();
+    final discoveryEnabled =
+        context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
     final currentTrack =
         context.select<AudioPlayerService, dynamic>((p) => p.currentTrack);
-    const navIndices = [0, 1, 3, 2];
+    final navIndices =
+        discoveryEnabled ? const [0, 5, 1, 3, 2] : const [0, 1, 3, 2];
     final currentTab = navIndices.indexOf(activeIndex);
     final safeTab = currentTab < 0 ? 0 : currentTab;
 
-    final tabIcons = const [
+    final tabIcons = [
       CupertinoIcons.house_fill,
+      if (discoveryEnabled) CupertinoIcons.compass_fill,
       CupertinoIcons.music_albums_fill,
       CupertinoIcons.search,
       CupertinoIcons.gear_alt_fill,
@@ -1218,123 +1379,134 @@ class _AppShellState extends State<AppShell> {
     return ValueListenableBuilder<bool>(
       valueListenable: _liquidDockMinimized,
       builder: (context, isMinimized, _) => TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: isMinimized ? 1.0 : 0.0),
-      duration: const Duration(milliseconds: 360),
-      curve: Curves.easeInOutCubicEmphasized,
-      builder: (context, t, _) {
-        final dockHeight =
-            ui.lerpDouble(expandedHeight, minimizedHeight, t) ?? expandedHeight;
-        final miniLeft = hasTrack ? (ui.lerpDouble(0.0, 68.0, t) ?? 0.0) : 0.0;
-        final miniBottom =
-            hasTrack ? (ui.lerpDouble(70.0, 0.0, t) ?? 0.0) : 0.0;
-        final showCompactBtn = t >= 0.85;
+        tween: Tween<double>(end: isMinimized ? 1.0 : 0.0),
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeInOutCubicEmphasized,
+        builder: (context, t, _) {
+          final dockHeight =
+              ui.lerpDouble(expandedHeight, minimizedHeight, t) ??
+                  expandedHeight;
+          final miniLeft =
+              hasTrack ? (ui.lerpDouble(0.0, 68.0, t) ?? 0.0) : 0.0;
+          final miniBottom =
+              hasTrack ? (ui.lerpDouble(70.0, 0.0, t) ?? 0.0) : 0.0;
+          final showCompactBtn = t >= 0.85;
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {},
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(12, 6, 12, bottomInset + 10),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final maxWidth = constraints.maxWidth;
-                final pillWidth =
-                    ui.lerpDouble(maxWidth, 58.0, t) ?? maxWidth;
-                final pillHeight = ui.lerpDouble(62.0, 58.0, t) ?? 62.0;
-                final pillRadius = ui.lerpDouble(31.0, 29.0, t) ?? 31.0;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {},
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, 6, 12, bottomInset + 10),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final maxWidth = constraints.maxWidth;
+                  final pillWidth =
+                      ui.lerpDouble(maxWidth, 58.0, t) ?? maxWidth;
+                  final pillHeight = ui.lerpDouble(62.0, 58.0, t) ?? 62.0;
+                  final pillRadius = ui.lerpDouble(31.0, 29.0, t) ?? 31.0;
 
-                final tabBar = GlassTabBar.bottom(
-                  verticalPadding: 0,
-                  horizontalPadding: 0,
-                  selectedIndex: safeTab,
-                  onTabSelected: (tabIdx) => _onNavTap(navIndices[tabIdx]),
-                  tabs: [
-                    GlassTab(
-                      icon: const Icon(CupertinoIcons.house_fill),
-                      label: s.home,
-                    ),
-                    GlassTab(
-                      icon: const Icon(CupertinoIcons.music_albums_fill),
-                      label: s.library,
-                    ),
-                    GlassTab(
-                      icon: const Icon(CupertinoIcons.search),
-                      label: s.search,
-                    ),
-                    GlassTab(
-                      icon: const Icon(CupertinoIcons.gear_alt_fill),
-                      label: s.settings,
-                    ),
-                  ],
-                );
-
-                return SizedBox(
-                  height: dockHeight,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned(
-                        left: 0,
-                        bottom: 0,
-                        width: pillWidth,
-                        height: pillHeight,
-                        child: showCompactBtn
-                            ? GlassButton(
-                                width: pillWidth,
-                                height: pillHeight,
-                                icon: Icon(tabIcons[safeTab]),
-                                onTap: () {
-                                  _resetLiquidDockIdleTimer();
-                                  _liquidDockMinimized.value = false;
-                                },
-                              )
-                            : (t <= 0.001
-                                ? tabBar
-                                : ClipRRect(
-                                    borderRadius:
-                                        BorderRadius.circular(pillRadius),
-                                    child: OverflowBox(
-                                      minWidth: maxWidth,
-                                      maxWidth: maxWidth,
-                                      minHeight: 62,
-                                      maxHeight: 62,
-                                      alignment: Alignment.centerLeft,
-                                      child: tabBar,
-                                    ),
-                                  )),
+                  final tabBar = GlassTabBar.bottom(
+                    verticalPadding: 0,
+                    horizontalPadding: 0,
+                    selectedIndex: safeTab,
+                    onTabSelected: (tabIdx) => _onNavTap(navIndices[tabIdx]),
+                    tabs: [
+                      GlassTab(
+                        icon: const Icon(CupertinoIcons.house_fill),
+                        label: s.home,
                       ),
-                      if (hasTrack)
-                        Positioned(
-                          left: miniLeft,
-                          right: 0,
-                          bottom: miniBottom,
-                          height: 58,
-                          child: LiquidMobileMiniBar(
-                            track: currentTrack,
-                            player: player,
-                            isDark: isDark,
-                            compact: t > 0.65,
-                          ),
+                      if (discoveryEnabled)
+                        GlassTab(
+                          icon: const Icon(CupertinoIcons.compass_fill),
+                          label: s.discover,
                         ),
+                      GlassTab(
+                        icon: const Icon(CupertinoIcons.music_albums_fill),
+                        label: s.library,
+                      ),
+                      GlassTab(
+                        icon: const Icon(CupertinoIcons.search),
+                        label: s.search,
+                      ),
+                      GlassTab(
+                        icon: const Icon(CupertinoIcons.gear_alt_fill),
+                        label: s.settings,
+                      ),
                     ],
-                  ),
-                );
-              },
+                  );
+
+                  return SizedBox(
+                    height: dockHeight,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          bottom: 0,
+                          width: pillWidth,
+                          height: pillHeight,
+                          child: showCompactBtn
+                              ? GlassButton(
+                                  width: pillWidth,
+                                  height: pillHeight,
+                                  icon: Icon(tabIcons[safeTab]),
+                                  onTap: () {
+                                    _resetLiquidDockIdleTimer();
+                                    _liquidDockMinimized.value = false;
+                                  },
+                                )
+                              : (t <= 0.001
+                                  ? tabBar
+                                  : ClipRRect(
+                                      borderRadius:
+                                          BorderRadius.circular(pillRadius),
+                                      child: OverflowBox(
+                                        minWidth: maxWidth,
+                                        maxWidth: maxWidth,
+                                        minHeight: 62,
+                                        maxHeight: 62,
+                                        alignment: Alignment.centerLeft,
+                                        child: tabBar,
+                                      ),
+                                    )),
+                        ),
+                        if (hasTrack)
+                          Positioned(
+                            left: miniLeft,
+                            right: 0,
+                            bottom: miniBottom,
+                            height: 58,
+                            child: LiquidMobileMiniBar(
+                              track: currentTrack,
+                              player: player,
+                              isDark: isDark,
+                              compact: t > 0.65,
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
-        );
-      },
-    ),
+          );
+        },
+      ),
     );
   }
 
   Widget _buildMonolithBottomBar(
       bool isDark, int activeIndex, double bottomInset) {
     final s = AppStrings.of(context);
+    final discoveryEnabled =
+        context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
     final accent = Theme.of(context).colorScheme.primary;
     final borderCol = MonolithTheme.border(isDark);
     final muted = MonolithTheme.mutedText(isDark);
     final items = [
       (0, Icons.home_outlined, Icons.home, s.home),
+      if (discoveryEnabled)
+        (5, Icons.explore_outlined, Icons.explore, s.discover),
       (1, Icons.library_music_outlined, Icons.library_music, s.library),
       (3, Icons.search, Icons.search, s.search),
       (2, Icons.tune, Icons.tune, s.settings),
@@ -1394,8 +1566,11 @@ class _AppShellState extends State<AppShell> {
       bool isDark, int activeIndex, double bottomInset) {
     final scheme = Theme.of(context).colorScheme;
     final s = AppStrings.of(context);
+    final discoveryEnabled =
+        context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
     final items = [
       (0, Broken.home_2, s.home),
+      if (discoveryEnabled) (5, Icons.explore_rounded, s.discover),
       (1, Broken.music_library_2, s.library),
       (3, Broken.search_normal_1, s.search),
       (2, Broken.setting_2, s.settings),
@@ -1485,9 +1660,18 @@ class _AppShellState extends State<AppShell> {
       bool isDark, int activeIndex, double bottomInset) {
     final scheme = Theme.of(context).colorScheme;
     final s = AppStrings.of(context);
+    final discoveryEnabled =
+        context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
     final items = [
       (0, CupertinoIcons.house, CupertinoIcons.house_fill, s.home),
-      (1, CupertinoIcons.music_albums, CupertinoIcons.music_albums_fill, s.library),
+      if (discoveryEnabled)
+        (5, CupertinoIcons.compass, CupertinoIcons.compass_fill, s.discover),
+      (
+        1,
+        CupertinoIcons.music_albums,
+        CupertinoIcons.music_albums_fill,
+        s.library
+      ),
       (2, CupertinoIcons.gear_alt, CupertinoIcons.gear_alt_fill, s.settings),
     ];
 
@@ -1612,43 +1796,51 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget _buildModernNavItem(int index, IconData icon, IconData activeIcon, String label, bool isSelected, bool isDark) {
+  Widget _buildModernNavItem(int index, IconData icon, IconData activeIcon,
+      String label, bool isSelected, bool isDark) {
     final activeColor = AppTheme.primaryGreen;
     final inactiveColor = isDark ? Colors.white24 : Colors.black26;
 
     return Expanded(
-      child: InkWell(
-        onTap: () => _onNavTap(index),
-        splashColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              isSelected ? activeIcon : icon,
-              color: isSelected ? activeColor : inactiveColor,
-              size: 26,
-            ),
-            const SizedBox(height: 4),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: isSelected
-                        ? (isDark ? Colors.white : Colors.black)
-                        : inactiveColor,
-                    fontSize: 11,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+      child: FluidPressScale(
+        pressScale: 0.92,
+        child: InkWell(
+          onTap: () => _onNavTap(index),
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FluidIconSwitcher(
+                child: Icon(
+                  isSelected ? activeIcon : icon,
+                  key: ValueKey<bool>(isSelected),
+                  color: isSelected ? activeColor : inactiveColor,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isSelected
+                          ? (isDark ? Colors.white : Colors.black)
+                          : inactiveColor,
+                      fontSize: 11,
+                      fontWeight:
+                          isSelected ? FontWeight.bold : FontWeight.w500,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1664,7 +1856,7 @@ class SlideIndexedStack extends StatefulWidget {
     super.key,
     required this.index,
     required this.children,
-    this.duration = const Duration(milliseconds: 220),
+    this.duration = const Duration(milliseconds: 260),
   });
 
   @override
@@ -1676,18 +1868,17 @@ class _SlideIndexedStackState extends State<SlideIndexedStack>
   late AnimationController _controller;
   late CurvedAnimation _curve;
   late Animation<Offset> _slideAnimation;
-  late Animation<double> _scaleAnimation;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: widget.duration);
-    _curve = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _curve =
+        CurvedAnimation(parent: _controller, curve: FluidMotion.springSoft);
     _slideAnimation = Tween<Offset>(
       begin: const Offset(0.03, 0.0),
       end: Offset.zero,
     ).animate(_curve);
-    _scaleAnimation = Tween<double>(begin: 0.985, end: 1.0).animate(_curve);
     _controller.value = 1.0;
   }
 
@@ -1713,21 +1904,11 @@ class _SlideIndexedStackState extends State<SlideIndexedStack>
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: SlideTransition(
-        position: _slideAnimation,
-        child: ScaleTransition(
-          scale: _scaleAnimation,
-          child: FadeTransition(
-            opacity: _curve,
-            child: IndexedStack(
-              index: widget.index,
-              children: [
-                for (final child in widget.children) RepaintBoundary(child: child),
-              ],
-            ),
-          ),
-        ),
+    return SlideTransition(
+      position: _slideAnimation,
+      child: IndexedStack(
+        index: widget.index,
+        children: widget.children,
       ),
     );
   }

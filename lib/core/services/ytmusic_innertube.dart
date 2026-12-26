@@ -16,6 +16,7 @@ class YtMusicInnerTube {
 
   final http.Client _client;
   static final Map<String, String> _artworkCache = {};
+  static String? _sessionVisitorData;
 
   YtMusicInnerTube({http.Client? client})
       : _client = client ?? createWebCorsHttpClient();
@@ -135,6 +136,8 @@ class YtMusicInnerTube {
           'client': {
             'clientName': 'WEB_REMIX',
             'clientVersion': _clientVersion,
+            'hl': 'en',
+            if (_sessionVisitorData != null) 'visitorData': _sessionVisitorData,
           },
         },
       };
@@ -148,6 +151,11 @@ class YtMusicInnerTube {
         'Content-Type': 'application/json',
       };
 
+  static Map<String, dynamic>? _decodeJsonMap(String raw) {
+    final decoded = jsonDecode(raw);
+    return decoded is Map<String, dynamic> ? decoded : null;
+  }
+
   Future<Map<String, dynamic>?> _post(
     String endpoint,
     Map<String, dynamic> extra,
@@ -155,15 +163,23 @@ class YtMusicInnerTube {
     if (kIsWeb) return null;
     try {
       final body = {..._context, ...extra};
-      final resp = await _client.post(
-        Uri.parse(
-            'https://music.youtube.com/youtubei/v1/$endpoint?key=$_apiKey&prettyPrint=false'),
-        headers: _headers,
-        body: jsonEncode(body),
-      );
+      final resp = await _client
+          .post(
+            Uri.parse(
+                'https://music.youtube.com/youtubei/v1/$endpoint?key=$_apiKey&prettyPrint=false'),
+            headers: _headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 15));
       if (resp.statusCode != 200) return null;
-      final decoded = jsonDecode(resp.body);
-      return decoded is Map<String, dynamic> ? decoded : null;
+      final decoded = resp.body.length > 16384
+          ? await compute(_decodeJsonMap, resp.body)
+          : _decodeJsonMap(resp.body);
+      final vd = decoded?['responseContext']?['visitorData']?.toString();
+      if (_sessionVisitorData == null && vd != null && vd.isNotEmpty) {
+        _sessionVisitorData = vd;
+      }
+      return decoded;
     } catch (e) {
       print('[YtMusicInnerTube] $endpoint error: $e');
       return null;
@@ -426,6 +442,241 @@ class YtMusicInnerTube {
       }
     }
     return tracks;
+  }
+
+  /// Fetches YouTube Music's Explore page (`FEmusic_explore`) or a mood/genre
+  /// browse page (`browseId` + optional `params`), returning parsed shelves of
+  /// tracks, albums, and playlists in a single request.
+  Future<List<({String title, List<AddonTrack> tracks, List<AddonAlbum> albums, List<AddonPlaylist> playlists})>>
+      getBrowseShelves(
+    String browseId, {
+    String? params,
+    required String addonId,
+    bool verifiedMusicOnly = false,
+    bool excludeSingles = false,
+  }) async {
+    final json = await _post('browse', {
+      'browseId': browseId,
+      if (params != null && params.isNotEmpty) 'params': params,
+    });
+    if (json == null) return const [];
+    return parseBrowseShelves(
+      json,
+      addonId: addonId,
+      verifiedMusicOnly: verifiedMusicOnly,
+      excludeSingles: excludeSingles,
+    );
+  }
+
+  /// Parses shelves from an InnerTube `browse` response (`FEmusic_explore`,
+  /// `FEmusic_charts`, mood/genre pages, etc.).
+  List<({String title, List<AddonTrack> tracks, List<AddonAlbum> albums, List<AddonPlaylist> playlists})>
+      parseBrowseShelves(
+    Map json, {
+    required String addonId,
+    bool verifiedMusicOnly = false,
+    bool excludeSingles = false,
+  }) {
+    final sections = json['contents']?['singleColumnBrowseResultsRenderer']
+            ?['tabs']?[0]?['tabRenderer']?['content']?['sectionListRenderer']
+        ?['contents'] as List?;
+    if (sections == null) return const [];
+
+    final out = <({
+      String title,
+      List<AddonTrack> tracks,
+      List<AddonAlbum> albums,
+      List<AddonPlaylist> playlists
+    })>[];
+
+    for (final section in sections) {
+      if (section is! Map) continue;
+      final shelf = section['musicCarouselShelfRenderer'] ??
+          section['musicShelfRenderer'];
+      if (shelf is! Map) continue;
+      final headerTitle = _runsText(
+        shelf['header']?['musicCarouselShelfBasicHeaderRenderer']?['title']
+                ?['runs'] ??
+            shelf['title']?['runs'],
+      );
+      final lowerTitle = headerTitle.toLowerCase();
+      if (lowerTitle.contains('video') ||
+          lowerTitle.contains('podcast') ||
+          lowerTitle.contains('episode')) {
+        continue;
+      }
+      final contents = shelf['contents'] as List?;
+      if (contents == null || contents.isEmpty) continue;
+
+      final tracks = <AddonTrack>[];
+      final albums = <AddonAlbum>[];
+      final playlists = <AddonPlaylist>[];
+      final seenTracks = <String>{};
+
+      for (final item in contents) {
+        if (item is! Map) continue;
+        final listItem = item['musicResponsiveListItemRenderer'] as Map?;
+        if (listItem != null) {
+          final vType = listItem['overlay']?['musicItemThumbnailOverlayRenderer']
+                  ?['content']?['musicPlayButtonRenderer']
+                  ?['playNavigationEndpoint']?['watchEndpoint']
+                  ?['watchEndpointMusicSupportedConfigs']
+                  ?['watchEndpointMusicConfig']?['musicVideoType']
+              ?.toString();
+          if (vType == 'MUSIC_VIDEO_TYPE_UGC' ||
+              vType == 'MUSIC_VIDEO_TYPE_OMV') {
+            continue;
+          }
+          if (verifiedMusicOnly &&
+              vType != null &&
+              vType != 'MUSIC_VIDEO_TYPE_ATV') {
+            continue;
+          }
+          _parseListItem(
+            listItem,
+            shelfHint: 'songs',
+            addonId: addonId,
+            onTrack: (t, _) {
+              if (t.id.isNotEmpty && seenTracks.add(t.id)) tracks.add(t);
+            },
+          );
+          continue;
+        }
+        final twoRow = item['musicTwoRowItemRenderer'] as Map?;
+        if (twoRow != null) {
+          final nav = twoRow['navigationEndpoint'] as Map?;
+          final vid = nav?['watchEndpoint']?['videoId']?.toString() ?? '';
+          final vType = nav?['watchEndpoint']
+                  ?['watchEndpointMusicSupportedConfigs']
+                  ?['watchEndpointMusicConfig']?['musicVideoType']
+              ?.toString();
+          if (vType == 'MUSIC_VIDEO_TYPE_UGC' ||
+              vType == 'MUSIC_VIDEO_TYPE_OMV') {
+            continue;
+          }
+          if (verifiedMusicOnly &&
+              vid.isNotEmpty &&
+              vType != 'MUSIC_VIDEO_TYPE_ATV') {
+            continue;
+          }
+          final bid = nav?['browseEndpoint']?['browseId']?.toString() ?? '';
+          final pageType = nav?['browseEndpoint']
+                  ?['browseEndpointContextSupportedConfigs']
+                  ?['browseEndpointContextMusicConfig']?['pageType']
+              ?.toString();
+          final title = _runsText(twoRow['title']?['runs']);
+          if (title.isEmpty) continue;
+          final subRuns = _textRuns(twoRow['subtitle']?['runs']);
+          final thumb = _bestThumb(twoRow);
+
+          if (vid.isNotEmpty) {
+            if (seenTracks.add(vid)) {
+              tracks.add(AddonTrack(
+                id: vid,
+                title: title,
+                artist: _pickArtistFromRuns(subRuns) ?? 'YouTube Music',
+                artworkURL:
+                    thumb ?? 'https://i.ytimg.com/vi/$vid/sddefault.jpg',
+                addonId: addonId,
+              ));
+            }
+          } else if (bid.isNotEmpty) {
+            if (pageType == 'MUSIC_PAGE_TYPE_ALBUM' ||
+                bid.startsWith('MPREb_')) {
+              if (excludeSingles &&
+                  subRuns.any((r) => r.trim().toLowerCase() == 'single')) {
+                continue;
+              }
+              albums.add(AddonAlbum(
+                id: bid,
+                title: title,
+                artist: _pickArtistFromRuns(subRuns) ?? 'Album',
+                artworkURL: thumb,
+                addonId: addonId,
+              ));
+            } else if (pageType == 'MUSIC_PAGE_TYPE_PLAYLIST' ||
+                bid.startsWith('VL') ||
+                bid.startsWith('MPSP') ||
+                bid.startsWith('PL')) {
+              playlists.add(AddonPlaylist(
+                id: bid,
+                title: title,
+                creator: subRuns.isNotEmpty ? subRuns.join(' ') : 'YouTube Music',
+                artworkURL: thumb,
+                addonId: addonId,
+              ));
+            }
+          }
+        }
+      }
+
+      if (tracks.isEmpty && albums.isEmpty && playlists.isEmpty) continue;
+      out.add((
+        title: headerTitle.isNotEmpty ? headerTitle : 'Explore',
+        tracks: tracks,
+        albums: albums,
+        playlists: playlists,
+      ));
+    }
+    return out;
+  }
+
+  /// Fetches YouTube Music's Moods & Genres (`FEmusic_moods_and_genres`),
+  /// returning separated lists of moods and genres with `browseId` + `params`.
+  Future<({
+    List<({String title, String browseId, String? params})> moods,
+    List<({String title, String browseId, String? params})> genres,
+  })> getMoodsAndGenres() async {
+    final json = await _post('browse', {'browseId': 'FEmusic_moods_and_genres'});
+    if (json == null) {
+      return (
+        moods: const <({String title, String browseId, String? params})>[],
+        genres: const <({String title, String browseId, String? params})>[],
+      );
+    }
+
+    final sections = json['contents']?['singleColumnBrowseResultsRenderer']
+            ?['tabs']?[0]?['tabRenderer']?['content']?['sectionListRenderer']
+        ?['contents'] as List?;
+    if (sections == null) {
+      return (
+        moods: const <({String title, String browseId, String? params})>[],
+        genres: const <({String title, String browseId, String? params})>[],
+      );
+    }
+
+    final moods = <({String title, String browseId, String? params})>[];
+    final genres = <({String title, String browseId, String? params})>[];
+
+    for (final section in sections) {
+      if (section is! Map) continue;
+      final grid = section['gridRenderer'] as Map?;
+      if (grid == null) continue;
+      final header = _runsText(
+        grid['header']?['gridHeaderRenderer']?['title']?['runs'],
+      ).toLowerCase();
+      final isGenre = header.contains('genre');
+      final items = grid['items'] as List?;
+      if (items == null) continue;
+
+      for (final item in items) {
+        if (item is! Map) continue;
+        final btn = item['musicNavigationButtonRenderer'] as Map?;
+        if (btn == null) continue;
+        final title = _runsText(btn['buttonText']?['runs']);
+        final ep = btn['clickCommand']?['browseEndpoint'] as Map?;
+        final browseId = ep?['browseId']?.toString() ?? '';
+        final params = ep?['params']?.toString();
+        if (title.isEmpty || browseId.isEmpty) continue;
+        final entry = (title: title, browseId: browseId, params: params);
+        if (isGenre) {
+          genres.add(entry);
+        } else {
+          moods.add(entry);
+        }
+      }
+    }
+    return (moods: moods, genres: genres);
   }
 
   /// Fetches YouTube Music's Up Next radio queue (`RDAMVM<videoId>`) for

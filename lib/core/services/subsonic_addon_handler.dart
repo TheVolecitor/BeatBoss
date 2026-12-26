@@ -41,7 +41,8 @@ class SubsonicAddonHandler extends UserAddonHandler {
       (_settings.getAddonSettings(addonId)['username'] as String? ?? '').trim();
 
   String get _password =>
-      _settings.getAddonSettings(addonId)['password'] as String? ?? '';
+      _settings.getAddonSecret(addonId, 'password') ??
+      (_settings.getAddonSettings(addonId)['password'] as String? ?? '');
 
   bool get isConfigured =>
       _serverUrl.isNotEmpty && _username.isNotEmpty && _password.isNotEmpty;
@@ -142,13 +143,13 @@ class SubsonicAddonHandler extends UserAddonHandler {
 
     await _settings.setAddonSetting(addonId, 'serverUrl', normalized);
     await _settings.setAddonSetting(addonId, 'username', username.trim());
-    await _settings.setAddonSetting(addonId, 'password', password);
+    await _settings.setAddonSecret(addonId, 'password', password);
   }
 
   Future<void> clearConfiguration() async {
     await _settings.setAddonSetting(addonId, 'serverUrl', '');
     await _settings.setAddonSetting(addonId, 'username', '');
-    await _settings.setAddonSetting(addonId, 'password', '');
+    await _settings.setAddonSecret(addonId, 'password', null);
   }
 
   Map<String, dynamic> _unwrapResponse(dynamic raw) {

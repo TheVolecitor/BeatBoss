@@ -69,6 +69,8 @@ class AppArtworkImage extends StatelessWidget {
       width: width,
       height: height,
       memCacheWidth: memCacheWidth,
+      fadeInDuration: const Duration(milliseconds: 160),
+      fadeOutDuration: const Duration(milliseconds: 100),
       placeholder: placeholder,
       errorWidget: errorWidget,
     );

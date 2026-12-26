@@ -24,16 +24,34 @@ class HrirService {
 
   static const String airtableUrl =
       'https://airtable.com/appayGNkn3nSuXkaz/shruimhjdSakUPg2m/tbloLjoZKWJDnLtTc';
-  static const String defaultHrirAsset = 'assets/hrir/oal_dflt.wav';
-  static const String defaultHrirName = 'oal_dflt.wav';
+  static const String defaultHrirAsset = 'assets/hrir/bbspatial.wav';
+  static const String defaultHrirName = 'bbspatial.wav';
+  static const String legacyDefaultHrirAsset = 'assets/hrir/oal_dflt.wav';
+  static const String legacyDefaultHrirName = 'oal_dflt.wav';
 
-  /// Extracts the bundled `oal_dflt.wav` asset into app support storage if not
-  /// already present, returning its [HrirInfo].
+  /// Extracts the bundled `bbspatial.wav` (and `oal_dflt.wav`) assets into app
+  /// support storage if not already present, returning [HrirInfo] for
+  /// `bbspatial.wav`.
   Future<HrirInfo?> ensureDefaultHrir() async {
     try {
       final supportDir = await getApplicationSupportDirectory();
       final hrirDir = Directory(_joinPath(supportDir.path, 'hrir'));
       await hrirDir.create(recursive: true);
+
+      // Ensure secondary bundled HRIR (oal_dflt.wav) is also available in picker.
+      final legacyPath = _joinPath(hrirDir.path, legacyDefaultHrirName);
+      final legacyFile = File(legacyPath);
+      if (!await legacyFile.exists()) {
+        try {
+          final legacyData = await rootBundle.load(legacyDefaultHrirAsset);
+          await legacyFile.writeAsBytes(
+            legacyData.buffer.asUint8List(
+                legacyData.offsetInBytes, legacyData.lengthInBytes),
+            flush: true,
+          );
+        } catch (_) {}
+      }
+
       final destPath = _joinPath(hrirDir.path, defaultHrirName);
       final destFile = File(destPath);
       if (!await destFile.exists()) {
@@ -48,7 +66,7 @@ class HrirService {
       return HrirInfo(
         path: destPath,
         name: defaultHrirName,
-        channels: parsed?.channels ?? 7,
+        channels: parsed?.channels ?? 14,
         sampleRate: parsed?.sampleRate ?? 48000,
       );
     } catch (e) {

@@ -6,6 +6,7 @@ import '../utils/hive/hive_provider.dart';
 import 'dart:convert';
 import '../utils/platform_helper.dart'; // compile-time conditional
 import '../utils/custom_font_loader.dart';
+import '../utils/safe_secret_store.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/models.dart';
@@ -134,6 +135,11 @@ class SettingsService extends ChangeNotifier {
 
   // UI Style Preset (beatboss, aurora, mornye)
   static const String _keyUiStyle = 'ui_style';
+  static const String _keyOnboardingCompleted = 'onboarding_completed';
+  static const String _keyDiscoveryPageEnabled = 'discovery_page_enabled';
+  static const String _keyDiscoveryProvider = 'discovery_provider';
+  static const String _keySimpleSettingsMode = 'simple_settings_mode';
+  static const String _keyUiScale = 'desktop_ui_scale';
 
   Future<void> init() async {
     _box = await Hive.openBox(_boxName);
@@ -141,6 +147,7 @@ class SettingsService extends ChangeNotifier {
     AppTheme.accentColor = Color(accentColorValue);
     AppTheme.uiStyle = uiStyle;
     await _loadSavedCustomFonts();
+    await _loadAndMigrateAddonSecrets();
     if (!kIsWeb && (hrirPath == null || hrirPath!.isEmpty)) {
       final def = await HrirService.instance.ensureDefaultHrir();
       if (def != null) {
@@ -159,6 +166,7 @@ class SettingsService extends ChangeNotifier {
     AppTheme.accentColor = Color(accentColorValue);
     AppTheme.uiStyle = uiStyle;
     await _loadSavedCustomFonts();
+    await _loadAndMigrateAddonSecrets();
     if (!kIsWeb && (hrirPath == null || hrirPath!.isEmpty)) {
       final def = await HrirService.instance.ensureDefaultHrir();
       if (def != null) {
@@ -739,6 +747,87 @@ class SettingsService extends ChangeNotifier {
     map[key] = value;
     await _box.put('addon_settings_$addonId', jsonEncode(map));
     notifyListeners();
+  }
+
+  static const List<({String addonId, String key})> _trackedAddonSecrets = [
+    (addonId: 'com.beatboss.subsonic', key: 'password'),
+    (addonId: 'com.beatboss.jellyfin', key: 'accessToken'),
+  ];
+  final Map<String, String> _addonSecrets = {};
+
+  static String _secretStorageKey(String addonId, String key) =>
+      'addon_secret_${addonId}_$key';
+
+  String? getAddonSecret(String addonId, String key) =>
+      _addonSecrets['$addonId::$key'];
+
+  Future<void> setAddonSecret(
+      String addonId, String key, String? value) async {
+    final memKey = '$addonId::$key';
+    final storeKey = _secretStorageKey(addonId, key);
+    final trimmed = value ?? '';
+    if (trimmed.isEmpty) {
+      _addonSecrets.remove(memKey);
+      try {
+        await SafeSecretStore.delete(key: storeKey);
+      } catch (_) {}
+    } else {
+      _addonSecrets[memKey] = trimmed;
+      try {
+        await SafeSecretStore.write(key: storeKey, value: trimmed);
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  Future<void> _loadAndMigrateAddonSecrets() async {
+    for (final item in _trackedAddonSecrets) {
+      final memKey = '${item.addonId}::${item.key}';
+      final storeKey = _secretStorageKey(item.addonId, item.key);
+      final map = getAddonSettings(item.addonId);
+      final legacy = map[item.key]?.toString() ?? '';
+      if (legacy.isNotEmpty) {
+        _addonSecrets[memKey] = legacy;
+        try {
+          await SafeSecretStore.write(key: storeKey, value: legacy);
+          map.remove(item.key);
+          await _box.put('addon_settings_${item.addonId}', jsonEncode(map));
+        } catch (_) {}
+      } else {
+        try {
+          final stored = await SafeSecretStore.read(key: storeKey);
+          if (stored != null && stored.isNotEmpty) {
+            _addonSecrets[memKey] = stored;
+          } else {
+            _addonSecrets.remove(memKey);
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  static Future<Map<String, String>> readExportableAddonSecrets() async {
+    final out = <String, String>{};
+    for (final item in _trackedAddonSecrets) {
+      try {
+        final v = await SafeSecretStore.read(
+            key: _secretStorageKey(item.addonId, item.key));
+        if (v != null && v.isNotEmpty) {
+          out['${item.addonId}::${item.key}'] = v;
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  Future<void> restoreAddonSecrets(Map<String, dynamic> raw) async {
+    for (final item in _trackedAddonSecrets) {
+      final k = '${item.addonId}::${item.key}';
+      final v = raw[k]?.toString();
+      if (v != null && v.isNotEmpty) {
+        await setAddonSecret(item.addonId, item.key, v);
+      }
+    }
   }
 
   String? getAddonDisplayName(String addonId) {
@@ -1462,6 +1551,54 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setPlayerVolume(double volume) async {
     await _box.put(_keyPlayerVolume, volume.clamp(0.0, 1.0));
+  }
+
+  bool get onboardingCompleted =>
+      (_box.get(_keyOnboardingCompleted, defaultValue: false) as bool?) ??
+      false;
+
+  Future<void> setOnboardingCompleted(bool value) async {
+    await _box.put(_keyOnboardingCompleted, value);
+    notifyListeners();
+  }
+
+  bool get discoveryPageEnabled =>
+      (_box.get(_keyDiscoveryPageEnabled, defaultValue: false) as bool?) ??
+      false;
+
+  Future<void> setDiscoveryPageEnabled(bool value) async {
+    await _box.put(_keyDiscoveryPageEnabled, value);
+    notifyListeners();
+  }
+
+  String get discoveryProvider =>
+      (_box.get(_keyDiscoveryProvider, defaultValue: 'ytmusic') as String?) ??
+      'ytmusic';
+
+  Future<void> setDiscoveryProvider(String value) async {
+    await _box.put(_keyDiscoveryProvider, value);
+    notifyListeners();
+  }
+
+  bool get simpleSettingsMode =>
+      (_box.get(_keySimpleSettingsMode, defaultValue: false) as bool?) ??
+      false;
+
+  Future<void> setSimpleSettingsMode(bool value) async {
+    await _box.put(_keySimpleSettingsMode, value);
+    notifyListeners();
+  }
+
+  /// 0.0 = Auto (scales 2K/4K desktop monitors); >0 = manual scale factor.
+  double get uiScale {
+    final raw = _box.get(_keyUiScale);
+    if (raw is num) return raw.toDouble().clamp(0.0, 2.25);
+    return 0.0;
+  }
+
+  Future<void> setUiScale(double value) async {
+    await _box.put(_keyUiScale, value.clamp(0.0, 2.25));
+    notifyListeners();
   }
 }
 

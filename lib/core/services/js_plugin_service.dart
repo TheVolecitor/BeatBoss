@@ -137,7 +137,11 @@ class JsPluginService {
       try {
         final stored = _StoredJsPlugin.fromJson(
             Map<String, dynamic>.from(jsonDecode(raw) as Map));
-        if (stored.manifest.id.isEmpty || stored.code.isEmpty) continue;
+        if (stored.manifest.id.isEmpty ||
+            stored.code.isEmpty ||
+            AddonService.reservedBuiltinIds.contains(stored.manifest.id)) {
+          continue;
+        }
         final handler = _createHandler(stored.manifest, stored.code);
         _handlers[stored.manifest.id] = handler;
         addonService.registerUserHandler(stored.manifest.id, handler);
@@ -366,6 +370,9 @@ class JsPluginService {
     final name = rawManifest['name']?.toString().trim() ?? '';
     if (id.isEmpty || name.isEmpty) {
       throw Exception('Plugin manifest must include "id" and "name"');
+    }
+    if (AddonService.reservedBuiltinIds.contains(id)) {
+      throw Exception('Plugin ID "$id" is reserved for a built-in service');
     }
     final resources = (rawManifest['resources'] as List?)
             ?.map((e) => e.toString())

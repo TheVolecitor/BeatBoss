@@ -36,7 +36,9 @@ class JellyfinAddonHandler extends UserAddonHandler {
           .replaceAll(RegExp(r'/+$'), '');
 
   String get _accessToken =>
-      (_settings.getAddonSettings(addonId)['accessToken'] as String? ?? '')
+      (_settings.getAddonSecret(addonId, 'accessToken') ??
+              (_settings.getAddonSettings(addonId)['accessToken'] as String? ??
+                  ''))
           .trim();
 
   String get _userId =>
@@ -134,14 +136,14 @@ class JellyfinAddonHandler extends UserAddonHandler {
 
     await _settings.setAddonSetting(addonId, 'serverUrl', normalized);
     await _settings.setAddonSetting(addonId, 'username', username.trim());
-    await _settings.setAddonSetting(addonId, 'accessToken', token);
+    await _settings.setAddonSecret(addonId, 'accessToken', token);
     await _settings.setAddonSetting(addonId, 'userId', userId);
   }
 
   Future<void> clearConfiguration() async {
     await _settings.setAddonSetting(addonId, 'serverUrl', '');
     await _settings.setAddonSetting(addonId, 'username', '');
-    await _settings.setAddonSetting(addonId, 'accessToken', '');
+    await _settings.setAddonSecret(addonId, 'accessToken', null);
     await _settings.setAddonSetting(addonId, 'userId', '');
   }
 

@@ -204,10 +204,21 @@ class AddonService extends ChangeNotifier {
       }
     }
 
-    // No auto-activation by default. User must select an addon.
+    // Auto-select the first enabled search-capable addon if none is active
+    // (or if the saved active addon is missing/disabled).
     if (_activeAddonId != null &&
-        !_installedAddons.any((a) => a.id == _activeAddonId)) {
+        (!_installedAddons.any((a) => a.id == _activeAddonId) ||
+            !isAddonEnabled(_activeAddonId!))) {
       _activeAddonId = null;
+    }
+    if (_activeAddonId == null) {
+      final firstSearch = _installedAddons
+          .where((a) => isAddonEnabled(a.id) && a.supportsSearch)
+          .firstOrNull;
+      if (firstSearch != null) {
+        _activeAddonId = firstSearch.id;
+        await _settings.setActiveAddonId(firstSearch.id);
+      }
     }
 
     await _settings.saveAddons(_installedAddons);
@@ -220,6 +231,16 @@ class AddonService extends ChangeNotifier {
   }
 
   // ========== Handler Registration ==========
+
+  /// Built-in addon IDs that cannot be claimed by third-party addons/plugins.
+  static const Set<String> reservedBuiltinIds = {
+    'com.beatboss.ytmusic',
+    'com.beatboss.subsonic',
+    'com.beatboss.jellyfin',
+    'com.beatboss.lrclib',
+    'com.beatboss.megalobiz',
+    'local_file',
+  };
 
   /// Register a device-side addon handler. Call this at startup before initAddons().
   void registerUserHandler(String addonId, UserAddonHandler handler) {
@@ -283,6 +304,9 @@ class AddonService extends ChangeNotifier {
 
     if (id == null || id.isEmpty)
       throw Exception('Manifest missing required field: id');
+    if (reservedBuiltinIds.contains(id)) {
+      throw Exception('Addon ID "$id" is reserved for a built-in service');
+    }
     if (name == null || name.isEmpty)
       throw Exception('Manifest missing required field: name');
     if (version == null)
@@ -658,10 +682,12 @@ class AddonService extends ChangeNotifier {
     Set<String>? excludeAddonIds,
   }) async {
     final isImported = addonId == 'imported' || trackId.startsWith('imp_');
+    final isDiscovery = addonId != null && addonId.startsWith('discovery:');
+    final needsResolve = isImported || isDiscovery;
     final excluded = excludeAddonIds ?? const <String>{};
 
-    // 1. If explicit addon provided, try it first
-    if (addonId != null && !isImported && !excluded.contains(addonId)) {
+    // 1. If explicit addon provided (and not unresolved), try it first
+    if (addonId != null && !needsResolve && !excluded.contains(addonId)) {
       final manifest = _getManifest(addonId);
       if (manifest != null &&
           isAddonEnabled(manifest.id) &&
@@ -674,11 +700,15 @@ class AddonService extends ChangeNotifier {
     // 2. Otherwise iterate top-to-bottom prioritizing based on reorderable list
     for (final manifest in _installedAddons) {
       if (excluded.contains(manifest.id)) continue;
-      if (addonId != null && !isImported && manifest.id == addonId) continue;
+      if (addonId != null && !needsResolve && manifest.id == addonId) continue;
       if (isAddonEnabled(manifest.id) && manifest.supportsStream) {
         var targetId = trackId;
         AddonTrack? resolvedTrack;
-        if (addonId != null || isImported) {
+        final directYtmDiscovery = isDiscovery &&
+            addonId == 'discovery:ytmusic' &&
+            manifest.id == 'com.beatboss.ytmusic' &&
+            trackId.isNotEmpty;
+        if ((addonId != null || isImported) && !directYtmDiscovery) {
           resolvedTrack = await _resolveFallbackTrack(
             manifest,
             isrc: isrc,

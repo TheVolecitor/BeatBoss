@@ -180,6 +180,8 @@ Win32Window::MessageHandler(HWND hwnd,
                             LPARAM const lparam) noexcept {
   switch (message) {
     case WM_DESTROY:
+      KillTimer(hwnd, kResizeThrottleTimerId);
+      is_resizing_ = false;
       window_handle_ = nullptr;
       Destroy();
       if (quit_on_close_) {
@@ -197,12 +199,43 @@ Win32Window::MessageHandler(HWND hwnd,
 
       return 0;
     }
-    case WM_SIZE: {
-      RECT rect = GetClientArea();
+    case WM_ENTERSIZEMOVE:
+      is_resizing_ = true;
+      return 0;
+
+    case WM_EXITSIZEMOVE:
+      is_resizing_ = false;
+      KillTimer(hwnd, kResizeThrottleTimerId);
       if (child_content_ != nullptr) {
-        // Size and position the child window.
+        RECT rect = GetClientArea();
         MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
                    rect.bottom - rect.top, TRUE);
+      }
+      return 0;
+
+    case WM_TIMER:
+      if (wparam == kResizeThrottleTimerId) {
+        KillTimer(hwnd, kResizeThrottleTimerId);
+        if (child_content_ != nullptr) {
+          RECT rect = GetClientArea();
+          MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
+                     rect.bottom - rect.top, TRUE);
+        }
+        return 0;
+      }
+      break;
+
+    case WM_SIZE: {
+      if (child_content_ != nullptr) {
+        if (is_resizing_) {
+          // Throttle ANGLE/Skia surface resize during rapid drag-resizing
+          // (~30fps) to avoid swapchain thrashing and context loss.
+          SetTimer(hwnd, kResizeThrottleTimerId, 33, nullptr);
+        } else {
+          RECT rect = GetClientArea();
+          MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
+                     rect.bottom - rect.top, TRUE);
+        }
       }
       return 0;
     }

@@ -110,6 +110,8 @@ class Track {
   }
 
   bool get isHiRes => audioQuality?.isHiRes ?? false;
+  bool get isUnresolvedDiscovery =>
+      addonId != null && addonId!.startsWith('discovery:');
   String? get album => albumTitle;
   String? get image => albumCover;
 

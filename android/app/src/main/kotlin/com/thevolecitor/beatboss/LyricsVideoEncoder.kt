@@ -1,4 +1,4 @@
-package com.example.beatboss
+package com.thevolecitor.beatboss
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
