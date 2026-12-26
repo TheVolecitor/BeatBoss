@@ -241,16 +241,35 @@ class BackupService {
       final userData =
           Map<String, dynamic>.from(preview.sections['userData'] as Map);
       final settingsBox = await _openBox(_settingsBoxName);
+      final incomingSettings = userData['settings'] is Map
+          ? Map<String, dynamic>.from(userData['settings'] as Map)
+          : const <String, dynamic>{};
+
+      // Preserve onboarding-configured feature toggles if an older backup
+      // doesn't explicitly include them.
+      const preserveIfMissingKeys = {
+        'onboarding_completed',
+        'discovery_page_enabled',
+        'discovery_provider',
+        'hrir_enabled',
+        'hrir_file_path',
+      };
+
       final oldUserKeys = settingsBox.keys
-          .where((k) => _isUserDataSettingsKey(k.toString()))
+          .where((k) {
+            final key = k.toString();
+            if (!_isUserDataSettingsKey(key)) return false;
+            if (preserveIfMissingKeys.contains(key) &&
+                !incomingSettings.containsKey(key)) {
+              return false;
+            }
+            return true;
+          })
           .toList(growable: false);
       await settingsBox.deleteAll(oldUserKeys);
-      if (userData['settings'] is Map) {
-        final map = Map<String, dynamic>.from(userData['settings'] as Map);
-        for (final entry in map.entries) {
-          if (_excludedDeviceKeys.contains(entry.key)) continue;
-          await settingsBox.put(entry.key, entry.value);
-        }
+      for (final entry in incomingSettings.entries) {
+        if (_excludedDeviceKeys.contains(entry.key)) continue;
+        await settingsBox.put(entry.key, entry.value);
       }
       if (historyService != null) {
         await historyService.restoreFromBackup(

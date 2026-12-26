@@ -181,13 +181,13 @@ class _OnboardingDialogState extends State<_OnboardingDialog> {
   String _subtitleForStep(int stepIndex) {
     switch (stepIndex) {
       case 0:
-        return 'Choose a look that fits your style. You can switch anytime in Settings.';
+        return 'Pick your theme.';
       case 1:
-        return 'Experience room-calibrated spatial audio powered by our built-in bbspatial impulse, or keep classic stereo.';
+        return 'Pick your audio profile.';
       case 2:
-        return 'Enable a dedicated Discover tab between Home and Search for mood, genre & chart browsing.';
+        return 'Optional Discover tab between Home and Search.';
       default:
-        return 'Jump straight into discovery, add a local music folder, or import your playlists.';
+        return 'Choose how to start.';
     }
   }
 
@@ -271,29 +271,19 @@ class _SpatialAudioStep extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _choiceTile(
-          title: 'Enable Immersive 3D Audio',
-          subtitle:
-              'Uses the bundled bbspatial.wav spatial room profile for wider soundstage on headphones.',
+          title: 'Immersive 3D Audio',
+          subtitle: 'Recommended for headphones',
           icon: Icons.spatial_audio_rounded,
           selected: enabled,
           onTap: busy ? null : () => onSelect(true),
         ),
         const SizedBox(height: 10),
         _choiceTile(
-          title: 'Standard Stereo',
-          subtitle:
-              'Keep direct bit-accurate stereo playback without spatial processing.',
+          title: 'Standard',
+          subtitle: 'Classic stereo',
           icon: Icons.headphones_rounded,
           selected: !enabled,
           onTap: busy ? null : () => onSelect(false),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'You can change this or import custom HRIR files anytime in Settings → Playback → Advanced Audio.',
-          style: TextStyle(
-            fontSize: 11.5,
-            color: isDark ? Colors.white54 : Colors.black54,
-          ),
         ),
       ],
     );
