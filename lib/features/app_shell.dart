@@ -1504,7 +1504,9 @@ class _AppShellState extends State<AppShell> {
     ];
 
     final hasTrack = currentTrack != null;
-    final expandedHeight = hasTrack ? 128.0 : 62.0;
+    final expandedHeight = searchDetached
+        ? (hasTrack ? 194.0 : 128.0)
+        : (hasTrack ? 128.0 : 62.0);
     const minimizedHeight = 58.0;
 
     final hideDockOnScroll =
@@ -1528,6 +1530,10 @@ class _AppShellState extends State<AppShell> {
               : 0.0;
           final miniBottom =
               hasTrack ? (ui.lerpDouble(70.0, 0.0, t) ?? 0.0) : 0.0;
+          final searchBottom = searchDetached
+              ? (ui.lerpDouble(hasTrack ? 136.0 : 70.0, 0.0, t) ?? 0.0)
+              : 0.0;
+          final searchSize = ui.lerpDouble(54.0, 58.0, t) ?? 58.0;
           final showCompactBtn = t >= 0.85;
 
           return GestureDetector(
@@ -1538,11 +1544,8 @@ class _AppShellState extends State<AppShell> {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final maxWidth = constraints.maxWidth;
-                  final expandedBarWidth =
-                      searchDetached ? (maxWidth - 68.0) : maxWidth;
                   final pillWidth =
-                      ui.lerpDouble(expandedBarWidth, 58.0, t) ??
-                          expandedBarWidth;
+                      ui.lerpDouble(maxWidth, 58.0, t) ?? maxWidth;
                   final pillHeight = ui.lerpDouble(62.0, 58.0, t) ?? 62.0;
                   final pillRadius = ui.lerpDouble(31.0, 29.0, t) ?? 31.0;
 
@@ -1603,8 +1606,8 @@ class _AppShellState extends State<AppShell> {
                                       borderRadius:
                                           BorderRadius.circular(pillRadius),
                                       child: OverflowBox(
-                                        minWidth: expandedBarWidth,
-                                        maxWidth: expandedBarWidth,
+                                        minWidth: maxWidth,
+                                        maxWidth: maxWidth,
                                         minHeight: 62,
                                         maxHeight: 62,
                                         alignment: Alignment.centerLeft,
@@ -1615,12 +1618,12 @@ class _AppShellState extends State<AppShell> {
                         if (searchDetached)
                           Positioned(
                             right: 0,
-                            bottom: 0,
-                            width: 58,
-                            height: 58,
+                            bottom: searchBottom,
+                            width: searchSize,
+                            height: searchSize,
                             child: GlassButton(
-                              width: 58,
-                              height: 58,
+                              width: searchSize,
+                              height: searchSize,
                               icon: const Icon(CupertinoIcons.search),
                               onTap: () => _onNavTap(3),
                             ),
@@ -1974,19 +1977,11 @@ class _AppShellState extends State<AppShell> {
       valueListenable: _liquidDockMinimized,
       builder: (context, dockMinimized, _) {
         final hiddenByScroll = dockMinimized && settings.hideDockOnScroll;
-        final double dockHeight = switch (uiStyle) {
-          AppUiStyle.monolith => 62.0,
-          AppUiStyle.aurora => 68.0,
-          AppUiStyle.mornye => 70.0,
-          AppUiStyle.beatboss => 80.0,
-          AppUiStyle.liquid => 62.0,
-        };
-        final double bottomOffset;
-        if (hiddenByScroll) {
-          bottomOffset = bottomInset + (hasTrack ? 68.0 : 14.0);
-        } else {
-          bottomOffset = bottomInset + dockHeight + (hasTrack ? 66.0 : 10.0);
-        }
+        // Inside Scaffold.body Stack, bottom: 0 already sits at the top edge
+        // of bottomNavigationBar when the dock is visible.
+        final double bottomOffset = hiddenByScroll
+            ? bottomInset + (hasTrack ? 68.0 : 12.0)
+            : (hasTrack ? 68.0 : 12.0);
 
         Widget btn;
         switch (uiStyle) {
