@@ -8,7 +8,6 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../discovery/discovery_models.dart';
-import '../models/addon_models.dart';
 import '../utils/app_toast.dart';
 import 'addon_service.dart';
 
@@ -194,11 +193,12 @@ class ShareService {
     return addonId.isNotEmpty ? addonId : 'BeatBoss';
   }
 
-  /// Shares a track, playlist, album, or artist following BeatBoss's rules:
-  /// - [fromSearch] -> uses the active addon automatically (no popup).
-  /// - [fromDiscovery] or `discovery:*` [sourceAddonId] -> uses discovery provider ID (no popup).
-  /// - Otherwise (Home, Recs, Library, Player, etc.) -> shows an addon picker dialog
-  ///   defaulting to the active addon.
+  /// Shares a track, playlist, album, or artist:
+  /// Always opens the share dialog (with **Copy Link** and **Share**) so
+  /// users on Windows/Linux/Android always have a direct copy button.
+  /// - [fromSearch] defaults the dropdown to the active addon.
+  /// - [fromDiscovery] or `discovery:*` [sourceAddonId] includes and defaults to
+  ///   the discovery provider ID.
   static Future<void> shareEntity(
     BuildContext context, {
     required ShareEntityType type,
@@ -217,66 +217,47 @@ class ShareService {
     final isDiscovery = fromDiscovery ||
         (sourceAddonId != null && sourceAddonId.startsWith('discovery:'));
 
-    if (fromSearch || isDiscovery) {
-      final resolvedId = isDiscovery
-          ? (sourceAddonId ?? discoveryAddonId(DiscoveryProviderId.ytmusic))
-          : (addonService.activeAddonId ??
-              sourceAddonId ??
-              (addonService.installedAddons.isNotEmpty
-                  ? addonService.installedAddons.first.id
-                  : 'com.beatboss.ytmusic'));
-      final resolvedName = _resolveAddonName(addonService, resolvedId);
-      final payload = SharePayload(
-        type: type,
-        id: id,
-        addonId: resolvedId,
-        addonName: resolvedName,
-        title: title,
-        artist: artist,
-        album: album,
-        artworkUrl: artworkUrl,
-        durationSeconds: durationSeconds,
-        browseId: browseId,
+    final options = <({String id, String name})>[];
+    if (isDiscovery) {
+      final discId =
+          sourceAddonId ?? discoveryAddonId(DiscoveryProviderId.ytmusic);
+      options.add((id: discId, name: _resolveAddonName(addonService, discId)));
+    }
+    for (final a in addonService.installedAddons) {
+      if (!options.any((o) => o.id == a.id)) {
+        options.add((id: a.id, name: a.name));
+      }
+    }
+    if (options.isEmpty) {
+      final fallbackId = sourceAddonId ?? 'com.beatboss.ytmusic';
+      options.add(
+        (id: fallbackId, name: _resolveAddonName(addonService, fallbackId)),
       );
-      await _dispatchShare(context, payload);
-      return;
     }
 
-    // Non-search, non-discovery: show addon picker dialog defaulting to active addon
-    final addons = addonService.installedAddons;
-    if (addons.isEmpty) {
-      final payload = SharePayload(
-        type: type,
-        id: id,
-        addonId: sourceAddonId ?? 'com.beatboss.ytmusic',
-        addonName: _resolveAddonName(
-            addonService, sourceAddonId ?? 'com.beatboss.ytmusic'),
-        title: title,
-        artist: artist,
-        album: album,
-        artworkUrl: artworkUrl,
-        durationSeconds: durationSeconds,
-        browseId: browseId,
-      );
-      await _dispatchShare(context, payload);
-      return;
-    }
-
-    final defaultAddonId =
-        addons.any((a) => a.id == addonService.activeAddonId)
+    final defaultId = isDiscovery
+        ? options.first.id
+        : (fromSearch &&
+                addonService.activeAddonId != null &&
+                options.any((o) => o.id == addonService.activeAddonId)
             ? addonService.activeAddonId!
-            : (sourceAddonId != null && addons.any((a) => a.id == sourceAddonId)
-                ? sourceAddonId
-                : addons.first.id);
+            : (addonService.activeAddonId != null &&
+                    options.any((o) => o.id == addonService.activeAddonId)
+                ? addonService.activeAddonId!
+                : (sourceAddonId != null &&
+                        options.any((o) => o.id == sourceAddonId)
+                    ? sourceAddonId
+                    : options.first.id)));
 
-    final picked = await showDialog<({AddonManifest addon, bool copyOnly})>(
+    final picked =
+        await showDialog<({({String id, String name}) option, bool copyOnly})>(
       context: context,
       builder: (ctx) => _ShareAddonPickerDialog(
         title: title,
         subtitle: artist,
         type: type,
-        addons: addons,
-        initialAddonId: defaultAddonId,
+        options: options,
+        initialOptionId: defaultId,
       ),
     );
     if (picked == null || !context.mounted) return;
@@ -284,8 +265,8 @@ class ShareService {
     final payload = SharePayload(
       type: type,
       id: id,
-      addonId: picked.addon.id,
-      addonName: picked.addon.name,
+      addonId: picked.option.id,
+      addonName: picked.option.name,
       title: title,
       artist: artist,
       album: album,
@@ -371,15 +352,15 @@ class _ShareAddonPickerDialog extends StatefulWidget {
   final String title;
   final String subtitle;
   final ShareEntityType type;
-  final List<AddonManifest> addons;
-  final String initialAddonId;
+  final List<({String id, String name})> options;
+  final String initialOptionId;
 
   const _ShareAddonPickerDialog({
     required this.title,
     required this.subtitle,
     required this.type,
-    required this.addons,
-    required this.initialAddonId,
+    required this.options,
+    required this.initialOptionId,
   });
 
   @override
@@ -388,21 +369,21 @@ class _ShareAddonPickerDialog extends StatefulWidget {
 }
 
 class _ShareAddonPickerDialogState extends State<_ShareAddonPickerDialog> {
-  late String _selectedAddonId;
+  late String _selectedId;
 
   @override
   void initState() {
     super.initState();
-    _selectedAddonId = widget.initialAddonId;
+    _selectedId = widget.initialOptionId;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final selectedAddon = widget.addons.firstWhere(
-      (a) => a.id == _selectedAddonId,
-      orElse: () => widget.addons.first,
+    final selectedOption = widget.options.firstWhere(
+      (o) => o.id == _selectedId,
+      orElse: () => widget.options.first,
     );
 
     return AlertDialog(
@@ -447,7 +428,7 @@ class _ShareAddonPickerDialogState extends State<_ShareAddonPickerDialog> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
-              value: selectedAddon.id,
+              initialValue: selectedOption.id,
               isExpanded: true,
               decoration: InputDecoration(
                 border: OutlineInputBorder(
@@ -458,12 +439,12 @@ class _ShareAddonPickerDialogState extends State<_ShareAddonPickerDialog> {
                   vertical: 10,
                 ),
               ),
-              items: widget.addons
+              items: widget.options
                   .map(
-                    (a) => DropdownMenuItem<String>(
-                      value: a.id,
+                    (o) => DropdownMenuItem<String>(
+                      value: o.id,
                       child: Text(
-                        a.name,
+                        o.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -472,7 +453,7 @@ class _ShareAddonPickerDialogState extends State<_ShareAddonPickerDialog> {
                   .toList(),
               onChanged: (val) {
                 if (val != null) {
-                  setState(() => _selectedAddonId = val);
+                  setState(() => _selectedId = val);
                 }
               },
             ),
@@ -486,14 +467,14 @@ class _ShareAddonPickerDialogState extends State<_ShareAddonPickerDialog> {
         ),
         OutlinedButton.icon(
           onPressed: () => Navigator.of(context).pop(
-            (addon: selectedAddon, copyOnly: true),
+            (option: selectedOption, copyOnly: true),
           ),
           icon: const Icon(Icons.copy_rounded, size: 16),
           label: const Text('Copy Link'),
         ),
         FilledButton.icon(
           onPressed: () => Navigator.of(context).pop(
-            (addon: selectedAddon, copyOnly: false),
+            (option: selectedOption, copyOnly: false),
           ),
           icon: const Icon(Icons.share_rounded, size: 16),
           label: const Text('Share'),
