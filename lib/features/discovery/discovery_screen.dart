@@ -846,6 +846,7 @@ class DiscoverySectionView extends StatelessWidget {
                 track: section.tracks[idx],
                 tracks: section.tracks,
                 index: idx,
+                fromDiscovery: true,
               );
             },
           ),

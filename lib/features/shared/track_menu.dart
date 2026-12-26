@@ -7,6 +7,7 @@ import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/download_manager_service.dart';
 import '../../core/services/local_library_service.dart';
+import '../../core/services/share_service.dart';
 import '../../core/utils/app_toast.dart';
 import '../player/now_playing_actions.dart';
 import '../queue/queue_widgets.dart';
@@ -19,6 +20,7 @@ class TrackMenuAction {
   static const addLibrary = 'add_library';
   static const download = 'download';
   static const cast = 'cast';
+  static const share = 'share';
 }
 
 PopupMenuItem<String> _item(String value, IconData icon, String label) {
@@ -49,12 +51,19 @@ List<PopupMenuEntry<String>> trackMenuItems({
     if (includeDownload)
       _item(TrackMenuAction.download, Icons.download, s.downloadLabel),
     _item(TrackMenuAction.cast, Icons.cast_rounded, s.castLabel),
+    _item(TrackMenuAction.share, Icons.share_rounded, 'Share'),
   ];
 }
 
 /// Runs one of the [TrackMenuAction]s. Returns false for any other action so
 /// the caller can handle its own entries.
-bool handleTrackMenuAction(BuildContext context, Track track, String action) {
+bool handleTrackMenuAction(
+  BuildContext context,
+  Track track,
+  String action, {
+  bool fromSearch = false,
+  bool fromDiscovery = false,
+}) {
   final player = context.read<AudioPlayerService>();
   final s = AppStrings.of(context);
   switch (action) {
@@ -80,6 +89,21 @@ bool handleTrackMenuAction(BuildContext context, Track track, String action) {
         player.playSingleTrack(track);
       }
       openCastOutputSwitcher(context);
+      return true;
+    case TrackMenuAction.share:
+      ShareService.shareEntity(
+        context,
+        type: ShareEntityType.track,
+        id: track.id.toString(),
+        title: track.title,
+        artist: track.artist,
+        album: track.albumTitle,
+        artworkUrl: track.albumCover,
+        durationSeconds: track.duration,
+        sourceAddonId: track.addonId,
+        fromSearch: fromSearch,
+        fromDiscovery: fromDiscovery,
+      );
       return true;
   }
   return false;

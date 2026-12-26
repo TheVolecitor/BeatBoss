@@ -46,6 +46,8 @@ class TrackListTile extends StatelessWidget {
     this.isSelectionMode = false,
     this.isSelected = false,
     this.onToggleSelect,
+    this.fromSearch = false,
+    this.fromDiscovery = false,
   });
 
   final String? removeLabel;
@@ -53,6 +55,8 @@ class TrackListTile extends StatelessWidget {
   final bool isSelectionMode;
   final bool isSelected;
   final VoidCallback? onToggleSelect;
+  final bool fromSearch;
+  final bool fromDiscovery;
 
   @override
   Widget build(BuildContext context) {
@@ -771,7 +775,15 @@ class TrackListTile extends StatelessWidget {
   }
 
   void _handleMenuAction(BuildContext context, String action) {
-    if (handleTrackMenuAction(context, track, action)) return;
+    if (handleTrackMenuAction(
+      context,
+      track,
+      action,
+      fromSearch: fromSearch,
+      fromDiscovery: fromDiscovery,
+    )) {
+      return;
+    }
     final localLibrary = context.read<LocalLibraryService>();
     final s = AppStrings.of(context);
 

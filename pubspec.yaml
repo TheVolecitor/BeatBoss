@@ -65,6 +65,7 @@ dependencies:
   html: ^0.15.4
   win32: ^5.0.0
   windows_gpu_recovery: ^0.1.0
+  app_links: ^7.2.2
   liquid_glass_widgets: ^1.14.1
 
 

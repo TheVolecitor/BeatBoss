@@ -34,11 +34,14 @@ class MainActivity : FlutterActivity() {
     private val updaterChannelName = "com.beatboss.app/updater"
     private val downloadsChannelName = "com.beatboss.app/downloads"
     private val videoExportChannelName = "com.beatboss.app/video_export"
+    private val deepLinkChannelName = "com.thevolecitor.beatboss/deep_link"
     private val downloadNotifChannelId = "beatboss_downloads"
     private var networkChannel: MethodChannel? = null
     private var widgetChannel: MethodChannel? = null
     private var autoChannel: MethodChannel? = null
     private var videoExportChannel: MethodChannel? = null
+    private var deepLinkChannel: MethodChannel? = null
+    private var initialDeepLink: String? = null
     private var activeAnimatedSession: LyricsVideoEncoder.AnimatedSession? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -59,6 +62,19 @@ class MainActivity : FlutterActivity() {
             }
         }
         registerNetworkCallback()
+
+        initialDeepLink = extractDeepLink(intent)
+        val dlChan = MethodChannel(messenger, deepLinkChannelName)
+        deepLinkChannel = dlChan
+        dlChan.setMethodCallHandler { call, result ->
+            if (call.method == "getInitialLink") {
+                val link = initialDeepLink
+                initialDeepLink = null
+                result.success(link)
+            } else {
+                result.notImplemented()
+            }
+        }
 
         val widgetChan = MethodChannel(messenger, widgetChannelName)
         widgetChannel = widgetChan
@@ -728,6 +744,20 @@ class MainActivity : FlutterActivity() {
             nm.notify(downloadNotifId(id), notif)
         } catch (_: SecurityException) {
         }
+    }
+
+    private fun extractDeepLink(intent: Intent?): String? {
+        val data = intent?.dataString ?: return null
+        return if (data.startsWith("beatboss://") ||
+            data.startsWith("https://beatboss.thevolecitor.qzz.io/share")
+        ) data else null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = extractDeepLink(intent) ?: return
+        deepLinkChannel?.invokeMethod("onDeepLink", link)
     }
 
     private fun cancelDownloadNotification(id: String) {

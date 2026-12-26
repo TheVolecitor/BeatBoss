@@ -61,6 +61,7 @@ import 'core/services/jellyfin_addon_handler.dart';
 import 'core/services/youtube_music_addon_handler.dart';
 import 'core/services/local_library_service.dart';
 import 'core/services/navigation_service.dart';
+import 'core/services/share_service.dart';
 import 'core/services/update_service.dart';
 import 'core/utils/device_spec.dart';
 import 'core/utils/linux_memory_trim.dart';
@@ -69,6 +70,13 @@ import 'core/utils/platform_helper.dart';
 void main(List<String> args) async {
   try {
     DeviceSpec.init(args: args);
+    for (final arg in args) {
+      if (arg.startsWith('beatboss://') ||
+          arg.startsWith('https://beatboss.thevolecitor.qzz.io/share')) {
+        ShareService.pendingInitialUri = Uri.tryParse(arg);
+        break;
+      }
+    }
     initLinuxMemoryTuning();
     WidgetsFlutterBinding.ensureInitialized();
 

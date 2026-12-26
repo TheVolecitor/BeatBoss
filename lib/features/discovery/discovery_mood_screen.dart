@@ -639,6 +639,7 @@ class DiscoveryAllTracksScreen extends StatelessWidget {
             track: tracks[idx],
             tracks: tracks,
             index: idx,
+            fromDiscovery: true,
           );
         },
       ),

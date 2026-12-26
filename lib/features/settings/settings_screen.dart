@@ -522,6 +522,29 @@ class SettingsScreen extends StatelessWidget {
                       mode: LaunchMode.externalApplication,
                     ),
                   ),
+                  ListTile(
+                    leading: Icon(
+                      Icons.description_outlined,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                    title: const Text(
+                      'Open Source Licenses',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      'Flutter modules, third-party packages & pub.dev links',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: isDark ? Colors.white54 : Colors.black45,
+                    ),
+                    onTap: () =>
+                        _open(context, const _OpenSourceLicensesPage()),
+                  ),
                 ],
               ),
             ],
@@ -5363,6 +5386,183 @@ class _SettingsModeSwitcher extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+class _OpenSourceLicensesPage extends StatefulWidget {
+  const _OpenSourceLicensesPage();
+
+  @override
+  State<_OpenSourceLicensesPage> createState() =>
+      _OpenSourceLicensesPageState();
+}
+
+class _OpenSourceLicensesPageState extends State<_OpenSourceLicensesPage> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  Map<String, List<LicenseEntry>> _grouped = const {};
+  List<String> _packages = const [];
+  bool _loading = true;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLicenses();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadLicenses() async {
+    final map = <String, List<LicenseEntry>>{};
+    await for (final entry in LicenseRegistry.licenses) {
+      for (final pkg in entry.packages) {
+        map.putIfAbsent(pkg, () => []).add(entry);
+      }
+    }
+    final keys = map.keys.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    if (!mounted) return;
+    setState(() {
+      _grouped = map;
+      _packages = keys;
+      _loading = false;
+    });
+  }
+
+  bool _isPubPackage(String pkg) {
+    const nonPub = {'flutter', 'dart', 'skia', 'engine', 'impeller', 'angle'};
+    return !nonPub.contains(pkg.toLowerCase());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<SettingsService>();
+    final isDark = settings.isDarkMode;
+    final filtered = _query.isEmpty
+        ? _packages
+        : _packages
+            .where((p) => p.toLowerCase().contains(_query.toLowerCase()))
+            .toList(growable: false);
+
+    return Scaffold(
+      backgroundColor: AppTheme.shellBackground(isDark, settings.uiStyle),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        title: Text(
+          _loading
+              ? 'Open Source Licenses'
+              : 'Open Source Licenses (${filtered.length})',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                  child: TextField(
+                    controller: _searchCtrl,
+                    decoration: InputDecoration(
+                      hintText: 'Filter packages...',
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      suffixIcon: _query.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _query = '');
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onChanged: (v) => setState(() => _query = v.trim()),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, idx) {
+                      final pkg = filtered[idx];
+                      final entries = _grouped[pkg] ?? const [];
+                      final showPubDev = _isPubPackage(pkg);
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ExpansionTile(
+                          title: Text(
+                            pkg,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${entries.length} ${entries.length == 1 ? 'license' : 'licenses'}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.white54 : Colors.black54,
+                            ),
+                          ),
+                          trailing: showPubDev
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: () => launchUrl(
+                                        Uri.parse(
+                                            'https://pub.dev/packages/$pkg'),
+                                        mode: LaunchMode.externalApplication,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.open_in_new_rounded,
+                                        size: 14,
+                                      ),
+                                      label: const Text(
+                                        'pub.dev',
+                                        style: TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                    const Icon(Icons.expand_more_rounded),
+                                  ],
+                                )
+                              : null,
+                          children: entries.map((entry) {
+                            final text = entry.paragraphs
+                                .map((p) => p.text)
+                                .join('\n\n');
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                              child: SelectableText(
+                                text,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color:
+                                      isDark ? Colors.white70 : Colors.black87,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

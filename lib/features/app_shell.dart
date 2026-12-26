@@ -3,6 +3,7 @@ import '../core/utils/platform_helper.dart'; // compile-time conditional
 
 import 'dart:async';
 import 'dart:ui' as ui;
+import 'package:app_links/app_links.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,7 @@ import '../core/services/history_service.dart';
 import '../core/services/import_service.dart';
 import '../core/services/local_library_service.dart';
 import '../core/services/navigation_service.dart';
+import '../core/services/share_service.dart';
 import '../core/services/update_service.dart';
 import '../core/utils/device_spec.dart';
 import 'home/home_screen.dart';
@@ -39,6 +41,7 @@ import 'player/player_bar.dart';
 import 'player/styles/liquid_players.dart';
 import 'shared/batch_download_dialog.dart';
 import 'shared/onboarding_dialog.dart';
+import 'shared/shared_receiver_screen.dart';
 import 'shared/universal_image.dart';
 import 'shared/update_dialog.dart';
 import 'tv/tv_mini_player_sidebar.dart';
@@ -60,6 +63,9 @@ class _AppShellState extends State<AppShell> {
       GlobalKey<SearchScreenState>();
   late FocusNode _appFocusNode;
   StreamSubscription? _noticeSub;
+  StreamSubscription<Uri>? _deepLinkSub;
+  String? _lastHandledDeepLink;
+  DateTime? _lastHandledDeepLinkAt;
   final ValueNotifier<bool> _liquidDockMinimized = ValueNotifier<bool>(false);
   Timer? _liquidDockIdleTimer;
   DateTime? _lastBackExitAttempt;
@@ -94,6 +100,7 @@ class _AppShellState extends State<AppShell> {
       _checkForUpdatesOnStartup();
       _maybeShowTvFirstBootPrompt();
       _maybeShowFirstRunOnboarding();
+      _initDeepLinks();
       if (!kIsWeb && PlatformHelper.isWindows) {
         context
             .read<AudioPlayerService>()
@@ -105,6 +112,68 @@ class _AppShellState extends State<AppShell> {
         });
       }
     });
+  }
+
+  void _initDeepLinks() {
+    if (!kIsWeb && PlatformHelper.isLinux) {
+      ShareService.registerLinuxAppImageSchemeIfNeeded();
+    }
+    try {
+      _deepLinkSub = AppLinks().uriLinkStream.listen(_handleIncomingDeepLink);
+    } catch (_) {}
+
+    if (!kIsWeb && (PlatformHelper.isAndroid || PlatformHelper.isWindows)) {
+      ShareService.deepLinkChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onDeepLink' && call.arguments is String) {
+          final uri = Uri.tryParse(call.arguments as String);
+          if (uri != null) {
+            _handleIncomingDeepLink(uri);
+          }
+        }
+      });
+    }
+
+    final cliUri = ShareService.pendingInitialUri;
+    if (cliUri != null) {
+      ShareService.pendingInitialUri = null;
+      _handleIncomingDeepLink(cliUri);
+    } else if (!kIsWeb && PlatformHelper.isAndroid) {
+      ShareService.deepLinkChannel
+          .invokeMethod<String>('getInitialLink')
+          .then((raw) {
+        if (raw != null && raw.isNotEmpty) {
+          final uri = Uri.tryParse(raw);
+          if (uri != null) {
+            _handleIncomingDeepLink(uri);
+          }
+        }
+      }).catchError((_) {});
+    }
+  }
+
+  void _handleIncomingDeepLink(Uri uri) {
+    if (!mounted) return;
+    final raw = uri.toString();
+    final now = DateTime.now();
+    if (_lastHandledDeepLink == raw &&
+        _lastHandledDeepLinkAt != null &&
+        now.difference(_lastHandledDeepLinkAt!).inSeconds < 2) {
+      return;
+    }
+    final payload = ShareService.parseUri(uri);
+    if (payload == null) return;
+    _lastHandledDeepLink = raw;
+    _lastHandledDeepLinkAt = now;
+    openSharedPayload(
+      context,
+      payload,
+      onSearchQuery: (query, {addonId}) {
+        _onNavTap(3);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _searchKey.currentState?.searchForQuery(query, addonId: addonId);
+        });
+      },
+    );
   }
 
   Future<void> _maybeShowTvFirstBootPrompt() async {
@@ -318,6 +387,7 @@ class _AppShellState extends State<AppShell> {
     _liquidDockIdleTimer?.cancel();
     _liquidDockMinimized.dispose();
     _noticeSub?.cancel();
+    _deepLinkSub?.cancel();
     _appFocusNode.dispose();
     super.dispose();
   }

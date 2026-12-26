@@ -15,6 +15,7 @@ import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/local_library_service.dart';
 import '../../core/services/settings_service.dart';
+import '../../core/services/share_service.dart';
 import '../../core/models/models.dart';
 import '../../core/models/addon_models.dart';
 import '../../core/recommendations/rec_models.dart';
@@ -557,6 +558,34 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                                   ),
                                   tooltip: 'Download All',
                                 ),
+                                IconButton(
+                                  onPressed: () {
+                                    final shareType = switch (widget.type) {
+                                      AddonDetailType.album =>
+                                        ShareEntityType.album,
+                                      AddonDetailType.artist =>
+                                        ShareEntityType.artist,
+                                      AddonDetailType.playlist =>
+                                        ShareEntityType.playlist,
+                                    };
+                                    ShareService.shareEntity(
+                                      context,
+                                      type: shareType,
+                                      id: widget.id.toString(),
+                                      title: _title ?? '',
+                                      artist: _subtitle ?? '',
+                                      artworkUrl: _artwork,
+                                      sourceAddonId: widget.addonId,
+                                      fromDiscovery: widget.addonId
+                                          .startsWith('discovery:'),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.share_rounded,
+                                    color: Colors.white,
+                                  ),
+                                  tooltip: 'Share',
+                                ),
                               ],
                             ),
                         ],
@@ -969,6 +998,52 @@ class _AddonDetailScreenState extends State<AddonDetailScreen> {
                       context: context,
                       builder: (context) =>
                           BatchDownloadDialog(tracks: _tracks),
+                    );
+                  },
+                ),
+              if (isLiquid)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GlassIconButton(
+                    icon: const Icon(Icons.share_rounded),
+                    onPressed: () {
+                      final shareType = switch (widget.type) {
+                        AddonDetailType.album => ShareEntityType.album,
+                        AddonDetailType.artist => ShareEntityType.artist,
+                        AddonDetailType.playlist => ShareEntityType.playlist,
+                      };
+                      ShareService.shareEntity(
+                        context,
+                        type: shareType,
+                        id: widget.id.toString(),
+                        title: _title ?? '',
+                        artist: _subtitle ?? '',
+                        artworkUrl: _artwork,
+                        sourceAddonId: widget.addonId,
+                        fromDiscovery: widget.addonId.startsWith('discovery:'),
+                      );
+                    },
+                  ),
+                )
+              else
+                IconButton(
+                  icon: const Icon(Icons.share_rounded),
+                  tooltip: 'Share',
+                  onPressed: () {
+                    final shareType = switch (widget.type) {
+                      AddonDetailType.album => ShareEntityType.album,
+                      AddonDetailType.artist => ShareEntityType.artist,
+                      AddonDetailType.playlist => ShareEntityType.playlist,
+                    };
+                    ShareService.shareEntity(
+                      context,
+                      type: shareType,
+                      id: widget.id.toString(),
+                      title: _title ?? '',
+                      artist: _subtitle ?? '',
+                      artworkUrl: _artwork,
+                      sourceAddonId: widget.addonId,
+                      fromDiscovery: widget.addonId.startsWith('discovery:'),
                     );
                   },
                 ),

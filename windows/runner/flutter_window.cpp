@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <d3d11.h>
+#include <flutter/standard_method_codec.h>
 #include <optional>
 #include <string>
 
@@ -82,6 +83,11 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  deep_link_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.thevolecitor.beatboss/deep_link",
+          &flutter::StandardMethodCodec::GetInstance());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -97,6 +103,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  deep_link_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -108,9 +115,32 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_COPYDATA && deep_link_channel_) {
+    const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+    if (cds != nullptr && cds->dwData == 0x42424C4B && cds->lpData != nullptr &&
+        cds->cbData >= sizeof(wchar_t)) {
+      const std::wstring wurl(
+          reinterpret_cast<const wchar_t*>(cds->lpData),
+          (cds->cbData / sizeof(wchar_t)) - 1);
+      int utf8_len = ::WideCharToMultiByte(
+          CP_UTF8, 0, wurl.c_str(), static_cast<int>(wurl.size()), nullptr, 0,
+          nullptr, nullptr);
+      if (utf8_len > 0) {
+        std::string url(utf8_len, '\0');
+        ::WideCharToMultiByte(CP_UTF8, 0, wurl.c_str(),
+                              static_cast<int>(wurl.size()), url.data(),
+                              utf8_len, nullptr, nullptr);
+        deep_link_channel_->InvokeMethod(
+            "onDeepLink", std::make_unique<flutter::EncodableValue>(url));
+      }
+      return TRUE;
+    }
+  }
+
   // Handle GPU device-loss recovery before Flutter's dead message dispatch.
   if (message == WM_GPU_RECOVERY) {
     WriteGpuRecoveryMarker();
+    deep_link_channel_.reset();
     flutter_controller_.reset();
     WaitForGpuReady();
 
@@ -119,6 +149,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         frame.right - frame.left, frame.bottom - frame.top, project_);
     if (flutter_controller_->engine() && flutter_controller_->view()) {
       RegisterPlugins(flutter_controller_->engine());
+      deep_link_channel_ =
+          std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+              flutter_controller_->engine()->messenger(),
+              "com.thevolecitor.beatboss/deep_link",
+              &flutter::StandardMethodCodec::GetInstance());
       SetChildContent(flutter_controller_->view()->GetNativeWindow());
       flutter_controller_->ForceRedraw();
     }

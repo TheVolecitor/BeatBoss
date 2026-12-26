@@ -58,6 +58,9 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\.bbdat"; ValueType: string; ValueName: ""; ValueData: "BeatBoss.Backup"; Flags: uninsdeletevalue; Tasks: associatefiles
+Root: HKCU; Subkey: "Software\Classes\beatboss"; ValueType: string; ValueName: ""; ValueData: "URL:BeatBoss Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\beatboss"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\beatboss\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 Root: HKCU; Subkey: "Software\Classes\BeatBoss.Backup"; ValueType: string; ValueName: ""; ValueData: "BeatBoss Backup File"; Flags: uninsdeletekey; Tasks: associatefiles
 Root: HKCU; Subkey: "Software\Classes\BeatBoss.Backup\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: associatefiles
 Root: HKCU; Subkey: "Software\Classes\.bbplugin"; ValueType: string; ValueName: ""; ValueData: "BeatBoss.Plugin"; Flags: uninsdeletevalue; Tasks: associatefiles

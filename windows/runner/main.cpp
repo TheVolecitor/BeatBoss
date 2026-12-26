@@ -65,6 +65,41 @@ void RegisterWindowsAppIdentity() {
     ::RegCloseKey(key);
   }
 
+  // Register beatboss:// URL protocol for current user so deep links work in
+  // both installed and portable/debug builds.
+  if (len > 0 && len < MAX_PATH) {
+    HKEY proto_key = nullptr;
+    if (::RegCreateKeyExW(
+            HKEY_CURRENT_USER, L"Software\\Classes\\beatboss", 0, nullptr,
+            REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr, &proto_key,
+            nullptr) == ERROR_SUCCESS &&
+        proto_key != nullptr) {
+      constexpr wchar_t kProtoDesc[] = L"URL:BeatBoss Protocol";
+      constexpr wchar_t kEmpty[] = L"";
+      ::RegSetValueExW(proto_key, nullptr, 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(kProtoDesc),
+                       sizeof(kProtoDesc));
+      ::RegSetValueExW(proto_key, L"URL Protocol", 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(kEmpty), sizeof(kEmpty));
+      ::RegCloseKey(proto_key);
+    }
+
+    HKEY cmd_key = nullptr;
+    if (::RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            L"Software\\Classes\\beatboss\\shell\\open\\command", 0, nullptr,
+            REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr, &cmd_key,
+            nullptr) == ERROR_SUCCESS &&
+        cmd_key != nullptr) {
+      const std::wstring cmd = L"\"" + std::wstring(exe_path) + L"\" \"%1\"";
+      ::RegSetValueExW(
+          cmd_key, nullptr, 0, REG_SZ,
+          reinterpret_cast<const BYTE*>(cmd.c_str()),
+          static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+      ::RegCloseKey(cmd_key);
+    }
+  }
+
   // Windows 11 SMTC also resolves unpackaged Win32 app names from a Start Menu
   // shortcut carrying System.AppUserModel.ID.
   if (len > 0 && len < MAX_PATH) {
@@ -242,6 +277,23 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         ::ShowWindow(existing_window, SW_RESTORE);
       }
       ::SetForegroundWindow(existing_window);
+      if (command_line != nullptr &&
+          wcsstr(command_line, L"beatboss://") != nullptr) {
+        std::wstring cmd(command_line);
+        const size_t pos = cmd.find(L"beatboss://");
+        if (pos != std::wstring::npos) {
+          size_t end = cmd.find_first_of(L" \t\r\n\"", pos);
+          std::wstring url =
+              (end == std::wstring::npos) ? cmd.substr(pos)
+                                          : cmd.substr(pos, end - pos);
+          COPYDATASTRUCT cds{};
+          cds.dwData = 0x42424C4B;  // 'BBLK'
+          cds.cbData = static_cast<DWORD>((url.size() + 1) * sizeof(wchar_t));
+          cds.lpData = const_cast<wchar_t*>(url.c_str());
+          ::SendMessageW(existing_window, WM_COPYDATA, 0,
+                         reinterpret_cast<LPARAM>(&cds));
+        }
+      }
     }
     ::CloseHandle(single_instance_mutex);
     return EXIT_SUCCESS;

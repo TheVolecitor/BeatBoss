@@ -123,6 +123,18 @@ class SearchScreenState extends State<SearchScreen> {
     _focusNode.requestFocus();
   }
 
+  Future<void> searchForQuery(String query, {String? addonId}) async {
+    if (addonId != null && addonId.isNotEmpty) {
+      await context.read<AddonService>().setActiveAddon(addonId);
+    }
+    if (!mounted) return;
+    _searchController.value = TextEditingValue(
+      text: query,
+      selection: TextSelection.collapsed(offset: query.length),
+    );
+    await _search(query);
+  }
+
   void _appendOskKey(String key) {
     final next = '${_searchController.text}$key';
     _searchController.value = TextEditingValue(
@@ -1581,6 +1593,7 @@ class SearchScreenState extends State<SearchScreen> {
                   tracks: allMappedTracks, // Pass full list for contiguous playback
                   index: index,
                   showInfoText: true,
+                  fromSearch: true,
                 );
               },
               childCount: topTracks.length,
@@ -1705,6 +1718,7 @@ class SearchScreenState extends State<SearchScreen> {
                   tracks: allMappedTracks, // Pass full list
                   index: index + 3, // Offset index for proper queue position
                   showInfoText: true,
+                  fromSearch: true,
                 );
               },
               childCount: moreTracks.length,
@@ -1858,6 +1872,7 @@ class SearchScreenState extends State<SearchScreen> {
                                   tracks: allMappedTracks,
                                   index: i,
                                   showInfoText: true,
+                                  fromSearch: true,
                                 ),
                               ),
                           ],
@@ -1988,6 +2003,7 @@ class SearchScreenState extends State<SearchScreen> {
                         tracks: allMappedTracks,
                         index: index,
                         showInfoText: true,
+                        fromSearch: true,
                       ),
                       childCount: _searchFilter == 'tracks'
                           ? allMappedTracks.length
