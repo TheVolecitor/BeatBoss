@@ -31,10 +31,7 @@ Map<String, dynamic>? buildDiscordActivity({
     assets['large_image'] = 'logo';
   }
 
-  final qualityText = options.qualityText?.trim() ?? '';
-  if (qualityText.isNotEmpty) {
-    assets['large_text'] = _truncate(qualityText, 120);
-  } else if (options.showAlbum &&
+  if (options.showAlbum &&
       track.albumTitle != null &&
       track.albumTitle!.trim().isNotEmpty) {
     assets['large_text'] = _truncate(track.albumTitle!.trim(), 120);
@@ -42,9 +39,14 @@ Map<String, dynamic>? buildDiscordActivity({
     assets['large_text'] = 'BeatBoss';
   }
 
+  final qualityText = options.qualityText?.trim() ?? '';
   if (options.showPauseState && !isPlaying) {
     assets['small_image'] = 'pause';
     assets['small_text'] = 'Paused';
+  } else if (isPlaying) {
+    assets['small_image'] = 'logo';
+    assets['small_text'] =
+        qualityText.isNotEmpty ? _truncate(qualityText, 120) : 'BeatBoss';
   }
 
   final rawArtist = track.artist.trim();
@@ -52,13 +54,18 @@ Map<String, dynamic>? buildDiscordActivity({
       ? (rawArtist.isEmpty ? '⏸ Paused' : '⏸ Paused • $rawArtist')
       : rawArtist;
 
+  final addonName = options.addonName?.trim() ?? '';
+  final activityName = (options.showAddonName && addonName.isNotEmpty)
+      ? _truncate('BeatBoss with $addonName', 120)
+      : 'BeatBoss';
+
   final activity = <String, dynamic>{
     'type': 2, // Listening to
+    'status_display_type': 2, // Sidebar shows details (song name)
+    'name': activityName,
     'details': _truncate(track.title, 120),
     'state': _truncate(stateText, 120),
   };
-
-  activity['name'] = _truncate('BeatBoss · ${track.title}', 120);
 
   if (assets.isNotEmpty) {
     activity['assets'] = assets;

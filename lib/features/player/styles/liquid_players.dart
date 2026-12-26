@@ -1930,6 +1930,11 @@ class _LiquidPlayerMenuButton extends StatelessWidget {
       useRootOverlay: true,
       items: [
         GlassMenuItem(
+          title: 'Share',
+          icon: const Icon(CupertinoIcons.share),
+          onTap: () => shareCurrentTrack(context, track),
+        ),
+        GlassMenuItem(
           title: s.goToArtist,
           icon: const Icon(CupertinoIcons.person),
           onTap: () => openArtistForTrack(context, track),
@@ -1944,11 +1949,6 @@ class _LiquidPlayerMenuButton extends StatelessWidget {
           title: s.addToLibrary,
           icon: const Icon(CupertinoIcons.plus_square),
           onTap: () => showAddTracksToLibrarySheet(context, [track]),
-        ),
-        GlassMenuItem(
-          title: 'Share',
-          icon: const Icon(CupertinoIcons.share),
-          onTap: () => shareCurrentTrack(context, track),
         ),
         if (canDownloadTrack(context, track))
           GlassMenuItem(

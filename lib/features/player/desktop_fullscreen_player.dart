@@ -417,6 +417,17 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                                       .radioSeed !=
                                                   null;
                                               return [
+                                                const PopupMenuItem(
+                                                  value: 'share',
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(Icons.share_rounded,
+                                                          size: 18),
+                                                      SizedBox(width: 10),
+                                                      Text('Share'),
+                                                    ],
+                                                  ),
+                                                ),
                                                 PopupMenuItem(
                                                   value: 'add_library',
                                                   child: Row(
@@ -427,17 +438,6 @@ class _DesktopFullscreenPlayerState extends State<DesktopFullscreenPlayer> {
                                                           size: 18),
                                                       const SizedBox(width: 10),
                                                       Text(s.addToLibrary),
-                                                    ],
-                                                  ),
-                                                ),
-                                                const PopupMenuItem(
-                                                  value: 'share',
-                                                  child: Row(
-                                                    children: [
-                                                      Icon(Icons.share_rounded,
-                                                          size: 18),
-                                                      SizedBox(width: 10),
-                                                      Text('Share'),
                                                     ],
                                                   ),
                                                 ),

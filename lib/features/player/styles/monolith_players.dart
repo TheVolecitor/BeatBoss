@@ -2437,6 +2437,16 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
         final s = AppStrings.of(ctx);
         final radioActive = player.radioSeed != null;
         return [
+          const PopupMenuItem(
+            value: 'share',
+            child: Row(
+              children: [
+                Icon(Icons.share_rounded, size: 18),
+                SizedBox(width: 10),
+                Text('Share'),
+              ],
+            ),
+          ),
           PopupMenuItem(
             value: 'artist',
             child: Row(
@@ -2465,16 +2475,6 @@ class _MonolithPlayerMenuButton extends StatelessWidget {
                 const Icon(Icons.library_add_outlined, size: 18),
                 const SizedBox(width: 10),
                 Text(s.addToLibrary),
-              ],
-            ),
-          ),
-          const PopupMenuItem(
-            value: 'share',
-            child: Row(
-              children: [
-                Icon(Icons.share_rounded, size: 18),
-                SizedBox(width: 10),
-                Text('Share'),
               ],
             ),
           ),

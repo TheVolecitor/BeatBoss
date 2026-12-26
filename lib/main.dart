@@ -416,15 +416,18 @@ class BeatBossApp extends StatelessWidget {
         // monitors based on the display's logical width (constant during
         // window resize so rapid resizing never thrashes Transform/DPR).
         final display = View.of(context).display;
+        final dpr = display.devicePixelRatio > 0 ? display.devicePixelRatio : 1.0;
         final displayLogicalWidth =
-            display.size.width / display.devicePixelRatio;
+            display.size.width > 0 ? display.size.width / dpr : 0.0;
+        final displayLogicalHeight =
+            display.size.height > 0 ? display.size.height / dpr : 0.0;
         final manualScale = settings.uiScale;
         final desktopScale = !isDesktop
             ? 1.0
             : (manualScale > 0.0
                 ? manualScale.clamp(0.75, 2.25)
-                : (displayLogicalWidth > 2050
-                    ? (displayLogicalWidth / 1920.0).clamp(1.0, 1.65)
+                : (displayLogicalWidth > 1960 && displayLogicalHeight > 1100
+                    ? (displayLogicalWidth / 1920.0).clamp(1.0, 2.0)
                     : 1.0));
         final effectiveMedia = (desktopScale - 1.0).abs() > 0.01
             ? media.copyWith(

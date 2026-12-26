@@ -744,16 +744,6 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
                   final s = AppStrings.of(ctx);
                   final radioActive = player.radioSeed != null;
                   return [
-                    PopupMenuItem(
-                      value: 'add_library',
-                      child: Row(
-                        children: [
-                          const Icon(Broken.music_playlist, size: 18),
-                          const SizedBox(width: 10),
-                          Text(s.addToLibrary),
-                        ],
-                      ),
-                    ),
                     const PopupMenuItem(
                       value: 'share',
                       child: Row(
@@ -761,6 +751,16 @@ class AuroraExpandedMobilePlayer extends StatelessWidget {
                           Icon(Icons.share_rounded, size: 18),
                           SizedBox(width: 10),
                           Text('Share'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'add_library',
+                      child: Row(
+                        children: [
+                          const Icon(Broken.music_playlist, size: 18),
+                          const SizedBox(width: 10),
+                          Text(s.addToLibrary),
                         ],
                       ),
                     ),
