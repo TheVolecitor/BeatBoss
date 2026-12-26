@@ -1578,8 +1578,8 @@ class _LiquidDesktopFullscreenPlayerState
                       child: GestureDetector(
                         behavior: HitTestBehavior.translucent,
                         onHorizontalDragUpdate: (d) {
-                          final maxW = (MediaQuery.sizeOf(context).width * 0.55)
-                              .clamp(280.0, 720.0);
+                          final screenW = MediaQuery.sizeOf(context).width;
+                          final maxW = (screenW * 0.70).clamp(280.0, screenW);
                           setState(() {
                             _paneWidth =
                                 (_paneWidth - d.delta.dx).clamp(260.0, maxW);

@@ -2095,9 +2095,9 @@ class _MonolithDesktopFullscreenPlayerState
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
                           onHorizontalDragUpdate: (d) {
+                            final screenW = MediaQuery.sizeOf(context).width;
                             final maxW =
-                                (MediaQuery.sizeOf(context).width * 0.55)
-                                    .clamp(280.0, 720.0);
+                                (screenW * 0.70).clamp(280.0, screenW);
                             setState(() {
                               _paneWidth =
                                   (_paneWidth - d.delta.dx).clamp(260.0, maxW);
