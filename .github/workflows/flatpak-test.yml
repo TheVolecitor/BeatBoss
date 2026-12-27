@@ -28,25 +28,32 @@ jobs:
           echo "MIME handler for x-scheme-handler/beatboss: $MIME_HANDLER"
           test "$MIME_HANDLER" = "com.thevolecitor.beatboss.desktop"
 
-          dbus-run-session -- xvfb-run -a bash -c '
-            set -e
-            flatpak run com.thevolecitor.beatboss > /tmp/bb1.log 2>&1 &
+          xvfb-run -a dbus-run-session -- bash -c '
+            export LIBGL_ALWAYS_SOFTWARE=1
+            flatpak run --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss > /tmp/bb1.log 2>&1 &
             PID1=$!
-            sleep 5
+            sleep 6
+
+            echo "=== Primary instance log (before 2nd launch) ==="
+            cat /tmp/bb1.log || true
 
             echo "=== D-Bus names check ==="
-            gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner com.thevolecitor.beatboss
+            gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner com.thevolecitor.beatboss || true
 
             echo "=== Sending deep link to running instance ==="
-            flatpak run com.thevolecitor.beatboss "beatboss://track?id=test" > /tmp/bb2.log 2>&1
+            set +e
+            flatpak run --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss "beatboss://track?id=test" > /tmp/bb2.log 2>&1
             RC2=$?
+            set -e
             echo "Second instance exit code: $RC2"
 
-            echo "=== Primary instance log ==="
-            cat /tmp/bb1.log || true
             echo "=== Second instance log ==="
             cat /tmp/bb2.log || true
+
+            echo "=== Primary instance log (after 2nd launch) ==="
+            cat /tmp/bb1.log || true
 
             kill $PID1 2>/dev/null || true
             test $RC2 -eq 0
           '
+
