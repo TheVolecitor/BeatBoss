@@ -29,6 +29,8 @@ class DiscordGatewayRpcService implements DiscordRpcService {
   bool _connected = false;
   bool _connecting = false;
   bool _disposed = false;
+  bool _localInitialized = false;
+  int _presenceEpoch = 0;
 
   Map<String, dynamic>? _pendingPresence;
 
@@ -52,7 +54,10 @@ class DiscordGatewayRpcService implements DiscordRpcService {
 
   @override
   void initialize() {
-    _localFallback.initialize();
+    if (!_localInitialized) {
+      _localInitialized = true;
+      _localFallback.initialize();
+    }
     if (!kIsWeb && _auth.isAuthenticated) {
       _connectGateway();
     }
@@ -66,7 +71,8 @@ class DiscordGatewayRpcService implements DiscordRpcService {
 
     try {
       final url = _resumeGatewayUrl ?? _defaultGatewayUrl;
-      final socket = await WebSocket.connect(url);
+      final socket = await WebSocket.connect(url)
+          .timeout(const Duration(seconds: 15));
       if (_disposed || !_auth.isAuthenticated) {
         await socket.close();
         _connecting = false;
@@ -165,12 +171,13 @@ class DiscordGatewayRpcService implements DiscordRpcService {
     _sendRaw(2, {
       'capabilities': 65,
       'compress': false,
-      'largeThreshold': 100,
+      'large_threshold': 100,
       'properties': {
         'browser': 'Discord Client',
         'device': 'BeatBoss',
         'os': Platform.operatingSystem,
       },
+      if (_pendingPresence != null) 'presence': _pendingPresence,
       'token': token,
     });
   }
@@ -211,6 +218,12 @@ class DiscordGatewayRpcService implements DiscordRpcService {
     _connected = false;
     // 4004 = Authentication failed; don't spin on an invalid token.
     if (code == 4004) return;
+    // Clear session state on non-resumable close codes so next connect does fresh IDENTIFY.
+    if (code == 4003 || code == 4007 || code == 4009 || code == 1000 || code == 1001) {
+      _sessionId = null;
+      _resumeGatewayUrl = null;
+      _seq = null;
+    }
     if (!_disposed && _auth.isAuthenticated) {
       _scheduleReconnect();
     }
@@ -262,6 +275,10 @@ class DiscordGatewayRpcService implements DiscordRpcService {
       ));
       return;
     }
+    if (options.enabled && !_localInitialized) {
+      _localInitialized = true;
+      _localFallback.initialize();
+    }
     _localFallback.updatePresence(
       track: track,
       isPlaying: isPlaying,
@@ -278,6 +295,7 @@ class DiscordGatewayRpcService implements DiscordRpcService {
     Duration? duration,
     required DiscordRpcOptions options,
   }) async {
+    final epoch = ++_presenceEpoch;
     final activity = buildDiscordActivity(
       track: track,
       isPlaying: isPlaying,
@@ -301,14 +319,16 @@ class DiscordGatewayRpcService implements DiscordRpcService {
       final largeImg = assets['large_image']?.toString();
       if (largeImg != null && largeImg.startsWith('http')) {
         final resolved = await _auth.resolveExternalAsset(largeImg);
+        if (epoch != _presenceEpoch || _disposed) return;
         if (resolved != null) {
           assets['large_image'] = resolved;
         } else {
-          assets.remove('large_image');
+          assets['large_image'] = 'logo';
         }
       }
       if (assets['large_image'] == 'logo') {
         final logoId = await _auth.resolveAppAsset('logo');
+        if (epoch != _presenceEpoch || _disposed) return;
         if (logoId != null) {
           assets['large_image'] = logoId;
         } else {
@@ -316,15 +336,17 @@ class DiscordGatewayRpcService implements DiscordRpcService {
         }
       }
       final smallImg = assets['small_image']?.toString();
-      if (smallImg == 'pause') {
-        final smallId = await _auth.resolveAppAsset('pause');
+      if (smallImg != null &&
+          smallImg.isNotEmpty &&
+          !smallImg.startsWith('mp:') &&
+          int.tryParse(smallImg) == null) {
+        final smallId = await _auth.resolveAppAsset(smallImg);
+        if (epoch != _presenceEpoch || _disposed) return;
         if (smallId != null) {
           assets['small_image'] = smallId;
         } else {
           assets.remove('small_image');
         }
-      } else if (smallImg == 'play') {
-        assets.remove('small_image');
       }
       if (assets.isEmpty) {
         activity.remove('assets');
@@ -335,9 +357,11 @@ class DiscordGatewayRpcService implements DiscordRpcService {
       activity.remove('timestamps');
     }
 
+    if (epoch != _presenceEpoch || _disposed) return;
+
     final presence = <String, dynamic>{
       'activities': [activity],
-      'afk': true,
+      'afk': false,
       'since': 0,
       'status': 'online',
     };
@@ -352,10 +376,11 @@ class DiscordGatewayRpcService implements DiscordRpcService {
 
   @override
   void clearPresence() {
+    ++_presenceEpoch;
     if (!kIsWeb && _auth.isAuthenticated) {
       final empty = <String, dynamic>{
         'activities': <dynamic>[],
-        'afk': true,
+        'afk': false,
         'since': 0,
         'status': 'online',
       };

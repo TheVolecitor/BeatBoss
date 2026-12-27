@@ -108,13 +108,11 @@ class DesktopTrayService extends ChangeNotifier
     if (!isSupported) return;
     try {
       await windowManager.ensureInitialized();
-      if (!await windowManager.isVisible()) {
-        await windowManager.show();
-      }
-      if (await windowManager.isMinimized()) {
+      final wasVisible = await windowManager.isVisible();
+      if (wasVisible && await windowManager.isMinimized()) {
         await windowManager.restore();
       }
-      if (await windowManager.isMaximized()) {
+      if (wasVisible && await windowManager.isMaximized()) {
         await windowManager.unmaximize();
       }
       if (!_isMiniPlayer) {
@@ -126,19 +124,28 @@ class DesktopTrayService extends ChangeNotifier
         await Future<void>.delayed(const Duration(milliseconds: 32));
       }
       await windowManager.setMinimumSize(const Size(300, 112));
+      await windowManager.setMaximumSize(const Size(460, 220));
       await windowManager.setTitleBarStyle(
         TitleBarStyle.hidden,
         windowButtonVisibility: false,
       );
       if (Platform.isLinux) {
         // GTK/WM reconfigures asynchronously after toggling window decorations.
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
       }
       await windowManager.setSize(const Size(368, 128));
       await windowManager.setAlignment(Alignment.bottomRight);
       await windowManager.setAlwaysOnTop(true);
       await windowManager.show();
       await windowManager.focus();
+      if (Platform.isLinux) {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        final actual = await windowManager.getSize();
+        if (actual.width > 460 || actual.height > 220) {
+          await windowManager.setSize(const Size(368, 128));
+          await windowManager.setAlignment(Alignment.bottomRight);
+        }
+      }
     } catch (e) {
       print('[DesktopTray] enterMiniPlayer error: $e');
     }
@@ -155,6 +162,7 @@ class DesktopTrayService extends ChangeNotifier
         Platform.isWindows ? TitleBarStyle.hidden : TitleBarStyle.normal,
         windowButtonVisibility: !Platform.isWindows,
       );
+      await windowManager.setMaximumSize(const Size(16384, 16384));
       await windowManager.setMinimumSize(const Size(400, 500));
       if (Platform.isLinux) {
         await Future<void>.delayed(const Duration(milliseconds: 40));

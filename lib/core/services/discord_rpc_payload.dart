@@ -59,13 +59,17 @@ Map<String, dynamic>? buildDiscordActivity({
       ? _truncate('BeatBoss with $addonName', 120)
       : 'BeatBoss';
 
+  final titleText =
+      track.title.trim().isNotEmpty ? track.title.trim() : 'BeatBoss';
   final activity = <String, dynamic>{
     'type': 2, // Listening to
     'status_display_type': 2, // Sidebar shows details (song name)
     'name': activityName,
-    'details': _truncate(track.title, 120),
-    'state': _truncate(stateText, 120),
+    'details': _truncate(titleText, 120),
   };
+  if (stateText.trim().isNotEmpty) {
+    activity['state'] = _truncate(stateText, 120);
+  }
 
   if (assets.isNotEmpty) {
     activity['assets'] = assets;
@@ -121,4 +125,3 @@ Uint8List encodeDiscordIpcFrame(int opcode, Map<String, dynamic> jsonBody) {
   frame.setRange(8, frame.length, jsonBytes);
   return frame;
 }
-

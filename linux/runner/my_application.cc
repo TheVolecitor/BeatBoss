@@ -10,6 +10,7 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  FlMethodChannel* deep_link_channel;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -80,6 +81,11 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->deep_link_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "com.beatboss/deep_links", FL_METHOD_CODEC(codec));
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -101,10 +107,26 @@ static gboolean my_application_local_command_line(GApplication* application,
   return FALSE;
 }
 
+static void forward_deep_link(MyApplication* self, const gchar* uri) {
+  if (self->deep_link_channel == nullptr || uri == nullptr) return;
+  if (g_str_has_prefix(uri, "beatboss://")) {
+    g_autoptr(FlValue) arg = fl_value_new_string(uri);
+    fl_method_channel_invoke_method(self->deep_link_channel, "onDeepLink", arg,
+                                    nullptr, nullptr, nullptr);
+  }
+}
+
 // Implements GApplication::command_line.
 static int my_application_command_line(GApplication* application,
                                        GApplicationCommandLine* command_line) {
+  MyApplication* self = MY_APPLICATION(application);
   g_application_activate(application);
+  gint argc = 0;
+  g_auto(GStrv) argv =
+      g_application_command_line_get_arguments(command_line, &argc);
+  for (gint i = 1; i < argc; i++) {
+    forward_deep_link(self, argv[i]);
+  }
   return 0;
 }
 
@@ -113,7 +135,13 @@ static void my_application_open(GApplication* application,
                                 GFile** files,
                                 gint n_files,
                                 const gchar* hint) {
+  MyApplication* self = MY_APPLICATION(application);
   g_application_activate(application);
+  for (gint i = 0; i < n_files; i++) {
+    if (files[i] == nullptr) continue;
+    g_autofree gchar* uri = g_file_get_uri(files[i]);
+    forward_deep_link(self, uri);
+  }
 }
 
 // Implements GApplication::startup.
@@ -137,6 +165,7 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  g_clear_object(&self->deep_link_channel);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

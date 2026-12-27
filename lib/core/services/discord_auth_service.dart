@@ -21,7 +21,9 @@ class DiscordAuthService extends ChangeNotifier {
 
   final http.Client _client;
   final Map<String, String> _externalAssetCache = {};
+  final Map<String, Future<String?>> _externalAssetInFlight = {};
   Map<String, String>? _appAssetsCache;
+  Future<Map<String, String>?>? _appAssetsInFlight;
 
   String? _token;
   String? _userId;
@@ -120,23 +122,41 @@ class DiscordAuthService extends ChangeNotifier {
     final cached = _externalAssetCache[imageUrl];
     if (cached != null) return cached;
 
+    final existing = _externalAssetInFlight[imageUrl];
+    if (existing != null) return existing;
+
+    final future = _fetchExternalAsset(token, imageUrl);
+    _externalAssetInFlight[imageUrl] = future;
     try {
-      final resp = await _client.post(
-        Uri.parse('$_apiRoot/applications/$appId/external-assets'),
-        headers: {
-          'Authorization': token,
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'urls': [imageUrl],
-        }),
-      );
+      return await future;
+    } finally {
+      _externalAssetInFlight.remove(imageUrl);
+    }
+  }
+
+  Future<String?> _fetchExternalAsset(String token, String imageUrl) async {
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('$_apiRoot/applications/$appId/external-assets'),
+            headers: {
+              'Authorization': token,
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'urls': [imageUrl],
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
       if (resp.statusCode == 200) {
         final list = jsonDecode(resp.body);
         if (list is List && list.isNotEmpty) {
           final first = list.first;
           if (first is Map && first['external_asset_path'] != null) {
-            final resolved = 'mp:${first['external_asset_path']}';
+            final rawPath = first['external_asset_path'].toString();
+            if (rawPath.isEmpty) return null;
+            final resolved =
+                rawPath.startsWith('mp:') ? rawPath : 'mp:$rawPath';
             if (_externalAssetCache.length > 200) {
               _externalAssetCache.clear();
             }
@@ -153,25 +173,42 @@ class DiscordAuthService extends ChangeNotifier {
   /// to its numeric snowflake asset ID required by Gateway `op: 3`.
   Future<String?> resolveAppAsset(String name) async {
     if (_appAssetsCache == null) {
+      _appAssetsInFlight ??= _fetchAppAssets();
       try {
-        final resp = await _client.get(
-          Uri.parse('$_apiRoot/oauth2/applications/$appId/assets'),
-        );
-        if (resp.statusCode == 200) {
-          final list = jsonDecode(resp.body);
-          if (list is List) {
-            final map = <String, String>{};
-            for (final item in list) {
-              if (item is Map && item['name'] != null && item['id'] != null) {
-                map[item['name'].toString()] = item['id'].toString();
-              }
-            }
-            _appAssetsCache = map;
-          }
-        }
-      } catch (_) {}
+        _appAssetsCache = await _appAssetsInFlight;
+      } finally {
+        _appAssetsInFlight = null;
+      }
     }
     return _appAssetsCache?[name];
+  }
+
+  Future<Map<String, String>?> _fetchAppAssets() async {
+    try {
+      final headers = <String, String>{};
+      if (_token != null && _token!.isNotEmpty) {
+        headers['Authorization'] = _token!;
+      }
+      final resp = await _client
+          .get(
+            Uri.parse('$_apiRoot/oauth2/applications/$appId/assets'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode == 200) {
+        final list = jsonDecode(resp.body);
+        if (list is List) {
+          final map = <String, String>{};
+          for (final item in list) {
+            if (item is Map && item['name'] != null && item['id'] != null) {
+              map[item['name'].toString()] = item['id'].toString();
+            }
+          }
+          return map;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> logout() async {

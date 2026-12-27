@@ -124,7 +124,10 @@ class _AppShellState extends State<AppShell> {
       _deepLinkSub = AppLinks().uriLinkStream.listen(_handleIncomingDeepLink);
     } catch (_) {}
 
-    if (!kIsWeb && (PlatformHelper.isAndroid || PlatformHelper.isWindows)) {
+    if (!kIsWeb &&
+        (PlatformHelper.isAndroid ||
+            PlatformHelper.isWindows ||
+            PlatformHelper.isLinux)) {
       ShareService.deepLinkChannel.setMethodCallHandler((call) async {
         if (call.method == 'onDeepLink' && call.arguments is String) {
           final uri = Uri.tryParse(call.arguments as String);

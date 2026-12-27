@@ -271,7 +271,9 @@ void main(List<String> args) async {
       auth: discordAuthService,
       localFallback: DiscordRpcService(),
     );
-    discordRpcService.initialize();
+    if (settingsService.discordRpcEnabled) {
+      discordRpcService.initialize();
+    }
 
     final youtubeService = YouTubeService();
     final spotifyService = SpotifyService();
