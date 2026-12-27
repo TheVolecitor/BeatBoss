@@ -10,7 +10,7 @@ jobs:
       - name: Install Flatpak & Headless X11/D-Bus Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak xvfb dbus-x11 xdg-utils
+          sudo apt-get install -y flatpak xvfb dbus-x11 xdg-utils gnome-keyring
 
       - name: Install Runtime & BeatBoss 2.1.0 Flatpak Bundle
         run: |
@@ -30,7 +30,8 @@ jobs:
 
           xvfb-run -a dbus-run-session -- bash -c '
             export LIBGL_ALWAYS_SOFTWARE=1
-            flatpak run --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss > /tmp/bb1.log 2>&1 &
+            echo -n "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 || gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1 || true
+            flatpak run --talk-name=org.freedesktop.secrets --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss > /tmp/bb1.log 2>&1 &
             PID1=$!
             sleep 6
 
@@ -42,7 +43,7 @@ jobs:
 
             echo "=== Sending deep link to running instance ==="
             set +e
-            flatpak run --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss "beatboss://track?id=test" > /tmp/bb2.log 2>&1
+            flatpak run --talk-name=org.freedesktop.secrets --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss "beatboss://track?id=test" > /tmp/bb2.log 2>&1
             RC2=$?
             set -e
             echo "Second instance exit code: $RC2"

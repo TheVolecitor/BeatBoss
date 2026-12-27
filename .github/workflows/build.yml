@@ -246,6 +246,7 @@ jobs:
             --share=ipc --socket=fallback-x11 --socket=wayland --device=dri \
             --share=network --socket=pulseaudio \
             --talk-name=org.freedesktop.Notifications \
+            --talk-name=org.freedesktop.secrets \
             --talk-name=org.kde.StatusNotifierWatcher \
             --own-name=org.mpris.MediaPlayer2.beatboss \
             --filesystem=xdg-music:ro --filesystem=xdg-download
