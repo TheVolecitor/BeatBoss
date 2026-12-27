@@ -110,6 +110,24 @@ class DiscordRpcServiceWindows implements DiscordRpcService {
   }
 
   @override
+  Future<bool> tryUpdatePresence({
+    required Track track,
+    required bool isPlaying,
+    Duration? position,
+    Duration? duration,
+    DiscordRpcOptions options = const DiscordRpcOptions(),
+  }) async {
+    updatePresence(
+      track: track,
+      isPlaying: isPlaying,
+      position: position,
+      duration: duration,
+      options: options,
+    );
+    return !_disposed && (_workerPort != null || _starting);
+  }
+
+  @override
   void clearPresence() {
     _sendToWorker({
       'cmd': 'send',

@@ -134,7 +134,30 @@ class DiscordAuthService extends ChangeNotifier {
     }
   }
 
-  Future<String?> _fetchExternalAsset(String token, String imageUrl) async {
+  String _resizeCoverUrlForDiscord(String imageUrl) {
+    var url = imageUrl.trim();
+    // Tidal: 1280x1280 -> 640x640
+    url = url.replaceAllMapped(
+      RegExp(r'/(1280x1280|1080x1080|1000x1000)\.(jpg|jpeg|png|webp)',
+          caseSensitive: false),
+      (m) => '/640x640.${m.group(2)}',
+    );
+    // Google / YouTube Music: =w1200-h1200 / =s1200 -> =w512-h512
+    url = url.replaceAllMapped(
+      RegExp(r'=w\d+-h\d+[^&\s]*'),
+      (_) => '=w512-h512-l90-rj',
+    );
+    // Apple Music: 1200x1200bb -> 512x512bb
+    url = url.replaceAllMapped(
+      RegExp(r'/\d{4}x\d{4}bb\.', caseSensitive: false),
+      (_) => '/512x512bb.',
+    );
+    // Qobuz: _max.jpg -> _600.jpg
+    url = url.replaceAll('_max.jpg', '_600.jpg');
+    return url;
+  }
+
+  Future<String?> _postExternalAsset(String token, String targetUrl) async {
     try {
       final resp = await _client
           .post(
@@ -144,7 +167,7 @@ class DiscordAuthService extends ChangeNotifier {
               'Content-Type': 'application/json',
             },
             body: jsonEncode({
-              'urls': [imageUrl],
+              'urls': [targetUrl],
             }),
           )
           .timeout(const Duration(seconds: 8));
@@ -154,19 +177,36 @@ class DiscordAuthService extends ChangeNotifier {
           final first = list.first;
           if (first is Map && first['external_asset_path'] != null) {
             final rawPath = first['external_asset_path'].toString();
-            if (rawPath.isEmpty) return null;
-            final resolved =
-                rawPath.startsWith('mp:') ? rawPath : 'mp:$rawPath';
-            if (_externalAssetCache.length > 200) {
-              _externalAssetCache.clear();
+            if (rawPath.isNotEmpty) {
+              return rawPath.startsWith('mp:') ? rawPath : 'mp:$rawPath';
             }
-            _externalAssetCache[imageUrl] = resolved;
-            return resolved;
           }
         }
+        debugPrint('[DiscordAuth] external-assets empty for $targetUrl: ${resp.body}');
+      } else {
+        debugPrint('[DiscordAuth] external-assets HTTP ${resp.statusCode} for $targetUrl: ${resp.body}');
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[DiscordAuth] external-assets error for $targetUrl: $e');
+    }
     return null;
+  }
+
+  Future<String?> _fetchExternalAsset(String token, String imageUrl) async {
+    final resizedUrl = _resizeCoverUrlForDiscord(imageUrl);
+    var resolved = await _postExternalAsset(token, resizedUrl);
+    if (resolved == null && imageUrl.startsWith('http')) {
+      final proxyUrl =
+          'https://wsrv.nl/?url=${Uri.encodeComponent(imageUrl)}&w=512&h=512&fit=cover&output=jpg';
+      resolved = await _postExternalAsset(token, proxyUrl);
+    }
+    if (resolved != null) {
+      if (_externalAssetCache.length > 200) {
+        _externalAssetCache.clear();
+      }
+      _externalAssetCache[imageUrl] = resolved;
+    }
+    return resolved;
   }
 
   /// Resolves a named Developer Portal art asset (e.g. `play`, `pause`, `logo`)

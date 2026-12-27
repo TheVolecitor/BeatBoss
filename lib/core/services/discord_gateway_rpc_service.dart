@@ -30,6 +30,7 @@ class DiscordGatewayRpcService implements DiscordRpcService {
   bool _connecting = false;
   bool _disposed = false;
   bool _localInitialized = false;
+  bool _authInvalid = false;
   int _presenceEpoch = 0;
 
   Map<String, dynamic>? _pendingPresence;
@@ -44,6 +45,7 @@ class DiscordGatewayRpcService implements DiscordRpcService {
 
   void _onAuthChanged() {
     if (_disposed) return;
+    _authInvalid = false;
     if (_auth.isAuthenticated) {
       _connectGateway();
     } else {
@@ -71,6 +73,7 @@ class DiscordGatewayRpcService implements DiscordRpcService {
 
     try {
       final url = _resumeGatewayUrl ?? _defaultGatewayUrl;
+      debugPrint('[DiscordGatewayRPC] Connecting to $url');
       final socket = await WebSocket.connect(url)
           .timeout(const Duration(seconds: 15));
       if (_disposed || !_auth.isAuthenticated) {
@@ -88,6 +91,7 @@ class DiscordGatewayRpcService implements DiscordRpcService {
         cancelOnError: true,
       );
     } catch (e) {
+      debugPrint('[DiscordGatewayRPC] Connect error: $e');
       _connecting = false;
       _scheduleReconnect();
     }
@@ -122,6 +126,7 @@ class DiscordGatewayRpcService implements DiscordRpcService {
           _reconnectNow();
           break;
         case 9: // INVALID SESSION
+          debugPrint('[DiscordGatewayRPC] INVALID_SESSION (op 9), re-identifying');
           _sessionId = null;
           _resumeGatewayUrl = null;
           _connected = false;
@@ -139,11 +144,13 @@ class DiscordGatewayRpcService implements DiscordRpcService {
               _resumeGatewayUrl = '$resumeUrl/?v=10&encoding=json';
             }
             _connected = true;
+            debugPrint('[DiscordGatewayRPC] READY (session=$_sessionId, pending=${_pendingPresence != null})');
             if (_pendingPresence != null) {
               _sendRaw(3, _pendingPresence);
             }
           } else if (t == 'RESUMED') {
             _connected = true;
+            debugPrint('[DiscordGatewayRPC] RESUMED (pending=${_pendingPresence != null})');
             if (_pendingPresence != null) {
               _sendRaw(3, _pendingPresence);
             }
@@ -210,14 +217,19 @@ class DiscordGatewayRpcService implements DiscordRpcService {
 
   void _handleClose() {
     final code = _ws?.closeCode;
+    final reason = _ws?.closeReason;
+    debugPrint('[DiscordGatewayRPC] Closed (code=$code, reason=$reason)');
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _wsSub?.cancel();
     _wsSub = null;
     _ws = null;
     _connected = false;
-    // 4004 = Authentication failed; don't spin on an invalid token.
-    if (code == 4004) return;
+    // 4004 = Authentication failed; fall back to local IPC and don't spin.
+    if (code == 4004) {
+      _authInvalid = true;
+      return;
+    }
     // Clear session state on non-resumable close codes so next connect does fresh IDENTIFY.
     if (code == 4003 || code == 4007 || code == 4009 || code == 1000 || code == 1001) {
       _sessionId = null;
@@ -265,27 +277,75 @@ class DiscordGatewayRpcService implements DiscordRpcService {
     Duration? duration,
     DiscordRpcOptions options = const DiscordRpcOptions(),
   }) {
-    if (!kIsWeb && _auth.isAuthenticated) {
-      unawaited(_updateGatewayPresence(
-        track: track,
-        isPlaying: isPlaying,
-        position: position,
-        duration: duration,
-        options: options,
-      ));
-      return;
-    }
+    unawaited(tryUpdatePresence(
+      track: track,
+      isPlaying: isPlaying,
+      position: position,
+      duration: duration,
+      options: options,
+    ));
+  }
+
+  @override
+  Future<bool> tryUpdatePresence({
+    required Track track,
+    required bool isPlaying,
+    Duration? position,
+    Duration? duration,
+    DiscordRpcOptions options = const DiscordRpcOptions(),
+  }) async {
+    final epoch = ++_presenceEpoch;
     if (options.enabled && !_localInitialized) {
       _localInitialized = true;
       _localFallback.initialize();
     }
-    _localFallback.updatePresence(
+
+    // Primary: local Discord IPC (Android AIDL / Windows Named Pipe / Unix Socket)
+    final ipcOk = await _localFallback.tryUpdatePresence(
       track: track,
       isPlaying: isPlaying,
       position: position,
       duration: duration,
       options: options,
     );
+    debugPrint(
+        '[DiscordGatewayRPC] ipcOk=$ipcOk auth=${_auth.isAuthenticated} authInvalid=$_authInvalid enabled=${options.enabled} epochMatch=${epoch == _presenceEpoch}');
+    if (epoch != _presenceEpoch || _disposed) return ipcOk;
+    if (ipcOk) {
+      return true;
+    }
+
+    // Secondary: Discord Account Gateway WebSocket (when signed in)
+    if (!kIsWeb && _auth.isAuthenticated && !_authInvalid) {
+      await _updateGatewayPresence(
+        track: track,
+        isPlaying: isPlaying,
+        position: position,
+        duration: duration,
+        options: options,
+        epoch: epoch,
+      );
+      return true;
+    }
+    return false;
+    if (epoch != _presenceEpoch || _disposed) return ipcOk;
+    if (ipcOk) {
+      return true;
+    }
+
+    // Secondary: Discord Account Gateway WebSocket (when signed in)
+    if (!kIsWeb && _auth.isAuthenticated && !_authInvalid) {
+      await _updateGatewayPresence(
+        track: track,
+        isPlaying: isPlaying,
+        position: position,
+        duration: duration,
+        options: options,
+        epoch: epoch,
+      );
+      return true;
+    }
+    return false;
   }
 
   Future<void> _updateGatewayPresence({
@@ -294,8 +354,8 @@ class DiscordGatewayRpcService implements DiscordRpcService {
     Duration? position,
     Duration? duration,
     required DiscordRpcOptions options,
+    required int epoch,
   }) async {
-    final epoch = ++_presenceEpoch;
     final activity = buildDiscordActivity(
       track: track,
       isPlaying: isPlaying,
@@ -367,6 +427,7 @@ class DiscordGatewayRpcService implements DiscordRpcService {
     };
     _pendingPresence = presence;
 
+    debugPrint('[DiscordGatewayRPC] Presence ready (connected=$_connected, details=${activity['details']}, large=${assets?['large_image']}, small=${assets?['small_image']})');
     if (!_connected && _ws == null) {
       await _connectGateway();
     } else if (_connected) {
@@ -377,7 +438,7 @@ class DiscordGatewayRpcService implements DiscordRpcService {
   @override
   void clearPresence() {
     ++_presenceEpoch;
-    if (!kIsWeb && _auth.isAuthenticated) {
+    if (!kIsWeb && _auth.isAuthenticated && !_authInvalid) {
       final empty = <String, dynamic>{
         'activities': <dynamic>[],
         'afk': false,

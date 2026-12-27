@@ -531,7 +531,9 @@ class _AppShellState extends State<AppShell> {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: _buildBottomNav(isDark) ?? const SizedBox.shrink(),
+                    child:
+                        _buildBottomNav(context, isDark) ??
+                        const SizedBox.shrink(),
                   ),
                 if (isMobile &&
                     !DeviceSpec.isTv &&
@@ -546,11 +548,11 @@ class _AppShellState extends State<AppShell> {
                 (isMobile && settings.uiStyle != AppUiStyle.liquid)
                     ? ValueListenableBuilder<bool>(
                         valueListenable: _liquidDockMinimized,
-                        builder: (context, dockHidden, _) {
+                        child: _buildBottomNav(context, isDark),
+                        builder: (_, dockHidden, nav) {
+                          if (nav == null) return const SizedBox.shrink();
                           final hidden =
                               settings.hideDockOnScroll && dockHidden;
-                          final nav = _buildBottomNav(isDark);
-                          if (nav == null) return const SizedBox.shrink();
                           return ClipRect(
                             child: AnimatedAlign(
                               alignment: Alignment.topCenter,
@@ -1386,18 +1388,18 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  Widget? _buildBottomNav(bool isDark) {
+  Widget? _buildBottomNav(BuildContext ctx, bool isDark) {
     final uiStyle =
-        context.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
+        ctx.select<SettingsService, AppUiStyle>((s) => s.uiStyle);
     final discoveryEnabled =
-        context.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
+        ctx.select<SettingsService, bool>((s) => s.discoveryPageEnabled);
     final searchDetached =
-        context.select<SettingsService, bool>((s) => s.searchDetachedFromDock);
+        ctx.select<SettingsService, bool>((s) => s.searchDetachedFromDock);
     final activeIndex =
         (_selectedIndex > 3 && _selectedIndex != 5) ? 0 : _selectedIndex;
     // Keep the nav items clear of the system navigation bar (gesture pill or
     // 3-button bar) when the app is drawn edge-to-edge.
-    final viewBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final viewBottom = MediaQuery.viewPaddingOf(ctx).bottom;
     final padBottom = MediaQuery.paddingOf(context).bottom;
     final bottomInset = viewBottom > padBottom ? viewBottom : padBottom;
     if (uiStyle == AppUiStyle.mornye) {

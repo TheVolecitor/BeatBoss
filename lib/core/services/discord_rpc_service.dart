@@ -45,6 +45,13 @@ abstract class DiscordRpcService {
     Duration? duration,
     DiscordRpcOptions options = const DiscordRpcOptions(),
   });
+  Future<bool> tryUpdatePresence({
+    required Track track,
+    required bool isPlaying,
+    Duration? position,
+    Duration? duration,
+    DiscordRpcOptions options = const DiscordRpcOptions(),
+  });
   void clearPresence();
   void dispose();
 }

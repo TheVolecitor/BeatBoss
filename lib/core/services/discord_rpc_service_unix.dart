@@ -112,37 +112,53 @@ class DiscordRpcServiceUnix implements DiscordRpcService {
     Duration? duration,
     DiscordRpcOptions options = const DiscordRpcOptions(),
   }) {
+    unawaited(tryUpdatePresence(
+      track: track,
+      isPlaying: isPlaying,
+      position: position,
+      duration: duration,
+      options: options,
+    ));
+  }
+
+  @override
+  Future<bool> tryUpdatePresence({
+    required Track track,
+    required bool isPlaying,
+    Duration? position,
+    Duration? duration,
+    DiscordRpcOptions options = const DiscordRpcOptions(),
+  }) async {
     if (!options.enabled) {
       clearPresence();
-      return;
+      return true;
     }
 
-    unawaited(() async {
-      final ok = await _ensureConnected();
-      if (!ok) return;
+    final ok = await _ensureConnected();
+    if (!ok) return false;
 
-      final activity = buildDiscordActivity(
-        track: track,
-        isPlaying: isPlaying,
-        position: position,
-        duration: duration,
-        options: options,
-      );
+    final activity = buildDiscordActivity(
+      track: track,
+      isPlaying: isPlaying,
+      position: position,
+      duration: duration,
+      options: options,
+    );
 
-      if (activity == null) {
-        clearPresence();
-        return;
-      }
+    if (activity == null) {
+      clearPresence();
+      return true;
+    }
 
-      _sendFrame(1, {
-        'cmd': 'SET_ACTIVITY',
-        'args': {
-          'pid': pid,
-          'activity': activity,
-        },
-        'nonce': DateTime.now().millisecondsSinceEpoch.toString(),
-      });
-    }());
+    _sendFrame(1, {
+      'cmd': 'SET_ACTIVITY',
+      'args': {
+        'pid': pid,
+        'activity': activity,
+      },
+      'nonce': DateTime.now().millisecondsSinceEpoch.toString(),
+    });
+    return true;
   }
 
   @override

@@ -18,6 +18,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -35,12 +36,14 @@ class MainActivity : FlutterActivity() {
     private val downloadsChannelName = "com.beatboss.app/downloads"
     private val videoExportChannelName = "com.beatboss.app/video_export"
     private val deepLinkChannelName = "com.thevolecitor.beatboss/deep_link"
+    private val discordRpcChannelName = "com.beatboss.app/discord_rpc"
     private val downloadNotifChannelId = "beatboss_downloads"
     private var networkChannel: MethodChannel? = null
     private var widgetChannel: MethodChannel? = null
     private var autoChannel: MethodChannel? = null
     private var videoExportChannel: MethodChannel? = null
     private var deepLinkChannel: MethodChannel? = null
+    private var discordAndroidIpc: DiscordAndroidIpc? = null
     private var initialDeepLink: String? = null
     private var activeAnimatedSession: LyricsVideoEncoder.AnimatedSession? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -73,6 +76,28 @@ class MainActivity : FlutterActivity() {
                 result.success(link)
             } else {
                 result.notImplemented()
+            }
+        }
+
+        val discordIpc = DiscordAndroidIpc(this)
+        discordAndroidIpc = discordIpc
+        MethodChannel(messenger, discordRpcChannelName).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "sendFrame" -> {
+                    val frame = call.argument<String>("frame")
+                    if (frame.isNullOrEmpty()) {
+                        result.success(false)
+                    } else {
+                        discordIpc.sendFrameAsync(frame) { ok ->
+                            mainHandler.post { result.success(ok) }
+                        }
+                    }
+                }
+                "dispose" -> {
+                    discordIpc.dispose()
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
 
@@ -751,6 +776,12 @@ class MainActivity : FlutterActivity() {
         return if (data.startsWith("beatboss://") ||
             data.startsWith("https://beatboss.thevolecitor.qzz.io/share")
         ) data else null
+    }
+
+    override fun onDestroy() {
+        discordAndroidIpc?.clearAndDispose(Process.myPid())
+        discordAndroidIpc = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -161,5 +161,12 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <intent>
+            <action android:name="com.discord.socialsdk.rpc.IDiscordRpcService"/>
+        </intent>
+        <package android:name="com.discord"/>
+        <package android:name="com.discord.canary"/>
+        <package android:name="com.discord.ptb"/>
+        <package android:name="com.discord.debug"/>
     </queries>
 </manifest>

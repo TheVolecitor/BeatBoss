@@ -919,11 +919,19 @@ class AudioPlayerService with ChangeNotifier {
               qualityText: rpcQuality,
               listenUrl: listenUrl,
             );
+      final metaDurSec = t.duration ?? 0;
+      final rpcDuration = (_loadingNewTrack && metaDurSec > 0)
+          ? Duration(seconds: metaDurSec)
+          : (_duration > Duration.zero
+              ? _duration
+              : (metaDurSec > 0 ? Duration(seconds: metaDurSec) : null));
+      final rpcPosition = _loadingNewTrack ? Duration.zero : _position;
+
       _discordRpcService.updatePresence(
         track: t,
         isPlaying: _isPlaying,
-        position: _position,
-        duration: _duration,
+        position: rpcPosition,
+        duration: rpcDuration,
         options: options,
       );
     } catch (e) {

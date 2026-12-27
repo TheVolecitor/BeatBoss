@@ -55,8 +55,10 @@ Map<String, dynamic>? buildDiscordActivity({
       : rawArtist;
 
   final addonName = options.addonName?.trim() ?? '';
-  final activityName = (options.showAddonName && addonName.isNotEmpty)
-      ? _truncate('BeatBoss with $addonName', 120)
+  final firstWord =
+      addonName.isNotEmpty ? addonName.split(RegExp(r'\s+')).first : '';
+  final activityName = (options.showAddonName && firstWord.isNotEmpty)
+      ? _truncate('BeatBoss with $firstWord', 120)
       : 'BeatBoss';
 
   final titleText =

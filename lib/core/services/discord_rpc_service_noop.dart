@@ -16,6 +16,16 @@ class DiscordRpcServiceNoop implements DiscordRpcService {
   }) {}
 
   @override
+  Future<bool> tryUpdatePresence({
+    required Track track,
+    required bool isPlaying,
+    Duration? position,
+    Duration? duration,
+    DiscordRpcOptions options = const DiscordRpcOptions(),
+  }) async =>
+      false;
+
+  @override
   void clearPresence() {}
 
   @override

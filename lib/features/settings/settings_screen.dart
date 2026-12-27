@@ -4487,12 +4487,13 @@ class _DiscordAccountTileState extends State<_DiscordAccountTile> {
     return ExpansionTile(
       leading: const Icon(Icons.discord, color: Color(0xFF5865F2)),
       title: const Text('Connect Discord (RPC)'),
-      subtitle:
-          const Text('Optional on Windows/Linux if Discord client is running'),
+      subtitle: const Text(
+        'Optional if Discord is installed (required on iOS)',
+      ),
       childrenPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       children: [
         const Text(
-          'Sign in with Discord to enable Rich Presence on mobile or without the Discord app open. Login is not needed if you use the Discord desktop client on Windows or Linux.',
+          'If you have the Discord app installed, you don\'t need to sign in (except on iOS). Sign in only if you are on iOS or want Rich Presence without Discord installed on this device.',
         ),
         const SizedBox(height: 12),
         if (_supportsWebViewLogin) ...[
