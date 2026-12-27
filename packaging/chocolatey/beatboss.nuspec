@@ -16,7 +16,9 @@
     <bugTrackerUrl>https://github.com/TheVolecitor/BeatBoss/issues</bugTrackerUrl>
     <tags>beatboss music player audio flac libmpv lyrics</tags>
     <summary>Open-source modular music player with In-App Discovery, HRIR 3D audio, and synced lyrics.</summary>
-    <description>BeatBoss is a free, open-source (AGPLv3), addon-extensible music player built with Flutter and libmpv featuring In-App Discovery, HRIR 3D Audio, word-synced lyrics, and Share Links.</description>
+    <description>BeatBoss is a free, open-source (AGPLv3), addon-extensible music player built with Flutter and libmpv featuring In-App Discovery, HRIR 3D Audio, word-synced lyrics, and Share Links.
+
+Note: The Windows Inno Setup installer is currently unsigned (no commercial code-signing certificate), which can trigger heuristic false-positive warnings in some antivirus engines. All release binaries are built publicly from source via GitHub Actions (https://github.com/TheVolecitor/BeatBoss/actions).</description>
     <releaseNotes>https://github.com/TheVolecitor/BeatBoss/releases/tag/2.1.0</releaseNotes>
   </metadata>
   <files>
