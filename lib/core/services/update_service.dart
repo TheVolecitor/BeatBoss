@@ -155,7 +155,7 @@ class UpdateService extends ChangeNotifier {
     bool force = false,
     bool silent = true,
   }) async {
-    if (kIsWeb || isFdroid) return null;
+    if (kIsWeb) return null;
     if (!force && _startupChecked) return _availableUpdate;
     if (!force) _startupChecked = true;
 
@@ -243,6 +243,7 @@ class UpdateService extends ChangeNotifier {
   }
 
   Future<void> downloadOrOpenTarget(UpdateTarget target) async {
+    if (isFdroid) return;
     if (!target.autoInstall) {
       _errorMessage = null;
       final uri = Uri.tryParse(target.url);
@@ -346,6 +347,7 @@ class UpdateService extends ChangeNotifier {
   }
 
   Future<void> retryAndroidInstall() async {
+    if (isFdroid) return;
     final path = _downloadedFilePath;
     if (path == null) return;
     await _installDownloadedFile(path);

@@ -333,6 +333,23 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       ];
     }
 
+    if (UpdateService.isFdroid) {
+      return [
+        if (!mandatory)
+          TextButton(
+            onPressed: () async {
+              await updateService.skipAvailableVersion();
+              if (context.mounted) Navigator.of(context).pop();
+            },
+            child: const Text('Skip'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(mandatory ? 'OK' : 'Later'),
+        ),
+      ];
+    }
+
     return [
       if (!mandatory)
         TextButton(
