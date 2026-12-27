@@ -1,0 +1,27 @@
+name: Publish Chocolatey Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (defaults to beatboss.nuspec version)'
+        required: false
+        default: ''
+
+jobs:
+  chocolatey:
+    name: Pack & Push to Chocolatey
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pack & Push beatboss.nupkg
+        shell: powershell
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+        run: |
+          Push-Location packaging\chocolatey
+          choco pack
+          $nupkg = Get-ChildItem "beatboss.*.nupkg" | Select-Object -First 1
+          choco push $nupkg.FullName --source https://push.chocolatey.org/ --api-key $env:CHOCO_API_KEY
+          Pop-Location

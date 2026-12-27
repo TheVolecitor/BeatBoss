@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>beatboss</id>
+    <version>2.1.0</version>
+    <packageSourceUrl>https://github.com/TheVolecitor/BeatBoss</packageSourceUrl>
+    <owners>TheVolecitor</owners>
+    <title>BeatBoss</title>
+    <authors>TheVolecitor</authors>
+    <projectUrl>https://beatboss.thevolecitor.qzz.io/</projectUrl>
+    <iconUrl>https://beatboss.thevolecitor.qzz.io/favicon.png</iconUrl>
+    <copyright>2026 TheVolecitor</copyright>
+    <licenseUrl>https://github.com/TheVolecitor/BeatBoss/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/TheVolecitor/BeatBoss</projectSourceUrl>
+    <bugTrackerUrl>https://github.com/TheVolecitor/BeatBoss/issues</bugTrackerUrl>
+    <tags>beatboss music player audio flac libmpv lyrics</tags>
+    <summary>Open-source modular music player with In-App Discovery, HRIR 3D audio, and synced lyrics.</summary>
+    <description>BeatBoss is a free, open-source (AGPLv3), addon-extensible music player built with Flutter and libmpv featuring In-App Discovery, HRIR 3D Audio, word-synced lyrics, and Share Links.</description>
+    <releaseNotes>https://github.com/TheVolecitor/BeatBoss/releases/tag/2.1.0</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
+
