@@ -5,6 +5,7 @@
 *.lock
 *.ctxt
 TV_PLAN.md
+RELEASE_CHANNELS.md
 # Flutter/Dart/Pub
 .dart_tool/
 .flutter-plugins
