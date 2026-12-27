@@ -35,6 +35,11 @@ on:
         type: boolean
         required: false
         default: false
+      apple_only:
+        description: 'Build and release macOS and iOS only'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -76,7 +81,7 @@ jobs:
   windows:
     name: Windows x64 Installer
     needs: meta
-    if: ${{ github.event.inputs.linux_only != 'true' }}
+    if: ${{ github.event.inputs.linux_only != 'true' && github.event.inputs.apple_only != 'true' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -139,7 +144,7 @@ jobs:
   android:
     name: Android APKs
     needs: meta
-    if: ${{ github.event.inputs.linux_only != 'true' && github.event.inputs.windows_only != 'true' }}
+    if: ${{ github.event.inputs.linux_only != 'true' && github.event.inputs.windows_only != 'true' && github.event.inputs.apple_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -204,7 +209,7 @@ jobs:
   linux:
     name: Linux AppImage
     needs: meta
-    if: ${{ github.event.inputs.windows_only != 'true' }}
+    if: ${{ github.event.inputs.windows_only != 'true' && github.event.inputs.apple_only != 'true' }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
