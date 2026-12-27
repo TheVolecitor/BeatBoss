@@ -216,10 +216,19 @@ jobs:
           IMG=$(ls -1 *-x86_64.AppImage | grep -v '^appimagetool' | head -n 1)
           mv "$IMG" "out/BeatBoss-linux-${VER}.AppImage"
 
+      - name: Build Flatpak Bundle
+        run: |
+          VER="${{ needs.meta.outputs.version }}"
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --repo=flatpak-repo flatpak-build flatpak/com.thevolecitor.beatboss.yml
+          flatpak build-bundle flatpak-repo "out/BeatBoss-linux-${VER}.flatpak" com.thevolecitor.beatboss
+
       - uses: actions/upload-artifact@v4
         with:
           name: dist-linux
-          path: out/*.AppImage
+          path: out/*
           retention-days: 7
 
   macos:

@@ -704,7 +704,71 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 }  // namespace
 
-int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int) {
+bool ContainsFlagCaseInsensitive(const std::wstring& cmdLine,
+                                 const std::wstring& flag) {
+  std::wstring lowerCmd = cmdLine;
+  std::wstring lowerFlag = flag;
+  for (auto& ch : lowerCmd) ch = static_cast<wchar_t>(::towlower(ch));
+  for (auto& ch : lowerFlag) ch = static_cast<wchar_t>(::towlower(ch));
+  size_t pos = lowerCmd.find(lowerFlag);
+  while (pos != std::wstring::npos) {
+    bool leftOk = (pos == 0 || ::iswspace(lowerCmd[pos - 1]));
+    size_t endPos = pos + lowerFlag.size();
+    bool rightOk = (endPos == lowerCmd.size() || ::iswspace(lowerCmd[endPos]));
+    if (leftOk && rightOk) return true;
+    pos = lowerCmd.find(lowerFlag, pos + 1);
+  }
+  return false;
+}
+
+int RunSilentInstaller(const std::wstring& rawCmdLine) {
+  wchar_t tmpDir[MAX_PATH] = {};
+  ::GetTempPathW(MAX_PATH, tmpDir);
+  std::wstring setupExe = std::wstring(tmpDir) + L"BeatBoss-setup-assets.exe";
+
+  if (!ExtractAssetsTo(setupExe)) {
+    wchar_t selfPath[MAX_PATH] = {};
+    ::GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
+    std::wstring selfDir(selfPath);
+    size_t slash = selfDir.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) {
+      setupExe = selfDir.substr(0, slash + 1) + L"BeatBoss-win64-2.1.0.exe";
+    }
+  }
+
+  std::wstring cmd = L"\"" + setupExe + L"\" " + rawCmdLine;
+  if (!ContainsFlagCaseInsensitive(rawCmdLine, L"/VERYSILENT") &&
+      !ContainsFlagCaseInsensitive(rawCmdLine, L"/SILENT")) {
+    cmd += L" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+  }
+
+  STARTUPINFOW si = {};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi = {};
+  DWORD exitCode = 1;
+  if (::CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE,
+                       CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    ::WaitForSingleObject(pi.hProcess, INFINITE);
+    ::GetExitCodeProcess(pi.hProcess, &exitCode);
+    ::CloseHandle(pi.hProcess);
+    ::CloseHandle(pi.hThread);
+  }
+
+  if (setupExe.find(tmpDir) == 0) {
+    ::DeleteFileW(setupExe.c_str());
+  }
+  return static_cast<int>(exitCode);
+}
+
+int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR lpCmdLine, int) {
+  std::wstring cmdLineStr = lpCmdLine ? lpCmdLine : L"";
+  if (ContainsFlagCaseInsensitive(cmdLineStr, L"/VERYSILENT") ||
+      ContainsFlagCaseInsensitive(cmdLineStr, L"/SILENT") ||
+      ContainsFlagCaseInsensitive(cmdLineStr, L"/S") ||
+      ContainsFlagCaseInsensitive(cmdLineStr, L"--silent")) {
+    return RunSilentInstaller(cmdLineStr);
+  }
+
   EnableDpiAwareness();
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   GdiplusStartupInput gsi;

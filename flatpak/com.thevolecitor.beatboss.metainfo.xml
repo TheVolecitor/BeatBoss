@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.thevolecitor.beatboss</id>
+  <name>BeatBoss</name>
+  <summary>Open-source modular music player with 3D audio and synced lyrics</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <developer id="io.qzz.thevolecitor">
+    <name>TheVolecitor</name>
+  </developer>
+  <url type="homepage">https://beatboss.thevolecitor.qzz.io/</url>
+  <url type="bugtracker">https://github.com/TheVolecitor/BeatBoss/issues</url>
+  <url type="vcs-browser">https://github.com/TheVolecitor/BeatBoss</url>
+  <launchable type="desktop-id">com.thevolecitor.beatboss.desktop</launchable>
+  <provides>
+    <mediatype>x-scheme-handler/beatboss</mediatype>
+  </provides>
+  <description>
+    <p>
+      BeatBoss is a free, open-source, addon-extensible music player built with Flutter and libmpv.
+    </p>
+    <ul>
+      <li>Modular Addon System: Connect community music, lyrics, and library sync addons, local folders, Subsonic/Navidrome, or Jellyfin.</li>
+      <li>In-App Discovery: Browse moods, genres, and new releases without logging in.</li>
+      <li>Immersive 3D Audio: Built-in HRIR binaural convolver and equalizer.</li>
+      <li>Word-Synced Lyrics and BeatBoss Share Links (beatboss://).</li>
+      <li>Five Adaptive Themes: Classic, Aurora, Liquid Glass, Monolith, and Mornye.</li>
+    </ul>
+  </description>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="2.1.0" date="2026-12-27">
+      <description>
+        <p>In-App Discovery, BeatBoss Share Links (beatboss://), streamlined 3D audio onboarding, and Linux GApplication fixes.</p>
+      </description>
+    </release>
+  </releases>
+</component>
