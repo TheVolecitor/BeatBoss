@@ -682,8 +682,9 @@ class AddonService extends ChangeNotifier {
     Set<String>? excludeAddonIds,
   }) async {
     final isImported = addonId == 'imported' || trackId.startsWith('imp_');
+    final isMetadataOnly = trackId.startsWith('rec:');
     final isDiscovery = addonId != null && addonId.startsWith('discovery:');
-    final needsResolve = isImported || isDiscovery;
+    final needsResolve = isImported || isMetadataOnly || isDiscovery;
     final excluded = excludeAddonIds ?? const <String>{};
 
     // 1. If explicit addon provided (and not unresolved), try it first
@@ -697,8 +698,14 @@ class AddonService extends ChangeNotifier {
       }
     }
 
-    // 2. Otherwise iterate top-to-bottom prioritizing based on reorderable list
-    for (final manifest in _installedAddons) {
+    // 2. Otherwise try active addon first, then iterate top-to-bottom by hierarchy
+    final activeId = _activeAddonId;
+    final orderedAddons = [
+      if (activeId != null)
+        ..._installedAddons.where((m) => m.id == activeId),
+      ..._installedAddons.where((m) => m.id != activeId),
+    ];
+    for (final manifest in orderedAddons) {
       if (excluded.contains(manifest.id)) continue;
       if (addonId != null && !needsResolve && manifest.id == addonId) continue;
       if (isAddonEnabled(manifest.id) && manifest.supportsStream) {
@@ -708,7 +715,8 @@ class AddonService extends ChangeNotifier {
             addonId == 'discovery:ytmusic' &&
             manifest.id == 'com.beatboss.ytmusic' &&
             trackId.isNotEmpty;
-        if ((addonId != null || isImported) && !directYtmDiscovery) {
+        if ((addonId != null || isImported || isMetadataOnly) &&
+            !directYtmDiscovery) {
           resolvedTrack = await _resolveFallbackTrack(
             manifest,
             isrc: isrc,

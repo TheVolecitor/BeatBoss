@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../core/discovery/discovery_models.dart';
 import '../../core/discovery/discovery_service.dart';
 import '../../core/models/models.dart';
+import '../../core/recommendations/rec_models.dart';
+import '../../core/recommendations/recommendation_service.dart';
 import '../../core/services/addon_service.dart';
 import '../../core/services/audio_player_service.dart';
 import '../../core/services/local_library_service.dart';
@@ -292,10 +294,42 @@ class SharedTrackDialog extends StatelessWidget {
                                 BorderRadius.circular(isMonolith ? 2 : 12),
                           ),
                         ),
-                        onPressed: () {
-                          player.playTrack(track);
-                          AppToast.show(context, 'Playing ${track.title}');
+                        onPressed: () async {
+                          final needsResolve =
+                              track.id.toString().startsWith('rec:');
+                          RecommendationService? recService;
+                          if (needsResolve) {
+                            try {
+                              recService =
+                                  context.read<RecommendationService>();
+                            } catch (_) {}
+                          }
+                          AppToast.show(
+                            context,
+                            needsResolve
+                                ? 'Finding ${track.title}...'
+                                : 'Playing ${track.title}',
+                          );
                           Navigator.of(context).pop();
+                          var target = track;
+                          if (needsResolve && recService != null) {
+                            try {
+                              final resolved =
+                                  await recService.resolver.resolve(
+                                RecTrack(
+                                  title: payload.title,
+                                  artist: payload.artist,
+                                  album: payload.album,
+                                  imageUrl: payload.artworkUrl,
+                                  durationMs: payload.durationSeconds != null
+                                      ? payload.durationSeconds! * 1000
+                                      : null,
+                                ),
+                              );
+                              if (resolved != null) target = resolved;
+                            } catch (_) {}
+                          }
+                          await player.playTrack(target);
                         },
                         icon: const Icon(Icons.play_arrow_rounded),
                         label: const Text(
