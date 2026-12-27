@@ -9,3 +9,4 @@ Features:
 * Five Adaptive Themes: Classic, Aurora, Liquid Glass, Monolith, and Mornye.
 * Android Mobile & Android TV: Dedicated TV layout with D-pad navigation.
 * Zero Tracking: No accounts, no ads, and no telemetry.
+
