@@ -1,0 +1,109 @@
+name: Record Flatpak GNOME Demo
+
+on:
+  workflow_dispatch:
+
+jobs:
+  record-flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install Flatpak, GNOME Mutter, Audio & Recording Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            flatpak xvfb mutter adwaita-icon-theme gnome-themes-extra \
+            dbus-x11 gnome-keyring pulseaudio xdotool ffmpeg imagemagick
+
+      - name: Install Runtime & BeatBoss 2.1.0 Flatpak Bundle
+        run: |
+          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user flathub org.freedesktop.Platform//25.08
+          curl -fsSL -o /tmp/BeatBoss-linux-2.1.0.flatpak https://github.com/TheVolecitor/BeatBoss/releases/download/2.1.0/BeatBoss-linux-2.1.0.flatpak
+          flatpak install -y --user /tmp/BeatBoss-linux-2.1.0.flatpak
+
+      - name: Launch GNOME Mutter, Run BeatBoss & Record Demo
+        run: |
+          mkdir -p /tmp/artifacts
+          Xvfb :99 -screen 0 1440x900x24 -ac +extension GLX +render -noreset &
+          XVFB_PID=$!
+          sleep 2
+          export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
+
+          dbus-run-session -- bash -c '
+            set -e
+            pulseaudio --start --exit-idle-time=-1 || true
+            pactl load-module module-null-sink sink_name=DummySink || true
+            echo -n "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 || gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1 || true
+
+            mutter --x11 --sm-disable >/tmp/mutter.log 2>&1 &
+            sleep 3
+
+            ffmpeg -y -f x11grab -video_size 1440x900 -framerate 30 -i :99.0 \
+              -c:v libx264 -preset fast -crf 22 -pix_fmt yuv420p /tmp/artifacts/beatboss-flathub-demo.mp4 >/tmp/ffmpeg.log 2>&1 &
+            FFMPEG_PID=$!
+
+            flatpak run --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss >/tmp/bb.log 2>&1 &
+            BB_PID=$!
+            sleep 6
+
+            WIN_ID=$(xdotool search --onlyvisible --name "beatboss" | head -n 1 || true)
+            if [ -z "$WIN_ID" ]; then
+              WIN_ID=$(xdotool getactivewindow || true)
+            fi
+            echo "Window ID: $WIN_ID"
+            eval $(xdotool getwindowgeometry --shell "$WIN_ID" || echo "X=80 Y=90 WIDTH=1280 HEIGHT=720")
+            echo "Geometry: X=$X Y=$Y W=$WIDTH H=$HEIGHT"
+
+            smooth_click() {
+              local tx=$1
+              local ty=$2
+              xdotool mousemove --sync "$tx" "$ty"
+              sleep 0.4
+              xdotool click 1
+            }
+
+            # Capture initial onboarding state
+            import -window root /tmp/artifacts/shot-1-onboarding.png || true
+
+            # Step through onboarding dialog (Next buttons are bottom-right of centered dialog)
+            CX=$((X + WIDTH / 2))
+            CY=$((Y + HEIGHT / 2))
+            for step in 1 2 3 4 5; do
+              smooth_click $((CX + 180)) $((CY + 175))
+              sleep 1.2
+            done
+
+            import -window root /tmp/artifacts/shot-2-home.png || true
+
+            # Click Search in left sidebar (x ~ 75, y ~ 210)
+            smooth_click $((X + 75)) $((Y + 210))
+            sleep 1.5
+
+            # Click search input near top and search "Him & I"
+            smooth_click $((X + 420)) $((Y + 85))
+            sleep 0.5
+            xdotool type --delay 65 "Him & I"
+            sleep 0.4
+            xdotool key Return
+            sleep 4
+
+            import -window root /tmp/artifacts/shot-3-search.png || true
+
+            # Click first track result
+            smooth_click $((X + 420)) $((Y + 225))
+            sleep 6
+
+            import -window root /tmp/artifacts/shot-4-playing.png || true
+
+            kill -INT $FFMPEG_PID 2>/dev/null || true
+            wait $FFMPEG_PID 2>/dev/null || true
+            kill $BB_PID 2>/dev/null || true
+          '
+          kill $XVFB_PID 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flathub-demo-media
+          path: /tmp/artifacts/*
+          retention-days: 7
