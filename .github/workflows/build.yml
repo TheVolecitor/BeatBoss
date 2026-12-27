@@ -30,6 +30,11 @@ on:
         type: boolean
         required: false
         default: false
+      windows_only:
+        description: 'Build and release Windows installers only'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -117,8 +122,12 @@ jobs:
           # Update version in beatboss.iss and build_custom_installer.ps1 dynamically if needed
           & ".\windows\custom_installer\build_custom_installer.ps1"
           $built = Get-ChildItem "installer\BeatBossSetup-win64-*.exe" | Select-Object -First 1
+          $innoBuilt = Get-ChildItem "installer\BeatBoss-win64-*.exe" | Select-Object -First 1
           New-Item -ItemType Directory -Force -Path "out" | Out-Null
           Copy-Item $built.FullName "out\BeatBoss-win64-$ver.exe"
+          if ($innoBuilt) {
+            Copy-Item $innoBuilt.FullName "out\BeatBoss-win64-inno-$ver.exe"
+          }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -129,7 +138,7 @@ jobs:
   android:
     name: Android APKs
     needs: meta
-    if: ${{ github.event.inputs.linux_only != 'true' }}
+    if: ${{ github.event.inputs.linux_only != 'true' && github.event.inputs.windows_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -193,6 +202,7 @@ jobs:
   linux:
     name: Linux AppImage
     needs: meta
+    if: ${{ github.event.inputs.windows_only != 'true' }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -262,7 +272,7 @@ jobs:
   macos:
     name: macOS App
     needs: meta
-    if: ${{ github.event.inputs.skip_apple != 'true' && github.event.inputs.linux_only != 'true' }}
+    if: ${{ github.event.inputs.skip_apple != 'true' && github.event.inputs.linux_only != 'true' && github.event.inputs.windows_only != 'true' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -318,7 +328,7 @@ jobs:
   ios:
     name: iOS Unsigned IPA
     needs: meta
-    if: ${{ github.event.inputs.skip_apple != 'true' && github.event.inputs.linux_only != 'true' }}
+    if: ${{ github.event.inputs.skip_apple != 'true' && github.event.inputs.linux_only != 'true' && github.event.inputs.windows_only != 'true' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -379,7 +389,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [meta, windows, android, linux, macos, ios]
-    if: always() && !cancelled() && needs.meta.outputs.should_release == 'true' && needs.linux.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') && (needs.android.result == 'success' || needs.android.result == 'skipped') && (needs.macos.result == 'success' || needs.macos.result == 'skipped') && (needs.ios.result == 'success' || needs.ios.result == 'skipped')
+    if: always() && !cancelled() && needs.meta.outputs.should_release == 'true' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') && (needs.android.result == 'success' || needs.android.result == 'skipped') && (needs.linux.result == 'success' || needs.linux.result == 'skipped') && (needs.macos.result == 'success' || needs.macos.result == 'skipped') && (needs.ios.result == 'success' || needs.ios.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
