@@ -1,0 +1,5 @@
+BeatBoss 2.1.0:
+- In-App Discovery: browse moods, genres & new releases without login
+- BeatBoss Share Links: share tracks, albums, playlists & artists via beatboss://
+- Immersive 3D Audio onboarding with bbspatial.wav and backup restore fixes
+- Five adaptive UI themes, Android TV improvements, and stability fixes

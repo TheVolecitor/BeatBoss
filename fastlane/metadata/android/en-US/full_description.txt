@@ -1,0 +1,11 @@
+BeatBoss is a free, open-source (AGPLv3), addon-extensible music player built with Flutter.
+
+Features:
+* Modular Addon System: Connect community music, lyrics, and library sync addons or local folders, Subsonic/Navidrome, and Jellyfin.
+* In-App Discovery: Browse moods, genres, and new releases without logging in.
+* Immersive 3D Audio: Built-in HRIR binaural convolver (bbspatial.wav) and equalizer powered by libmpv.
+* Word-Synced Lyrics: Rich lyric views and shareable lyric cards.
+* BeatBoss Share Links: Share tracks, albums, playlists, and artists via beatboss:// deep links.
+* Five Adaptive Themes: Classic, Aurora, Liquid Glass, Monolith, and Mornye.
+* Android Mobile & Android TV: Dedicated TV layout with D-pad navigation.
+* Zero Tracking: No accounts, no ads, and no telemetry.
