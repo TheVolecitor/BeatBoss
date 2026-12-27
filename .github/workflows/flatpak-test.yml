@@ -1,0 +1,52 @@
+name: Test Flatpak & Deep Linking
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-flatpak:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install Flatpak & Headless X11/D-Bus Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak xvfb dbus-x11 xdg-utils
+
+      - name: Install Runtime & BeatBoss 2.1.0 Flatpak Bundle
+        run: |
+          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user flathub org.freedesktop.Platform//25.08
+          curl -fsSL -o /tmp/BeatBoss-linux-2.1.0.flatpak https://github.com/TheVolecitor/BeatBoss/releases/download/2.1.0/BeatBoss-linux-2.1.0.flatpak
+          flatpak install -y --user /tmp/BeatBoss-linux-2.1.0.flatpak
+          flatpak info --user com.thevolecitor.beatboss
+
+      - name: Verify Desktop Export, MIME Handler & Single-Instance Deep Linking
+        run: |
+          export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+          update-desktop-database "$HOME/.local/share/flatpak/exports/share/applications" || true
+          MIME_HANDLER=$(xdg-mime query default x-scheme-handler/beatboss || true)
+          echo "MIME handler for x-scheme-handler/beatboss: $MIME_HANDLER"
+          test "$MIME_HANDLER" = "com.thevolecitor.beatboss.desktop"
+
+          dbus-run-session -- xvfb-run -a bash -c '
+            set -e
+            flatpak run com.thevolecitor.beatboss > /tmp/bb1.log 2>&1 &
+            PID1=$!
+            sleep 5
+
+            echo "=== D-Bus names check ==="
+            gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner com.thevolecitor.beatboss
+
+            echo "=== Sending deep link to running instance ==="
+            flatpak run com.thevolecitor.beatboss "beatboss://track?id=test" > /tmp/bb2.log 2>&1
+            RC2=$?
+            echo "Second instance exit code: $RC2"
+
+            echo "=== Primary instance log ==="
+            cat /tmp/bb1.log || true
+            echo "=== Second instance log ==="
+            cat /tmp/bb2.log || true
+
+            kill $PID1 2>/dev/null || true
+            test $RC2 -eq 0
+          '
