@@ -529,6 +529,8 @@ class MainActivity : FlutterActivity() {
         unregisterNetworkCallback()
         unregisterWidgetActionReceiver()
         unregisterAutoActionReceiver()
+        discordAndroidIpc?.clearAndDispose(Process.myPid())
+        discordAndroidIpc = null
         super.onDestroy()
     }
 
@@ -776,12 +778,6 @@ class MainActivity : FlutterActivity() {
         return if (data.startsWith("beatboss://") ||
             data.startsWith("https://beatboss.thevolecitor.qzz.io/share")
         ) data else null
-    }
-
-    override fun onDestroy() {
-        discordAndroidIpc?.clearAndDispose(Process.myPid())
-        discordAndroidIpc = null
-        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
