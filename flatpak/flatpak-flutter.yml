@@ -102,6 +102,8 @@ modules:
 
   - name: beatboss
     buildsystem: simple
+    build-options:
+      append-path: /var/lib/flutter/bin
     build-commands:
       - flutter build linux --release --no-pub
       - mkdir -p /app/beatboss /app/bin
