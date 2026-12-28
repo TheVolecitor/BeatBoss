@@ -147,8 +147,9 @@ modules:
         ln -sf /app/lib/libmpv.so .mpv_hook/libmpv_linux-aarch64.so
         printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: %s/.mpv_hook\n' "$(pwd)" >> pubspec.yaml
       - flutter build linux --release --no-pub
-      - mkdir -p /app/beatboss /app/bin
+      - mkdir -p /app/beatboss /app/bin /app/lib
       - cp -r build/linux/*/release/bundle/* /app/beatboss/
+      - for f in /app/beatboss/lib/*.so; do [ -e "$f" ] && [ ! -e "/app/lib/$(basename "$f")" ] && ln -s "$f" "/app/lib/$(basename "$f")"; done
       - ln -s /app/beatboss/beatboss /app/bin/beatboss
       - install -Dm644 flatpak/io.github.thevolecitor.beatboss.desktop /app/share/applications/io.github.thevolecitor.beatboss.desktop
       - install -Dm644 flatpak/io.github.thevolecitor.beatboss.metainfo.xml /app/share/metainfo/io.github.thevolecitor.beatboss.metainfo.xml
