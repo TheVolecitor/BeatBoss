@@ -471,7 +471,8 @@ class BeatBossApp extends StatelessWidget {
                         builder: (_) => const MiniPlayerView(),
                       ),
                     )
-                  : (!kIsWeb && PlatformHelper.isWindows
+                  : (!kIsWeb &&
+                          (PlatformHelper.isWindows || PlatformHelper.isLinux)
                       ? Stack(
                           children: [
                             MediaQuery(
