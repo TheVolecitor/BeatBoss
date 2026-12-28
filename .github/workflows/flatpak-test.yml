@@ -28,6 +28,7 @@ jobs:
         run: |
           cd flatpak
           flatpak-builder --user --install-deps-from=flathub --force-clean --sandbox --mirror-screenshots-url=https://dl.flathub.org/media --repo=repo build-dir io.github.thevolecitor.beatboss.yml
+          flatpak build-bundle repo BeatBoss-test.flatpak io.github.thevolecitor.beatboss
 
       - name: Run flatpak-builder-lint
         run: |
@@ -43,4 +44,5 @@ jobs:
           path: |
             flatpak/io.github.thevolecitor.beatboss.yml
             flatpak/generated/**
+            flatpak/BeatBoss-test.flatpak
           retention-days: 7
