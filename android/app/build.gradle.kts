@@ -51,6 +51,10 @@ android {
 
     buildTypes {
         release {
+            if (isFdroidBuild) {
+                isMinifyEnabled = true
+                isShrinkResources = true
+            }
             val ciKeystore = file("ci-keystore.jks")
             signingConfig = if (ciKeystore.exists()) {
                 signingConfigs.getByName("ciRelease")
