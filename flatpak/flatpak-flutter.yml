@@ -157,7 +157,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/TheVolecitor/BeatBoss.git
-        commit: 31708c2969028361be1a45a607b9521eb67fded2
+        commit: aad2bcce2a6f93f441248f052dfe5b7816ebceb7
       - type: git
         url: https://github.com/flutter/flutter.git
         tag: 3.50.4
