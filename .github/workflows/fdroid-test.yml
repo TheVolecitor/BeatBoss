@@ -51,4 +51,14 @@ jobs:
           export gpghome=/tmp/gpghome keystore=/tmp/keystore.jks keystorepass=dummy keypass=dummy serverwebroot=/tmp
           TARGET="com.thevolecitor.beatboss:${{ inputs.version_code }}"
           unset CI
-          fdroid build --verbose --test --no-tarball "$TARGET"
+          set +e
+          fdroid build --verbose --test --no-tarball "$TARGET" 2>&1 | tee /tmp/fdroid-build.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ] || grep -qiE "[1-9][0-9]* build(s)? failed" /tmp/fdroid-build.log; then
+            echo "fdroid build failed; getting Gradle stacktrace..."
+            if [ -d build/com.thevolecitor.beatboss/android ]; then
+              (cd build/com.thevolecitor.beatboss/android && ./gradlew assembleRelease --stacktrace --no-daemon) || true
+            fi
+            exit 1
+          fi
