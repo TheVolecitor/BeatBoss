@@ -20,7 +20,7 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/TheAppgineer/flatpak-flutter.git /tmp/flatpak-flutter
           python3 -m venv /tmp/ff-venv
-          /tmp/ff-venv/bin/pip install tomlkit aiohttp pyyaml requests
+          /tmp/ff-venv/bin/pip install -r /tmp/flatpak-flutter/requirements.txt
           cd flatpak
           /tmp/ff-venv/bin/python /tmp/flatpak-flutter/flatpak-flutter.py flatpak-flutter.yml
 
