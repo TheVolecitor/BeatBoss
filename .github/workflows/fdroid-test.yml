@@ -50,6 +50,5 @@ jobs:
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export gpghome=/tmp/gpghome keystore=/tmp/keystore.jks keystorepass=dummy keypass=dummy serverwebroot=/tmp
           TARGET="com.thevolecitor.beatboss:${{ inputs.version_code }}"
-          fdroid fetchsrclibs "$TARGET" --verbose
           unset CI
           fdroid build --verbose --test --no-tarball "$TARGET"
