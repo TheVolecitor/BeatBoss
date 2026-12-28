@@ -2,6 +2,8 @@ app-id: io.github.thevolecitor.beatboss
 runtime: org.gnome.Platform
 runtime-version: '50'
 sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.llvm20
 command: beatboss
 finish-args:
   - --share=ipc
@@ -103,7 +105,8 @@ modules:
   - name: beatboss
     buildsystem: simple
     build-options:
-      append-path: /var/lib/flutter/bin
+      append-path: /var/lib/flutter/bin:/usr/lib/sdk/llvm20/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm20/lib
     build-commands:
       - flutter build linux --release --no-pub
       - mkdir -p /app/beatboss /app/bin
