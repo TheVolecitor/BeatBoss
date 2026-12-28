@@ -122,7 +122,7 @@ modules:
       - python3 libmpv-scripts/patches/mpv/shared/patch_af_command_args.py .
       - python3 libmpv-scripts/patches/mpv/shared/patch_read_error.py .
       - python3 libmpv-scripts/patches/mpv/shared/patch_gapless_chain.py .
-      - meson setup _build --prefix=/app --libdir=lib --buildtype=release -Dlibmpv=true -Dcplayer=false -Dbuild-date=false
+      - meson setup _build --prefix=/app --libdir=lib --buildtype=release -Dauto_features=disabled -Dgpl=false -Dlibmpv=true -Dcplayer=false -Dbuild-date=false -Dtests=false -Dgl=disabled -Dplain-gl=disabled -Drubberband=disabled -Dzlib=enabled -Dlua=disabled -Dlibcurl=disabled -Dalsa=enabled -Dpulse=enabled -Dpipewire=enabled
       - meson compile -C _build
       - meson install -C _build
     sources:
