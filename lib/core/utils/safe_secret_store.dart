@@ -24,6 +24,12 @@ class SafeSecretStore {
     required String key,
     required String value,
   }) async {
+    if (isSandboxedFlatpak()) {
+      await _ensureFallbackLoaded();
+      _fallbackCache[key] = value;
+      await saveFallbackSecrets(_fallbackCache);
+      return;
+    }
     try {
       await _storage.write(key: key, value: value);
       return;
@@ -39,6 +45,10 @@ class SafeSecretStore {
   }
 
   static Future<String?> read({required String key}) async {
+    if (isSandboxedFlatpak()) {
+      await _ensureFallbackLoaded();
+      return _fallbackCache[key];
+    }
     try {
       final val = await _storage.read(key: key);
       if (val != null) return val;
@@ -57,11 +67,13 @@ class SafeSecretStore {
   }
 
   static Future<void> delete({required String key}) async {
-    try {
-      await _storage.delete(key: key);
-    } catch (e) {
-      if (kIsWeb || !PlatformHelper.isLinux) {
-        rethrow;
+    if (!isSandboxedFlatpak()) {
+      try {
+        await _storage.delete(key: key);
+      } catch (e) {
+        if (kIsWeb || !PlatformHelper.isLinux) {
+          rethrow;
+        }
       }
     }
     if (!kIsWeb && PlatformHelper.isLinux) {

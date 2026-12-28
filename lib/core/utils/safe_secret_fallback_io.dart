@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
+bool isSandboxedFlatpak() =>
+    Platform.isLinux && Platform.environment.containsKey('FLATPAK_ID');
+
 Future<File?> _fallbackFile() async {
   try {
     final dir = await getApplicationSupportDirectory();
