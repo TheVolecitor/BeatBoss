@@ -40,6 +40,7 @@ modules:
   - name: ayatana-ido
     buildsystem: cmake-ninja
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR=lib
       - -DENABLE_TESTS=OFF
     sources:
       - type: archive
@@ -49,6 +50,7 @@ modules:
   - name: libayatana-indicator
     buildsystem: cmake-ninja
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR=lib
       - -DFLAVOUR_GTK3=ON
     sources:
       - type: archive
@@ -58,6 +60,7 @@ modules:
   - name: libayatana-appindicator
     buildsystem: cmake-ninja
     config-opts:
+      - -DCMAKE_INSTALL_LIBDIR=lib
       - -DENABLE_BINDINGS_MONO=OFF
       - -DENABLE_BINDINGS_VALA=OFF
       - -DENABLE_GTKDOC=OFF
