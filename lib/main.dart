@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_log_handler/flutter_log_handler.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'core/l10n/app_strings.dart';
 import 'core/utils/hive/hive_provider.dart';
@@ -104,8 +105,16 @@ void main(List<String> args) async {
       MpvAudioKit.ensureInitialized();
     }
 
-    // Initialize Hive for local storage
-    await Hive.initFlutter();
+    // Initialize Hive for local storage. Inside a Flatpak sandbox, ~/Documents
+    // is not persisted across runs, so store Hive boxes under XDG_DATA_HOME.
+    if (!kIsWeb &&
+        PlatformHelper.isLinux &&
+        PlatformHelper.getEnv('FLATPAK_ID').isNotEmpty) {
+      final supportDir = await getApplicationSupportDirectory();
+      Hive.init('${supportDir.path}/hive');
+    } else {
+      await Hive.initFlutter();
+    }
 
     // 1. Settings (needed globally)
     final settingsService = SettingsService();
