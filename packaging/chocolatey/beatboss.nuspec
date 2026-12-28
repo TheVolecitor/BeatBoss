@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>beatboss</id>
-    <version>2.1.0.20261228</version>
+    <version>2.1.0.20261229</version>
     <packageSourceUrl>https://github.com/TheVolecitor/BeatBoss</packageSourceUrl>
     <owners>TheVolecitor</owners>
     <title>BeatBoss</title>
