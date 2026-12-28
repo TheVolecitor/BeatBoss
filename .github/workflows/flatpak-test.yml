@@ -1,60 +1,46 @@
-name: Test Flatpak & Deep Linking
+name: Flatpak Source Build Test
 
 on:
   workflow_dispatch:
 
 jobs:
-  test-flatpak:
-    runs-on: ubuntu-22.04
+  flatpak:
+    runs-on: ubuntu-24.04
     steps:
-      - name: Install Flatpak & Headless X11/D-Bus Tools
+      - uses: actions/checkout@v4
+
+      - name: Install Flatpak & flatpak-builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak xvfb dbus-x11 xdg-utils gnome-keyring
-
-      - name: Install Runtime & BeatBoss 2.1.0 Flatpak Bundle
-        run: |
+          sudo apt-get install -y flatpak flatpak-builder python3-pip python3-venv git curl
           flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install -y --user flathub org.freedesktop.Platform//25.08
-          curl -fsSL -o /tmp/BeatBoss-linux-2.1.0.flatpak https://github.com/TheVolecitor/BeatBoss/releases/download/2.1.0/BeatBoss-linux-2.1.0.flatpak
-          flatpak install -y --user /tmp/BeatBoss-linux-2.1.0.flatpak
-          flatpak info --user com.thevolecitor.beatboss
+          flatpak install -y --user flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.flatpak.Builder
 
-      - name: Verify Desktop Export, MIME Handler & Single-Instance Deep Linking
+      - name: Generate offline manifest with flatpak-flutter
         run: |
-          export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-          update-desktop-database "$HOME/.local/share/flatpak/exports/share/applications" || true
-          MIME_HANDLER=$(xdg-mime query default x-scheme-handler/beatboss || true)
-          echo "MIME handler for x-scheme-handler/beatboss: $MIME_HANDLER"
-          test "$MIME_HANDLER" = "com.thevolecitor.beatboss.desktop"
+          git clone --depth 1 https://github.com/TheAppgineer/flatpak-flutter.git /tmp/flatpak-flutter
+          python3 -m venv /tmp/ff-venv
+          /tmp/ff-venv/bin/pip install tomlkit aiohttp pyyaml requests
+          cd flatpak
+          /tmp/ff-venv/bin/python /tmp/flatpak-flutter/flatpak-flutter.py flatpak-flutter.yml
 
-          xvfb-run -a dbus-run-session -- bash -c '
-            export LIBGL_ALWAYS_SOFTWARE=1
-            echo -n "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 || gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1 || true
-            flatpak run --talk-name=org.freedesktop.secrets --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss > /tmp/bb1.log 2>&1 &
-            PID1=$!
-            sleep 6
+      - name: Build Flatpak from source (sandboxed)
+        run: |
+          cd flatpak
+          flatpak-builder --user --install-deps-from=flathub --force-clean --sandbox --repo=repo build-dir io.github.thevolecitor.beatboss.yml
 
-            echo "=== Primary instance log (before 2nd launch) ==="
-            cat /tmp/bb1.log || true
+      - name: Run flatpak-builder-lint
+        run: |
+          cd flatpak
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest io.github.thevolecitor.beatboss.yml
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo repo
 
-            echo "=== D-Bus names check ==="
-            gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner com.thevolecitor.beatboss || true
-
-            echo "=== Sending deep link to running instance ==="
-            set +e
-            flatpak run --talk-name=org.freedesktop.secrets --env=LIBGL_ALWAYS_SOFTWARE=1 com.thevolecitor.beatboss "beatboss://track?id=test" > /tmp/bb2.log 2>&1
-            RC2=$?
-            set -e
-            echo "Second instance exit code: $RC2"
-
-            echo "=== Second instance log ==="
-            cat /tmp/bb2.log || true
-
-            echo "=== Primary instance log (after 2nd launch) ==="
-            cat /tmp/bb1.log || true
-
-            kill $PID1 2>/dev/null || true
-            test $RC2 -eq 0
-          '
-
+      - name: Upload generated Flathub manifest & sources
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flathub-manifest
+          path: |
+            flatpak/io.github.thevolecitor.beatboss.yml
+            flatpak/*.json
+          retention-days: 7
