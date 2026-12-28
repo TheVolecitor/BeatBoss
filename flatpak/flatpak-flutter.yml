@@ -43,7 +43,7 @@ modules:
     sources:
       - type: archive
         url: https://github.com/AyatanaIndicators/libayatana-appindicator/archive/refs/tags/0.5.93.tar.gz
-        sha256: c01146cdac6810d5cf2911d2a2d679be114fb0c8b02ee2a96a71a760b248e5e6
+        sha256: cbefed7a918a227bf71286246e237fcd3a9c8499b3eaac4897811a869409edf0
 
   - name: libplacebo
     buildsystem: meson
@@ -92,3 +92,4 @@ modules:
         url: https://github.com/flutter/flutter.git
         tag: 3.50.4
         dest: flutter
+
