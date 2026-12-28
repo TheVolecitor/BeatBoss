@@ -3,7 +3,7 @@ runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
-  - org.freedesktop.Sdk.Extension.llvm20
+  - org.freedesktop.Sdk.Extension.llvm22
 command: beatboss
 finish-args:
   - --share=ipc
@@ -106,8 +106,8 @@ modules:
   - name: beatboss
     buildsystem: simple
     build-options:
-      append-path: /var/lib/flutter/bin:/usr/lib/sdk/llvm20/bin
-      prepend-ld-library-path: /usr/lib/sdk/llvm20/lib
+      append-path: /var/lib/flutter/bin:/usr/lib/sdk/llvm22/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm22/lib
     build-commands:
       - |
         mkdir -p .mpv_hook
