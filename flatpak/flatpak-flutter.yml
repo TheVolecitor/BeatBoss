@@ -1,6 +1,6 @@
 app-id: io.github.thevolecitor.beatboss
 runtime: org.gnome.Platform
-runtime-version: '50'
+runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.llvm20
@@ -82,6 +82,7 @@ modules:
       - type: git
         url: https://code.videolan.org/videolan/libplacebo.git
         tag: v7.349.0
+        commit: 1fd3c7bde7b943fe8985c893310b5269a09b46c5
 
   - name: libass
     buildsystem: autotools

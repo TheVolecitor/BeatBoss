@@ -14,7 +14,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder python3-pip python3-venv git curl
           flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install -y --user flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.flatpak.Builder
+          flatpak install -y --user flathub org.gnome.Platform//51 org.gnome.Sdk//51 org.flatpak.Builder
 
       - name: Generate offline manifest with flatpak-flutter
         run: |
@@ -27,7 +27,7 @@ jobs:
       - name: Build Flatpak from source (sandboxed)
         run: |
           cd flatpak
-          flatpak-builder --user --install-deps-from=flathub --force-clean --sandbox --repo=repo build-dir io.github.thevolecitor.beatboss.yml
+          flatpak-builder --user --install-deps-from=flathub --force-clean --sandbox --mirror-screenshots-url=https://dl.flathub.org/media --repo=repo build-dir io.github.thevolecitor.beatboss.yml
 
       - name: Run flatpak-builder-lint
         run: |
