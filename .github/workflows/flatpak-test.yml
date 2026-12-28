@@ -12,7 +12,7 @@ jobs:
       - name: Install Flatpak & flatpak-builder
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder python3-pip python3-venv git curl
+          sudo apt-get install -y flatpak flatpak-builder python3-pip python3-venv git curl xvfb
           flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install -y --user flathub org.gnome.Platform//51 org.gnome.Sdk//51 org.flatpak.Builder
 
@@ -35,6 +35,21 @@ jobs:
           cd flatpak
           flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest io.github.thevolecitor.beatboss.yml
           flatpak run --command=flatpak-builder-lint --exceptions --exceptions-repo stable org.flatpak.Builder repo repo || true
+
+      - name: Smoke test Flatpak launch
+        run: |
+          cd flatpak
+          flatpak install --user --reinstall -y BeatBoss-test.flatpak
+          set +e
+          xvfb-run -a timeout 15s flatpak run --env=LIBGL_ALWAYS_SOFTWARE=1 io.github.thevolecitor.beatboss
+          rc=$?
+          set -e
+          echo "flatpak run exited with code $rc"
+          # 124 = timeout reached while app stayed running (success)
+          if [ "$rc" -ne 124 ] && [ "$rc" -ne 0 ]; then
+            echo "Flatpak crashed during startup!"
+            exit "$rc"
+          fi
 
       - name: Upload generated Flathub manifest & sources
         if: always()
