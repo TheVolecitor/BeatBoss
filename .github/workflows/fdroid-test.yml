@@ -1,0 +1,55 @@
+name: F-Droid Metadata & Build Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Version code to build (11=armeabi-v7a, 12=arm64-v8a, 13=x86_64)'
+        required: false
+        default: '12'
+
+jobs:
+  fdroid:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout fdroiddata fork from GitLab
+        run: |
+          git clone --depth 1 -b beatboss-2.1.0 https://gitlab.com/thevolecitor/fdroiddata.git fdroiddata
+
+      - name: Install fdroidserver & dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip python3-venv apksigner git curl unzip
+          git clone --depth 1 https://gitlab.com/fdroid/fdroidserver.git /tmp/fdroidserver
+          python3 -m venv /tmp/fdroid-venv
+          /tmp/fdroid-venv/bin/pip install --upgrade pip
+          /tmp/fdroid-venv/bin/pip install -e /tmp/fdroidserver
+
+      - name: Run fdroid readmeta, rewritemeta & lint
+        run: |
+          cd fdroiddata
+          export PATH="/tmp/fdroid-venv/bin:/tmp/fdroidserver:$PATH"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export gpghome=/tmp/gpghome keystore=/tmp/keystore.jks keystorepass=dummy keypass=dummy serverwebroot=/tmp
+          chmod 0600 config.yml config/*.yml config/*/*.yml || true
+          fdroid readmeta
+          fdroid rewritemeta com.thevolecitor.beatboss
+          git diff --exit-code || {
+            echo "com.thevolecitor.beatboss.yml needs fdroid rewritemeta!"
+            git diff
+            exit 1
+          }
+          fdroid lint com.thevolecitor.beatboss
+
+      - name: Build APK with fdroid build
+        run: |
+          cd fdroiddata
+          export PATH="/tmp/fdroid-venv/bin:/tmp/fdroidserver:$PATH"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export gpghome=/tmp/gpghome keystore=/tmp/keystore.jks keystorepass=dummy keypass=dummy serverwebroot=/tmp
+          TARGET="com.thevolecitor.beatboss:${{ inputs.version_code }}"
+          fdroid fetchsrclibs "$TARGET" --verbose
+          unset CI
+          fdroid build --verbose --test --no-tarball "$TARGET"
