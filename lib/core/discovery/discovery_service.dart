@@ -14,7 +14,8 @@ class DiscoveryService extends ChangeNotifier {
   final Map<DiscoveryProviderId, DiscoveryProvider> _providers;
   final Map<String, DiscoveryFeed> _cache = {};
 
-  DiscoveryProviderId _activeProvider = DiscoveryProviderId.ytmusic;
+  DiscoveryProviderId _activeProvider =
+      kIsWeb ? DiscoveryProviderId.apple : DiscoveryProviderId.ytmusic;
   String? _selectedMoodId;
   DiscoveryFeed? _currentFeed;
   bool _isLoading = false;
@@ -22,7 +23,7 @@ class DiscoveryService extends ChangeNotifier {
 
   DiscoveryService({
     Map<DiscoveryProviderId, DiscoveryProvider>? providers,
-    DiscoveryProviderId initialProvider = DiscoveryProviderId.ytmusic,
+    DiscoveryProviderId? initialProvider,
   })  : _providers = providers ??
             {
               DiscoveryProviderId.ytmusic: YtmDiscoveryProvider(),
@@ -30,7 +31,8 @@ class DiscoveryService extends ChangeNotifier {
               DiscoveryProviderId.apple: AppleDiscoveryProvider(),
               DiscoveryProviderId.tidal: TidalDiscoveryProvider(),
             },
-        _activeProvider = initialProvider;
+        _activeProvider = initialProvider ??
+            (kIsWeb ? DiscoveryProviderId.apple : DiscoveryProviderId.ytmusic);
 
   DiscoveryProviderId get activeProvider => _activeProvider;
   String? get selectedMoodId => _selectedMoodId;
@@ -42,6 +44,11 @@ class DiscoveryService extends ChangeNotifier {
       '${provider.name}|${moodId ?? 'home'}';
 
   Future<void> setProvider(DiscoveryProviderId provider) async {
+    if (kIsWeb &&
+        (provider == DiscoveryProviderId.ytmusic ||
+            provider == DiscoveryProviderId.deezer)) {
+      provider = DiscoveryProviderId.apple;
+    }
     if (_activeProvider == provider && _currentFeed != null) return;
     _activeProvider = provider;
     await loadFeed();

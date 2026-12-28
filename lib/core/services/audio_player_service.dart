@@ -945,6 +945,7 @@ class AudioPlayerService with ChangeNotifier {
   bool _savingGpuSnapshot = false;
 
   void _maybeSaveGpuRecoverySnapshot() {
+    if (kIsWeb || !PlatformHelper.isWindows) return;
     if (_savingGpuSnapshot || _queue.isEmpty || _currentIndex < 0) return;
     final now = DateTime.now();
     if (now.difference(_lastGpuSnapshotAt).inSeconds < 4) return;

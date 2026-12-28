@@ -2534,6 +2534,58 @@ class _IntegrationsSettingsPage extends StatelessWidget {
           title: 'Recommendations',
           isDark: isDark,
           children: [
+            ListTile(
+              leading: const Icon(Icons.explore_outlined),
+              title: const Text('Discovery Page'),
+              subtitle: const Text(
+                'Show a dedicated Discover tab between Home and Search',
+              ),
+              trailing: _ThemedSwitch(
+                value: settings.discoveryPageEnabled,
+                onChanged: (val) => settings.setDiscoveryPageEnabled(val),
+                activeThumbColor: AppTheme.primaryGreen,
+              ),
+            ),
+            if (!kIsWeb && settings.discoveryPageEnabled)
+              _buildResponsiveDropdownTile<String>(
+                context: context,
+                isDark: isDark,
+                icon: Icons.storefront_outlined,
+                title: 'Discovery Storefront',
+                subtitle: 'Metadata provider for mood & chart browsing',
+                value: DiscoveryProviderId.fromString(
+                        settings.discoveryProvider)
+                    .name,
+                items: [
+                  for (final p in DiscoveryProviderId.availableValues)
+                    DropdownMenuItem<String>(
+                      value: p.name,
+                      child: Text(p.label),
+                    ),
+                ],
+                onChanged: (val) async {
+                  if (val == null) return;
+                  await settings.setDiscoveryProvider(val);
+                  if (context.mounted) {
+                    context.read<DiscoveryService>().setProvider(
+                          DiscoveryProviderId.fromString(val),
+                        );
+                  }
+                },
+              ),
+            if (settings.discoveryPageEnabled)
+              ListTile(
+                leading: const Icon(Icons.search_rounded),
+                title: const Text('Detach Search from dock'),
+                subtitle: const Text(
+                  'Float the Search button above the mobile dock & miniplayer',
+                ),
+                trailing: _ThemedSwitch(
+                  value: settings.undockSearchButton,
+                  onChanged: (val) => settings.setUndockSearchButton(val),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
             if (!kIsWeb) ...[
               if (!settings.simpleSettingsMode)
                 ListTile(
@@ -2580,58 +2632,6 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                     onChanged: settings.recSourceEnabled
                         ? (val) => settings.setUseLastFmRecommendations(val)
                         : null,
-                    activeThumbColor: AppTheme.primaryGreen,
-                  ),
-                ),
-              ListTile(
-                leading: const Icon(Icons.explore_outlined),
-                title: const Text('Discovery Page'),
-                subtitle: const Text(
-                  'Show a dedicated Discover tab between Home and Search',
-                ),
-                trailing: _ThemedSwitch(
-                  value: settings.discoveryPageEnabled,
-                  onChanged: (val) => settings.setDiscoveryPageEnabled(val),
-                  activeThumbColor: AppTheme.primaryGreen,
-                ),
-              ),
-              if (settings.discoveryPageEnabled)
-                _buildResponsiveDropdownTile<String>(
-                  context: context,
-                  isDark: isDark,
-                  icon: Icons.storefront_outlined,
-                  title: 'Discovery Storefront',
-                  subtitle: 'Metadata provider for mood & chart browsing',
-                  value: DiscoveryProviderId.fromString(
-                          settings.discoveryProvider)
-                      .name,
-                  items: [
-                    for (final p in DiscoveryProviderId.values)
-                      DropdownMenuItem<String>(
-                        value: p.name,
-                        child: Text(p.label),
-                      ),
-                  ],
-                  onChanged: (val) async {
-                    if (val == null) return;
-                    await settings.setDiscoveryProvider(val);
-                    if (context.mounted) {
-                      context.read<DiscoveryService>().setProvider(
-                            DiscoveryProviderId.fromString(val),
-                          );
-                    }
-                  },
-                ),
-              if (settings.discoveryPageEnabled)
-                ListTile(
-                  leading: const Icon(Icons.search_rounded),
-                  title: const Text('Detach Search from dock'),
-                  subtitle: const Text(
-                    'Float the Search button above the mobile dock & miniplayer',
-                  ),
-                  trailing: _ThemedSwitch(
-                    value: settings.undockSearchButton,
-                    onChanged: (val) => settings.setUndockSearchButton(val),
                     activeThumbColor: AppTheme.primaryGreen,
                   ),
                 ),

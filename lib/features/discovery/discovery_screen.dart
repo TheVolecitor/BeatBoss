@@ -457,7 +457,7 @@ class _StorefrontDropdown extends StatelessWidget {
       ),
       onSelected: onSelect,
       itemBuilder: (_) => [
-        for (final p in DiscoveryProviderId.values)
+        for (final p in DiscoveryProviderId.availableValues)
           PopupMenuItem<DiscoveryProviderId>(
             value: p,
             child: Row(

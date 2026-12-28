@@ -1578,9 +1578,16 @@ class SettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get discoveryProvider =>
-      (_box.get(_keyDiscoveryProvider, defaultValue: 'ytmusic') as String?) ??
-      'ytmusic';
+  String get discoveryProvider {
+    const fallback = kIsWeb ? 'apple' : 'ytmusic';
+    final raw =
+        (_box.get(_keyDiscoveryProvider, defaultValue: fallback) as String?) ??
+            fallback;
+    if (kIsWeb && (raw == 'ytmusic' || raw == 'deezer')) {
+      return 'apple';
+    }
+    return raw;
+  }
 
   Future<void> setDiscoveryProvider(String value) async {
     await _box.put(_keyDiscoveryProvider, value);

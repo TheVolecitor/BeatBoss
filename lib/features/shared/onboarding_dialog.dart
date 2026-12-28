@@ -431,7 +431,7 @@ class _DiscoverySetupStep extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          ...DiscoveryProviderId.values.map((p) {
+          ...DiscoveryProviderId.availableValues.map((p) {
             final isSelected = provider == p;
             return Padding(
               padding: const EdgeInsets.only(bottom: 6),

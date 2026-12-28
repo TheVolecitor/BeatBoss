@@ -2249,6 +2249,9 @@ class AppAudioHandler {
       try {
         await outgoing.setMediaSession(null);
       } catch (_) {}
+      try {
+        await outgoing.stop();
+      } catch (_) {}
     }
 
     _playerInstance = gp;
@@ -2268,8 +2271,8 @@ class AppAudioHandler {
         ? Duration(seconds: activeNext.duration!)
         : Duration.zero;
     _setupPlayerListeners(gp);
-    unawaited(gp.play());
     await _updateMediaSession(activeNext, duration: trackDur);
+    await gp.play();
     DiagnosticLogService.logInfo(
       '[AudioHandler] Gapless promoted idx=${_q.currentIndex}/${_q.length} "${activeNext.title}"',
     );
@@ -2292,7 +2295,6 @@ class AppAudioHandler {
       ));
     }
     if (outgoing != null) {
-      outgoing.stop().catchError((_) {});
       outgoing.dispose().catchError((_) {});
     }
     return true;

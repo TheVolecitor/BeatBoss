@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../models/models.dart';
 
 enum DiscoveryProviderId {
@@ -34,10 +36,15 @@ enum DiscoveryProviderId {
 
   String get addonTag => 'discovery:$name';
 
+  static List<DiscoveryProviderId> get availableValues => kIsWeb
+      ? const [DiscoveryProviderId.apple, DiscoveryProviderId.tidal]
+      : values;
+
   static DiscoveryProviderId fromString(String? raw) {
-    return DiscoveryProviderId.values.firstWhere(
+    final list = availableValues;
+    return list.firstWhere(
       (e) => e.name == raw,
-      orElse: () => DiscoveryProviderId.ytmusic,
+      orElse: () => list.first,
     );
   }
 }

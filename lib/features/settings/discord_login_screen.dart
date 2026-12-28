@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_windows/webview_windows.dart' as win_wv;
@@ -51,6 +52,10 @@ class _DiscordLoginScreenState extends State<DiscordLoginScreen> {
   @override
   void initState() {
     super.initState();
+    if (kIsWeb) {
+      _error = 'Discord login is not supported on Web.';
+      return;
+    }
     if (Platform.isWindows) {
       _initWindowsWebView();
     } else {
@@ -178,10 +183,14 @@ class _DiscordLoginScreenState extends State<DiscordLoginScreen> {
           ),
         ),
       );
-    } else if (Platform.isWindows) {
+    } else if (!kIsWeb && Platform.isWindows) {
       body = _winReady && _winController != null
           ? win_wv.Webview(_winController!)
           : const Center(child: CircularProgressIndicator());
+    } else if (kIsWeb) {
+      body = const Center(
+        child: Text('Discord login is not supported on Web.'),
+      );
     } else {
       body = _controller == null
           ? const Center(child: CircularProgressIndicator())
@@ -191,7 +200,7 @@ class _DiscordLoginScreenState extends State<DiscordLoginScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Discord Login'),
-        bottom: !Platform.isWindows && _progress < 1.0
+        bottom: !kIsWeb && !Platform.isWindows && _progress < 1.0
             ? PreferredSize(
                 preferredSize: const Size.fromHeight(2),
                 child: LinearProgressIndicator(value: _progress),
