@@ -108,10 +108,10 @@ modules:
       append-path: /var/lib/flutter/bin:/usr/lib/sdk/llvm20/bin
       prepend-ld-library-path: /usr/lib/sdk/llvm20/lib
     build-commands:
-      - mkdir -p /tmp/mpv_hook
-      - ln -sf /app/lib/libmpv.so /tmp/mpv_hook/libmpv_linux-x86_64.so
-      - ln -sf /app/lib/libmpv.so /tmp/mpv_hook/libmpv_linux-aarch64.so
-      - printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: /tmp/mpv_hook\n' >> pubspec.yaml
+      - mkdir -p .mpv_hook
+      - ln -sf /app/lib/libmpv.so .mpv_hook/libmpv_linux-x86_64.so
+      - ln -sf /app/lib/libmpv.so .mpv_hook/libmpv_linux-aarch64.so
+      - printf '\nhooks:\n  user_defines:\n    mpv_audio_kit:\n      libmpv: %s/.mpv_hook\n' "$(pwd)" >> pubspec.yaml
       - flutter build linux --release --no-pub
       - mkdir -p /app/beatboss /app/bin
       - cp -r build/linux/*/release/bundle/* /app/beatboss/
