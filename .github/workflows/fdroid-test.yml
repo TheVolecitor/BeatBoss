@@ -56,7 +56,11 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ] || grep -qiE "[1-9][0-9]* build(s)? failed" /tmp/fdroid-build.log; then
-            echo "fdroid build failed; getting Gradle stacktrace..."
+            echo "=== java -version ==="
+            java -version || true
+            echo "=== fdroid git diff ==="
+            git -C build/com.thevolecitor.beatboss diff || true
+            echo "=== Gradle stacktrace ==="
             if [ -d build/com.thevolecitor.beatboss/android ]; then
               (cd build/com.thevolecitor.beatboss/android && ./gradlew assembleRelease --stacktrace --no-daemon) || true
             fi
