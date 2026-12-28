@@ -23,11 +23,12 @@ modules:
 
   - name: libdbusmenu
     buildsystem: autotools
+    build-options:
+      cflags: -Wno-error
     config-opts:
       - --with-gtk=3
       - --disable-dumper
       - --disable-static
-      - --disable-tests
       - --disable-gtk-doc
       - --enable-introspection=no
       - --disable-vala
