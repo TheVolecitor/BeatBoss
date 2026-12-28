@@ -33,7 +33,7 @@ class DesktopTrayService extends ChangeNotifier
       await windowManager.ensureInitialized();
       windowManager.addListener(this);
       await windowManager.setPreventClose(_lastCloseToTray);
-      if (Platform.isWindows) {
+      if (Platform.isWindows || Platform.isLinux) {
         await windowManager.setTitleBarStyle(
           TitleBarStyle.hidden,
           windowButtonVisibility: false,
@@ -159,8 +159,10 @@ class DesktopTrayService extends ChangeNotifier
       }
       await windowManager.setAlwaysOnTop(false);
       await windowManager.setTitleBarStyle(
-        Platform.isWindows ? TitleBarStyle.hidden : TitleBarStyle.normal,
-        windowButtonVisibility: !Platform.isWindows,
+        (Platform.isWindows || Platform.isLinux)
+            ? TitleBarStyle.hidden
+            : TitleBarStyle.normal,
+        windowButtonVisibility: !(Platform.isWindows || Platform.isLinux),
       );
       await windowManager.setMaximumSize(const Size(16384, 16384));
       await windowManager.setMinimumSize(const Size(400, 500));
