@@ -246,9 +246,9 @@ jobs:
           VER="${{ needs.meta.outputs.version }}"
           sudo apt-get install -y flatpak
           flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install -y --user flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+          flatpak install -y --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
           rm -rf flatpak-build flatpak-repo
-          flatpak build-init flatpak-build com.thevolecitor.beatboss org.freedesktop.Sdk org.freedesktop.Platform 25.08
+          flatpak build-init flatpak-build io.github.thevolecitor.beatboss org.freedesktop.Sdk org.freedesktop.Platform 26.08
           mkdir -p flatpak-build/files/beatboss flatpak-build/files/bin \
             flatpak-build/files/share/applications \
             flatpak-build/files/share/metainfo \
@@ -256,20 +256,16 @@ jobs:
           cp -r AppDir/usr/bin/* flatpak-build/files/beatboss/
           printf '#!/bin/sh\nexport LD_LIBRARY_PATH="/app/beatboss/lib:/app/beatboss${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\nexec /app/beatboss/beatboss "$@"\n' > flatpak-build/files/bin/beatboss
           chmod 755 flatpak-build/files/bin/beatboss
-          cp flatpak/com.thevolecitor.beatboss.desktop flatpak-build/files/share/applications/
-          cp flatpak/com.thevolecitor.beatboss.metainfo.xml flatpak-build/files/share/metainfo/
-          cp assets/icon.png flatpak-build/files/share/icons/hicolor/512x512/apps/com.thevolecitor.beatboss.png
+          cp flatpak/io.github.thevolecitor.beatboss.desktop flatpak-build/files/share/applications/
+          cp flatpak/io.github.thevolecitor.beatboss.metainfo.xml flatpak-build/files/share/metainfo/
+          cp assets/icon.png flatpak-build/files/share/icons/hicolor/512x512/apps/io.github.thevolecitor.beatboss.png
           flatpak build-finish flatpak-build \
             --command=beatboss \
             --share=ipc --socket=fallback-x11 --socket=wayland --device=dri \
             --share=network --socket=pulseaudio \
-            --talk-name=org.freedesktop.Notifications \
-            --talk-name=org.freedesktop.secrets \
-            --talk-name=org.kde.StatusNotifierWatcher \
-            --own-name=org.mpris.MediaPlayer2.beatboss \
-            --filesystem=xdg-music:ro --filesystem=xdg-download
+            --talk-name=org.kde.StatusNotifierWatcher
           flatpak build-export flatpak-repo flatpak-build
-          flatpak build-bundle flatpak-repo "out/BeatBoss-linux-${VER}.flatpak" com.thevolecitor.beatboss
+          flatpak build-bundle flatpak-repo "out/BeatBoss-linux-${VER}.flatpak" io.github.thevolecitor.beatboss
 
       - uses: actions/upload-artifact@v4
         with:
