@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:flutter_zxing/flutter_zxing.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/services/tv_sync_service.dart';
@@ -47,10 +47,9 @@ class _QrScannerDialog extends StatefulWidget {
 }
 
 class _QrScannerDialogState extends State<_QrScannerDialog> {
-  final MobileScannerController _controller = MobileScannerController(
+  final ScannerController _controller = ScannerController(
     autoStart: true,
-    detectionSpeed: DetectionSpeed.normal,
-    formats: const [BarcodeFormat.qrCode],
+    formats: const {BarcodeFormat.qrCode},
   );
   bool _handled = false;
 
@@ -90,9 +89,9 @@ class _QrScannerDialogState extends State<_QrScannerDialog> {
             ),
             SizedBox(
               height: 300,
-              child: MobileScanner(
+              child: BarcodeScanner(
                 controller: _controller,
-                errorBuilder: (context, error, child) => Center(
+                errorBuilder: (context, error) => Center(
                   child: Padding(
                     padding: const EdgeInsets.all(20),
                     child: Column(
@@ -101,8 +100,7 @@ class _QrScannerDialogState extends State<_QrScannerDialog> {
                         const Icon(Icons.videocam_off_rounded, size: 36),
                         const SizedBox(height: 10),
                         Text(
-                          error.errorDetails?.message ??
-                              error.errorCode.name,
+                          error.message,
                           textAlign: TextAlign.center,
                           style: const TextStyle(fontSize: 12.5),
                         ),
@@ -118,8 +116,8 @@ class _QrScannerDialogState extends State<_QrScannerDialog> {
                 onDetect: (capture) {
                   if (_handled) return;
                   for (final barcode in capture.barcodes) {
-                    final raw = barcode.rawValue;
-                    if (raw == null || raw.isEmpty) continue;
+                    final raw = barcode.text;
+                    if (raw.isEmpty) continue;
                     final code = _extractCode(raw);
                     if (code.length >= 4) {
                       _handled = true;

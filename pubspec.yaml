@@ -81,9 +81,7 @@ dependencies:
   archive: ^3.6.1
   voice_search: ^1.1.0
   qr_flutter: ^4.1.0
-  mobile_scanner: ^6.0.6
-  # metadata_god: ^1.1.0
-
+  flutter_zxing: ^4.2.0
 dependency_overrides:
   # video_player_avfoundation 2.12.5 requires a newer Swift/Xcode SDK (`isolation:` param)
   # than GitHub Actions macos-15's default Xcode.
