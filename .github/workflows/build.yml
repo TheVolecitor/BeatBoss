@@ -220,10 +220,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             gcc-13 g++-13 libstdc++-13-dev \
-            clang cmake ninja-build pkg-config \
+            wget lsb-release software-properties-common gnupg \
+            cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev libwebkit2gtk-4.1-dev \
             libsecret-1-dev libayatana-appindicator3-dev \
             libasound2-dev libdbus-1-dev appstream libfuse2
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 18
+          sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100 \
+            --slave /usr/bin/clang++ clang++ /usr/bin/clang++-18
+          sudo update-alternatives --set clang /usr/bin/clang-18
 
       - uses: subosito/flutter-action@v2
         with:
