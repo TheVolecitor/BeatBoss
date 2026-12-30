@@ -125,15 +125,10 @@ jobs:
         shell: powershell
         run: |
           $ver = "${{ needs.meta.outputs.version }}"
-          # Update version in beatboss.iss and build_custom_installer.ps1 dynamically if needed
           & ".\windows\custom_installer\build_custom_installer.ps1"
-          $built = Get-ChildItem "installer\BeatBossSetup-win64-*.exe" | Select-Object -First 1
           $innoBuilt = Get-ChildItem "installer\BeatBoss-win64-*.exe" | Select-Object -First 1
           New-Item -ItemType Directory -Force -Path "out" | Out-Null
-          Copy-Item $built.FullName "out\BeatBoss-win64-$ver.exe"
-          if ($innoBuilt) {
-            Copy-Item $innoBuilt.FullName "out\BeatBoss-win64-inno-$ver.exe"
-          }
+          Copy-Item $innoBuilt.FullName "out\BeatBoss-win64-$ver.exe"
 
       - uses: actions/upload-artifact@v4
         with:

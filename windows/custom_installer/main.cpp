@@ -13,7 +13,6 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
-#include <thread>
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "shell32.lib")
@@ -29,7 +28,9 @@ namespace {
 constexpr int kWinW = 640;
 constexpr int kWinH = 380;
 constexpr float kLeftW = 232.0f;
-constexpr UINT WM_INSTALL_DONE = WM_APP + 1;
+
+HINSTANCE g_hInst = nullptr;
+ULONG_PTR g_gdipToken = 0;
 
 enum class Stage { Welcome, Installing, Finished, Error };
 
@@ -46,9 +47,11 @@ struct AppState {
   bool hoverEdit = false;
   bool hoverBrowse = false;
   bool hoverLicenseLink = false;
+  bool modalLoopActive = false;
+  int modalResult = 0;
   float progress = 0.0f;
   std::wstring installDir;
-  std::wstring statusText = L"Preparing assets...";
+  std::wstring statusText = L"Preparing files...";
   std::wstring errorText;
   HICON appIcon = nullptr;
   Bitmap* logoPng = nullptr;
@@ -57,12 +60,12 @@ struct AppState {
 } g_state;
 
 void LoadMemoryFontResource(PrivateFontCollection* pfc, int resId) {
-  if (!pfc) return;
-  HRSRC res = ::FindResourceW(nullptr, MAKEINTRESOURCEW(resId), RT_RCDATA);
+  if (!pfc || !g_hInst) return;
+  HRSRC res = ::FindResourceW(g_hInst, MAKEINTRESOURCEW(resId), RT_RCDATA);
   if (!res) return;
-  HGLOBAL loaded = ::LoadResource(nullptr, res);
+  HGLOBAL loaded = ::LoadResource(g_hInst, res);
   if (!loaded) return;
-  DWORD size = ::SizeofResource(nullptr, res);
+  DWORD size = ::SizeofResource(g_hInst, res);
   const void* data = ::LockResource(loaded);
   if (data && size > 0) {
     pfc->AddMemoryFont(data, static_cast<INT>(size));
@@ -101,11 +104,12 @@ float QueryDpiScale(HWND hwnd) {
 }
 
 Bitmap* LoadPngResource(int resId) {
-  HRSRC res = ::FindResourceW(nullptr, MAKEINTRESOURCEW(resId), RT_RCDATA);
+  if (!g_hInst) return nullptr;
+  HRSRC res = ::FindResourceW(g_hInst, MAKEINTRESOURCEW(resId), RT_RCDATA);
   if (!res) return nullptr;
-  HGLOBAL loaded = ::LoadResource(nullptr, res);
+  HGLOBAL loaded = ::LoadResource(g_hInst, res);
   if (!loaded) return nullptr;
-  DWORD size = ::SizeofResource(nullptr, res);
+  DWORD size = ::SizeofResource(g_hInst, res);
   const void* data = ::LockResource(loaded);
   if (!data || size == 0) return nullptr;
 
@@ -164,31 +168,15 @@ std::wstring DefaultInstallDir() {
   return L"C:\\BeatBoss";
 }
 
-bool ExtractAssetsTo(const std::wstring& outPath) {
-  HRSRC res = ::FindResourceW(nullptr, MAKEINTRESOURCEW(102), RT_RCDATA);
-  if (!res) return false;
-  HGLOBAL loaded = ::LoadResource(nullptr, res);
-  if (!loaded) return false;
-  DWORD size = ::SizeofResource(nullptr, res);
-  const void* data = ::LockResource(loaded);
-  if (!data || size == 0) return false;
-
-  HANDLE hf = ::CreateFileW(outPath.c_str(), GENERIC_WRITE, 0, nullptr,
-                            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (hf == INVALID_HANDLE_VALUE) return false;
-  DWORD written = 0;
-  BOOL ok = ::WriteFile(hf, data, size, &written, nullptr);
-  ::CloseHandle(hf);
-  return ok && written == size;
-}
-
 void ShowLicenseDialog(HWND parent) {
-  HRSRC res = ::FindResourceW(nullptr, MAKEINTRESOURCEW(101), RT_RCDATA);
+  HRSRC res = g_hInst
+                  ? ::FindResourceW(g_hInst, MAKEINTRESOURCEW(101), RT_RCDATA)
+                  : nullptr;
   std::wstring msg = L"BeatBoss is licensed under the GNU Affero General Public License v3.0 (AGPLv3).\n"
                      L"https://www.gnu.org/licenses/agpl-3.0.html";
   if (res) {
-    HGLOBAL loaded = ::LoadResource(nullptr, res);
-    DWORD size = ::SizeofResource(nullptr, res);
+    HGLOBAL loaded = ::LoadResource(g_hInst, res);
+    DWORD size = ::SizeofResource(g_hInst, res);
     const char* raw = static_cast<const char*>(::LockResource(loaded));
     if (raw && size > 0) {
       int wlen = ::MultiByteToWideChar(CP_UTF8, 0, raw, size, nullptr, 0);
@@ -216,63 +204,6 @@ void BrowseFolder(HWND parent) {
     }
     ::CoTaskMemFree(pidl);
   }
-}
-
-void StartInstallThread() {
-  g_state.stage = Stage::Installing;
-  g_state.progress = 0.08f;
-  g_state.statusText = L"Preparing assets...";
-  ::SetTimer(g_state.hwnd, 1, 55, nullptr);
-  ::InvalidateRect(g_state.hwnd, nullptr, FALSE);
-
-  std::wstring dir = g_state.installDir;
-  bool desk = g_state.desktopShortcut;
-  bool assoc = g_state.associateFiles;
-
-  std::thread([dir, desk, assoc]() {
-    wchar_t tmpDir[MAX_PATH] = {};
-    ::GetTempPathW(MAX_PATH, tmpDir);
-    std::wstring setupExe = std::wstring(tmpDir) + L"BeatBoss-setup-assets.exe";
-
-    if (!ExtractAssetsTo(setupExe)) {
-      wchar_t selfPath[MAX_PATH] = {};
-      ::GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
-      std::wstring selfDir(selfPath);
-      size_t slash = selfDir.find_last_of(L"\\/");
-      if (slash != std::wstring::npos) {
-        setupExe = selfDir.substr(0, slash + 1) + L"BeatBoss-win64-2.1.0.exe";
-      }
-    }
-
-    std::wstring tasks;
-    if (desk) tasks += L"desktopicon";
-    if (assoc) {
-      if (!tasks.empty()) tasks += L",";
-      tasks += L"associatefiles";
-    }
-
-    std::wstring cmd = L"\"" + setupExe +
-        L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=\"" + dir + L"\"";
-    if (!tasks.empty()) cmd += L" /TASKS=\"" + tasks + L"\"";
-
-    STARTUPINFOW si = {};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi = {};
-    DWORD exitCode = 1;
-    if (::CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE,
-                         CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-      ::WaitForSingleObject(pi.hProcess, INFINITE);
-      ::GetExitCodeProcess(pi.hProcess, &exitCode);
-      ::CloseHandle(pi.hProcess);
-      ::CloseHandle(pi.hThread);
-    }
-
-    if (setupExe.find(tmpDir) == 0) {
-      ::DeleteFileW(setupExe.c_str());
-    }
-
-    ::PostMessageW(g_state.hwnd, WM_INSTALL_DONE, static_cast<WPARAM>(exitCode), 0);
-  }).detach();
 }
 
 constexpr float kRX = kLeftW + 34.0f;
@@ -635,7 +566,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       float x = static_cast<short>(LOWORD(lp)) / g_state.dpiScale;
       float y = static_cast<short>(HIWORD(lp)) / g_state.dpiScale;
       if (Hit(CloseBtnRect(), x, y)) {
-        ::DestroyWindow(hwnd);
+        if (g_state.stage != Stage::Installing) {
+          g_state.modalResult = 0;
+          g_state.modalLoopActive = false;
+        }
       } else if (Hit(MinBtnRect(), x, y)) {
         ::ShowWindow(hwnd, SW_MINIMIZE);
       } else if (g_state.stage == Stage::Welcome && Hit(EditToggleRect(), x, y)) {
@@ -660,171 +594,174 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ::InvalidateRect(hwnd, nullptr, FALSE);
       } else if (g_state.stage != Stage::Installing && Hit(PrimaryBtnRect(), x, y)) {
         if (g_state.stage == Stage::Welcome && g_state.licenseAccepted) {
-          StartInstallThread();
+          g_state.stage = Stage::Installing;
+          g_state.progress = 0.02f;
+          g_state.statusText = L"Preparing files...";
+          ::InvalidateRect(hwnd, nullptr, FALSE);
+          g_state.modalResult = 1;
+          g_state.modalLoopActive = false;
         } else if (g_state.stage == Stage::Finished) {
-          std::wstring exe = g_state.installDir + L"\\beatboss.exe";
-          ::ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr,
-                          g_state.installDir.c_str(), SW_SHOWNORMAL);
-          ::DestroyWindow(hwnd);
+          g_state.modalResult = 1;
+          g_state.modalLoopActive = false;
         } else if (g_state.stage == Stage::Error) {
-          ::DestroyWindow(hwnd);
+          g_state.modalResult = 0;
+          g_state.modalLoopActive = false;
         }
       }
       return 0;
     }
-    case WM_TIMER:
-      if (g_state.stage == Stage::Installing) {
-        if (g_state.progress > 0.28f) {
-          g_state.statusText = L"Installing BeatBoss...";
-        }
-        if (g_state.progress < 0.92f) {
-          g_state.progress += 0.012f;
-        }
-        ::InvalidateRect(hwnd, nullptr, FALSE);
-      }
+    case WM_CLOSE:
+      if (g_state.stage == Stage::Installing) return 0;
+      g_state.modalResult = 0;
+      g_state.modalLoopActive = false;
       return 0;
-    case WM_INSTALL_DONE: {
-      ::KillTimer(hwnd, 1);
-      if (wp == 0) {
-        g_state.progress = 1.0f;
-        g_state.stage = Stage::Finished;
-      } else {
-        g_state.stage = Stage::Error;
-        g_state.errorText = L"Installer returned exit code " + std::to_wstring(wp);
-      }
-      ::InvalidateRect(hwnd, nullptr, FALSE);
-      return 0;
-    }
     case WM_DESTROY:
-      ::PostQuitMessage(0);
+      g_state.hwnd = nullptr;
+      g_state.modalLoopActive = false;
       return 0;
   }
   return ::DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-}  // namespace
-
-bool ContainsFlagCaseInsensitive(const std::wstring& cmdLine,
-                                 const std::wstring& flag) {
-  std::wstring lowerCmd = cmdLine;
-  std::wstring lowerFlag = flag;
-  for (auto& ch : lowerCmd) ch = static_cast<wchar_t>(::towlower(ch));
-  for (auto& ch : lowerFlag) ch = static_cast<wchar_t>(::towlower(ch));
-  size_t pos = lowerCmd.find(lowerFlag);
-  while (pos != std::wstring::npos) {
-    bool leftOk = (pos == 0 || ::iswspace(lowerCmd[pos - 1]));
-    size_t endPos = pos + lowerFlag.size();
-    bool rightOk = (endPos == lowerCmd.size() || ::iswspace(lowerCmd[endPos]));
-    if (leftOk && rightOk) return true;
-    pos = lowerCmd.find(lowerFlag, pos + 1);
-  }
-  return false;
-}
-
-int RunSilentInstaller(const std::wstring& rawCmdLine) {
-  wchar_t tmpDir[MAX_PATH] = {};
-  ::GetTempPathW(MAX_PATH, tmpDir);
-  std::wstring setupExe = std::wstring(tmpDir) + L"BeatBoss-setup-assets.exe";
-
-  if (!ExtractAssetsTo(setupExe)) {
-    wchar_t selfPath[MAX_PATH] = {};
-    ::GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
-    std::wstring selfDir(selfPath);
-    size_t slash = selfDir.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) {
-      setupExe = selfDir.substr(0, slash + 1) + L"BeatBoss-win64-2.1.0.exe";
-    }
-  }
-
-  std::wstring cmd = L"\"" + setupExe + L"\" " + rawCmdLine;
-  if (!ContainsFlagCaseInsensitive(rawCmdLine, L"/VERYSILENT") &&
-      !ContainsFlagCaseInsensitive(rawCmdLine, L"/SILENT")) {
-    cmd += L" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
-  }
-
-  STARTUPINFOW si = {};
-  si.cb = sizeof(si);
-  PROCESS_INFORMATION pi = {};
-  DWORD exitCode = 1;
-  if (::CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE,
-                       CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-    ::WaitForSingleObject(pi.hProcess, INFINITE);
-    ::GetExitCodeProcess(pi.hProcess, &exitCode);
-    ::CloseHandle(pi.hProcess);
-    ::CloseHandle(pi.hThread);
-  }
-
-  if (setupExe.find(tmpDir) == 0) {
-    ::DeleteFileW(setupExe.c_str());
-  }
-  return static_cast<int>(exitCode);
-}
-
-int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR lpCmdLine, int) {
-  std::wstring cmdLineStr = lpCmdLine ? lpCmdLine : L"";
-  if (ContainsFlagCaseInsensitive(cmdLineStr, L"/VERYSILENT") ||
-      ContainsFlagCaseInsensitive(cmdLineStr, L"/SILENT") ||
-      ContainsFlagCaseInsensitive(cmdLineStr, L"/S") ||
-      ContainsFlagCaseInsensitive(cmdLineStr, L"--silent")) {
-    return RunSilentInstaller(cmdLineStr);
-  }
-
-  EnableDpiAwareness();
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-  GdiplusStartupInput gsi;
-  ULONG_PTR gdipToken = 0;
-  GdiplusStartup(&gdipToken, &gsi, nullptr);
-
-  g_state.installDir = DefaultInstallDir();
-  g_state.appIcon = ::LoadIconW(hInst, L"IDI_APPICON");
-  g_state.logoPng = LoadPngResource(103);
-  g_state.fontCollection = new PrivateFontCollection();
-  LoadMemoryFontResource(g_state.fontCollection, 104);
-  LoadMemoryFontResource(g_state.fontCollection, 105);
-  g_state.dpiScale = QueryDpiScale(nullptr);
-
-  WNDCLASSEXW wc = {};
-  wc.cbSize = sizeof(wc);
-  wc.lpfnWndProc = WndProc;
-  wc.hInstance = hInst;
-  wc.hCursor = ::LoadCursorW(nullptr, IDC_ARROW);
-  wc.hIcon = g_state.appIcon;
-  wc.lpszClassName = L"BeatBossCustomInstaller";
-  ::RegisterClassExW(&wc);
-
-  int physW = static_cast<int>(std::lround(kWinW * g_state.dpiScale));
-  int physH = static_cast<int>(std::lround(kWinH * g_state.dpiScale));
-  int sx = (::GetSystemMetrics(SM_CXSCREEN) - physW) / 2;
-  int sy = (::GetSystemMetrics(SM_CYSCREEN) - physH) / 2;
-
-  HWND hwnd = ::CreateWindowExW(
-      WS_EX_APPWINDOW, wc.lpszClassName, L"BeatBoss 2.1.0 Setup",
-      WS_POPUP | WS_VISIBLE | WS_MINIMIZEBOX,
-      sx, sy, physW, physH, nullptr, nullptr, hInst, nullptr);
-  g_state.hwnd = hwnd;
-
-  float winScale = QueryDpiScale(hwnd);
-  if (std::fabs(winScale - g_state.dpiScale) > 0.01f) {
-    g_state.dpiScale = winScale;
-    physW = static_cast<int>(std::lround(kWinW * winScale));
-    physH = static_cast<int>(std::lround(kWinH * winScale));
-    ::SetWindowPos(hwnd, nullptr, 0, 0, physW, physH, SWP_NOMOVE | SWP_NOZORDER);
-  }
-
-  DWORD pref = 2;  // DWMWCP_ROUND
-  ::DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &pref, sizeof(pref));
-
+int RunModalLoop() {
+  g_state.modalLoopActive = true;
+  g_state.modalResult = 0;
   MSG msg;
-  while (::GetMessageW(&msg, nullptr, 0, 0)) {
+  while (g_state.modalLoopActive && ::GetMessageW(&msg, nullptr, 0, 0) > 0) {
     ::TranslateMessage(&msg);
     ::DispatchMessageW(&msg);
   }
+  return g_state.modalResult;
+}
 
+}  // namespace
+
+extern "C" {
+
+BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID) {
+  if (reason == DLL_PROCESS_ATTACH) {
+    g_hInst = hInst;
+    ::DisableThreadLibraryCalls(hInst);
+  }
+  return TRUE;
+}
+
+int __stdcall ShowWelcomeWizard(const wchar_t* initialDir) {
+  EnableDpiAwareness();
+  if (g_gdipToken == 0) {
+    GdiplusStartupInput gsi;
+    GdiplusStartup(&g_gdipToken, &gsi, nullptr);
+  }
+
+  g_state.stage = Stage::Welcome;
+  g_state.showEdit = false;
+  g_state.installDir =
+      (initialDir && initialDir[0]) ? std::wstring(initialDir) : DefaultInstallDir();
+
+  if (!g_state.appIcon) g_state.appIcon = ::LoadIconW(g_hInst, L"IDI_APPICON");
+  if (!g_state.logoPng) g_state.logoPng = LoadPngResource(103);
+  if (!g_state.fontCollection) {
+    g_state.fontCollection = new PrivateFontCollection();
+    LoadMemoryFontResource(g_state.fontCollection, 104);
+    LoadMemoryFontResource(g_state.fontCollection, 105);
+  }
+  g_state.dpiScale = QueryDpiScale(nullptr);
+
+  if (!g_state.hwnd) {
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = g_hInst;
+    wc.hCursor = ::LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = g_state.appIcon;
+    wc.lpszClassName = L"BeatBossCustomInstaller";
+    ::RegisterClassExW(&wc);
+
+    int physW = static_cast<int>(std::lround(kWinW * g_state.dpiScale));
+    int physH = static_cast<int>(std::lround(kWinH * g_state.dpiScale));
+    int sx = (::GetSystemMetrics(SM_CXSCREEN) - physW) / 2;
+    int sy = (::GetSystemMetrics(SM_CYSCREEN) - physH) / 2;
+
+    HWND hwnd = ::CreateWindowExW(
+        WS_EX_APPWINDOW, wc.lpszClassName, L"BeatBoss 2.1.0 Setup",
+        WS_POPUP | WS_VISIBLE | WS_MINIMIZEBOX,
+        sx, sy, physW, physH, nullptr, nullptr, g_hInst, nullptr);
+    g_state.hwnd = hwnd;
+
+    float winScale = QueryDpiScale(hwnd);
+    if (std::fabs(winScale - g_state.dpiScale) > 0.01f) {
+      g_state.dpiScale = winScale;
+      physW = static_cast<int>(std::lround(kWinW * winScale));
+      physH = static_cast<int>(std::lround(kWinH * winScale));
+      ::SetWindowPos(hwnd, nullptr, 0, 0, physW, physH, SWP_NOMOVE | SWP_NOZORDER);
+    }
+
+    DWORD pref = 2;  // DWMWCP_ROUND
+    ::DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */,
+                            &pref, sizeof(pref));
+  } else {
+    ::ShowWindow(g_state.hwnd, SW_SHOW);
+    ::InvalidateRect(g_state.hwnd, nullptr, FALSE);
+  }
+
+  return RunModalLoop();
+}
+
+void __stdcall GetSelectedInstallDir(wchar_t* outBuf, int maxChars) {
+  if (!outBuf || maxChars <= 0) return;
+  std::wcsncpy(outBuf, g_state.installDir.c_str(), maxChars - 1);
+  outBuf[maxChars - 1] = L'\0';
+}
+
+int __stdcall GetDesktopShortcut() { return g_state.desktopShortcut ? 1 : 0; }
+
+int __stdcall GetAssociateFiles() { return g_state.associateFiles ? 1 : 0; }
+
+void __stdcall UpdateInstallProgress(int current, int maxVal) {
+  if (!g_state.hwnd) return;
+  static int lastPct = -1;
+  static DWORD lastTick = 0;
+
+  float ratio = (maxVal > 0) ? (static_cast<float>(current) / static_cast<float>(maxVal)) : 0.0f;
+  if (ratio < 0.0f) ratio = 0.0f;
+  if (ratio > 1.0f) ratio = 1.0f;
+
+  int pct = static_cast<int>(std::lround(ratio * 100.0f));
+  DWORD now = ::GetTickCount();
+  if (pct == lastPct && (now - lastTick) < 80) return;
+
+  lastPct = pct;
+  lastTick = now;
+  g_state.stage = Stage::Installing;
+  g_state.progress = ratio;
+  g_state.statusText = (ratio > 0.28f) ? L"Installing BeatBoss..." : L"Extracting files...";
+  ::InvalidateRect(g_state.hwnd, nullptr, FALSE);
+}
+
+int __stdcall ShowInstallFinished(const wchar_t* finalDir) {
+  if (!g_state.hwnd) return 0;
+  if (finalDir && finalDir[0]) {
+    g_state.installDir = finalDir;
+  }
+  g_state.progress = 1.0f;
+  g_state.stage = Stage::Finished;
+  ::InvalidateRect(g_state.hwnd, nullptr, FALSE);
+  return RunModalLoop();
+}
+
+void __stdcall DestroyCustomWizard() {
+  if (g_state.hwnd) {
+    ::DestroyWindow(g_state.hwnd);
+    g_state.hwnd = nullptr;
+  }
   delete g_state.logoPng;
   g_state.logoPng = nullptr;
   delete g_state.fontCollection;
   g_state.fontCollection = nullptr;
-  GdiplusShutdown(gdipToken);
-  ::CoUninitialize();
-  return 0;
+  if (g_gdipToken != 0) {
+    GdiplusShutdown(g_gdipToken);
+    g_gdipToken = 0;
+  }
 }
+
+}  // extern "C"

@@ -1,0 +1,10 @@
+LIBRARY beatboss_ui
+EXPORTS
+  ShowWelcomeWizard
+  GetSelectedInstallDir
+  GetDesktopShortcut
+  GetAssociateFiles
+  UpdateInstallProgress
+  ShowInstallFinished
+  DestroyCustomWizard
+

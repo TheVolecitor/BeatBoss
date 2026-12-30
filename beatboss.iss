@@ -49,6 +49,7 @@ Name: "desktopicon"; Description: "Create a &Desktop shortcut"; GroupDescription
 Name: "associatefiles"; Description: "Associate .bbdat backups and .bbplugin files with {#MyAppName}"; GroupDescription: "Integration:"
 
 [Files]
+Source: "windows\custom_installer\beatboss_ui.dll"; Flags: dontcopy
 Source: "build\windows\x64\runner\Release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -68,18 +69,152 @@ Root: HKCU; Subkey: "Software\Classes\BeatBoss.Plugin"; ValueType: string; Value
 Root: HKCU; Subkey: "Software\Classes\BeatBoss.Plugin\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: associatefiles
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; Flags: nowait postinstall skipifsilent; Check: ShouldAutoLaunchSilent
 
 [Code]
+var
+  CustomUiActive: Boolean;
+  WelcomeDone: Boolean;
+  UserCancelled: Boolean;
+
+function PostMessage(hWnd: HWND; Msg: UINT; wParam, lParam: Longint): BOOL;
+  external 'PostMessageW@user32.dll stdcall';
+function GetWindowLong(hWnd: HWND; nIndex: Integer): Longint;
+  external 'GetWindowLongW@user32.dll stdcall';
+function SetWindowLong(hWnd: HWND; nIndex: Integer; dwNewLong: Longint): Longint;
+  external 'SetWindowLongW@user32.dll stdcall';
+function SetLayeredWindowAttributes(hwnd: HWND; crKey: Longword; bAlpha: Byte; dwFlags: Longword): BOOL;
+  external 'SetLayeredWindowAttributes@user32.dll stdcall';
+function ShowWelcomeWizard(InitialDir: string): Integer;
+  external 'ShowWelcomeWizard@files:beatboss_ui.dll stdcall';
+procedure GetSelectedInstallDir(OutBuf: string; MaxChars: Integer);
+  external 'GetSelectedInstallDir@files:beatboss_ui.dll stdcall';
+function GetDesktopShortcut(): Integer;
+  external 'GetDesktopShortcut@files:beatboss_ui.dll stdcall';
+function GetAssociateFiles(): Integer;
+  external 'GetAssociateFiles@files:beatboss_ui.dll stdcall';
+procedure UpdateInstallProgress(Current, MaxVal: Integer);
+  external 'UpdateInstallProgress@files:beatboss_ui.dll stdcall';
+function ShowInstallFinished(FinalDir: string): Integer;
+  external 'ShowInstallFinished@files:beatboss_ui.dll stdcall';
+procedure DestroyCustomWizard();
+  external 'DestroyCustomWizard@files:beatboss_ui.dll stdcall';
+
+function ShouldAutoLaunchSilent(): Boolean;
+begin
+  Result := not CustomUiActive;
+end;
+
+function TrimNullTerminated(const S: string): string;
+var
+  P: Integer;
+begin
+  P := Pos(#0, S);
+  if P > 0 then
+    Result := Copy(S, 1, P - 1)
+  else
+    Result := S;
+end;
+
 procedure InitializeWizard();
 begin
-  WizardForm.Font.Name := 'Segoe UI';
-  WizardForm.WelcomeLabel1.Font.Name := 'Segoe UI Semibold';
-  WizardForm.WelcomeLabel1.Font.Size := 16;
-  WizardForm.PageNameLabel.Font.Name := 'Segoe UI Semibold';
-  WizardForm.PageNameLabel.Font.Size := 11;
-  WizardForm.FinishedHeadingLabel.Font.Name := 'Segoe UI Semibold';
-  WizardForm.FinishedHeadingLabel.Font.Size := 15;
-  WizardForm.WizardBitmapImage.Stretch := False;
-  WizardForm.WizardSmallBitmapImage.Stretch := False;
+  CustomUiActive := not WizardSilent();
+  WelcomeDone := False;
+  UserCancelled := False;
+
+  if CustomUiActive then
+  begin
+    WizardForm.Position := poDesigned;
+    WizardForm.BorderStyle := bsNone;
+    WizardForm.Width := 100;
+    WizardForm.Height := 100;
+    WizardForm.Left := -32000;
+    WizardForm.Top := -32000;
+    SetWindowLong(WizardForm.Handle, -20,
+      GetWindowLong(WizardForm.Handle, -20) or $00080000 or $00000080);
+    SetLayeredWindowAttributes(WizardForm.Handle, 0, 0, $00000002);
+  end;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if CustomUiActive then
+  begin
+    if (PageID = wpLicense) or (PageID = wpSelectDir) or
+       (PageID = wpSelectProgramGroup) or (PageID = wpSelectTasks) or
+       (PageID = wpReady) or (PageID = wpPreparing) then
+    begin
+      Result := True;
+    end;
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Res: Integer;
+  DirBuf: string;
+  ErrCode: Integer;
+begin
+  if not CustomUiActive then
+    Exit;
+
+  if (CurPageID = wpWelcome) and (not WelcomeDone) then
+  begin
+    WelcomeDone := True;
+    Res := ShowWelcomeWizard(WizardForm.DirEdit.Text);
+    if Res = 0 then
+    begin
+      UserCancelled := True;
+      DestroyCustomWizard();
+      WizardForm.Close;
+      Exit;
+    end;
+
+    SetLength(DirBuf, 1024);
+    GetSelectedInstallDir(DirBuf, 1024);
+    DirBuf := TrimNullTerminated(DirBuf);
+    if DirBuf <> '' then
+      WizardForm.DirEdit.Text := DirBuf;
+
+    if WizardForm.TasksList.Items.Count >= 2 then
+    begin
+      WizardForm.TasksList.Checked[0] := (GetDesktopShortcut() <> 0);
+      WizardForm.TasksList.Checked[1] := (GetAssociateFiles() <> 0);
+    end;
+
+    WizardForm.NextButton.Enabled := True;
+    PostMessage(WizardForm.NextButton.Handle, $00F5, 0, 0);
+  end
+  else if CurPageID = wpFinished then
+  begin
+    Res := ShowInstallFinished(ExpandConstant('{app}'));
+    DestroyCustomWizard();
+    if Res = 1 then
+      Exec(ExpandConstant('{app}\{#MyAppExeName}'), '', ExpandConstant('{app}'),
+           SW_SHOWNORMAL, ewNoWait, ErrCode);
+    WizardForm.NextButton.Enabled := True;
+    PostMessage(WizardForm.NextButton.Handle, $00F5, 0, 0);
+  end;
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+begin
+  if CustomUiActive then
+    UpdateInstallProgress(CurProgress, MaxProgress);
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if CustomUiActive and UserCancelled then
+    Confirm := False;
+end;
+
+procedure DeinitializeSetup();
+begin
+  if CustomUiActive then
+  begin
+    DestroyCustomWizard();
+    UnloadDLL(ExpandConstant('{tmp}\beatboss_ui.dll'));
+  end;
 end;
