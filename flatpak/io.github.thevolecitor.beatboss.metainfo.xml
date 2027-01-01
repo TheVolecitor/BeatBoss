@@ -16,7 +16,8 @@
     <mediatype>x-scheme-handler/beatboss</mediatype>
   </provides>
   <branding>
-    <color type="primary" scheme_preference="dark">#1db954</color>
+    <color type="primary" scheme_preference="light">#d4f7e0</color>
+    <color type="primary" scheme_preference="dark">#146c38</color>
   </branding>
   <description>
     <p>
@@ -41,20 +42,20 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <caption>Home screen in Classic theme</caption>
-      <image>https://beatboss.thevolecitor.qzz.io/images/screenshots/desktop-home-classic.png</image>
+      <caption>Discover moods, hits, and new releases</caption>
+      <image>https://beatboss.thevolecitor.qzz.io/images/screenshots/flathub-discover.png</image>
     </screenshot>
     <screenshot>
-      <caption>Now Playing view with Queue and Lyrics</caption>
-      <image>https://beatboss.thevolecitor.qzz.io/images/screenshots/desktop-skin-4.png</image>
+      <caption>Word-synced lyrics that follow the song</caption>
+      <image>https://beatboss.thevolecitor.qzz.io/images/screenshots/flathub-lyrics.png</image>
     </screenshot>
     <screenshot>
-      <caption>Liquid Glass theme</caption>
-      <image>https://beatboss.thevolecitor.qzz.io/images/screenshots/desktop-skin-3.png</image>
+      <caption>Find any song, artist, or album</caption>
+      <image>https://beatboss.thevolecitor.qzz.io/images/screenshots/flathub-search.png</image>
     </screenshot>
     <screenshot>
-      <caption>Minimalist Monolith theme</caption>
-      <image>https://beatboss.thevolecitor.qzz.io/images/screenshots/desktop-skin-2.png</image>
+      <caption>Adaptive themes built for your desktop</caption>
+      <image>https://beatboss.thevolecitor.qzz.io/images/screenshots/flathub-home.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1" />
