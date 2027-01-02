@@ -402,7 +402,8 @@ class BeatBossApp extends StatelessWidget {
     final settings = context.watch<SettingsService>();
     final isMiniPlayer =
         context.select<DesktopTrayService, bool>((t) => t.isMiniPlayer);
-    final themeMode = settings.themeMode;
+    final themeMode =
+        settings.isDarkMode ? ThemeMode.dark : ThemeMode.light;
 
     return MaterialApp(
       title: 'BeatBoss',
