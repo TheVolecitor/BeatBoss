@@ -17,6 +17,35 @@ class CapturedWebViewCookie {
   });
 }
 
+/// Parses a raw `name=value; name2=value2` cookie string.
+///
+/// Each pair is split at its first `=`, preserving `=` characters in values
+/// (for example `PREF=f6=40000000&hl=en` or base64-padded session values).
+List<CapturedWebViewCookie> parseCapturedCookieHeader(
+  String header, {
+  required String domain,
+  String path = '/',
+}) {
+  final cookies = <CapturedWebViewCookie>[];
+  for (final part in header.split(';')) {
+    final piece = part.trim();
+    if (piece.isEmpty) continue;
+    final separator = piece.indexOf('=');
+    if (separator <= 0) continue;
+    final name = piece.substring(0, separator).trim();
+    if (name.isEmpty) continue;
+    cookies.add(
+      CapturedWebViewCookie(
+        name: name,
+        value: piece.substring(separator + 1),
+        domain: domain,
+        path: path,
+      ),
+    );
+  }
+  return cookies;
+}
+
 /// Builds a `Cookie` header for [url] from [cookies].
 ///
 /// Only cookies that apply to [url] are included: names and values must be
@@ -129,6 +158,40 @@ int _effectivePort(Uri uri) {
     default:
       return 0;
   }
+}
+
+Uri? _absoluteWebUri(String? raw) {
+  final trimmed = raw?.trim() ?? '';
+  if (trimmed.isEmpty) return null;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || !uri.isAbsolute || uri.host.isEmpty) return null;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return null;
+  return uri.path.isEmpty ? uri.replace(path: '/') : uri;
+}
+
+/// Picks the URL whose cookie scope should be read.
+///
+/// When [currentUrl] satisfies [matchUrl], it is preferred so path-scoped
+/// cookies for the page actually reached are included. Otherwise the configured
+/// [matchUrl] is used as the target, falling back to [currentUrl] and then
+/// [fallbackUrl].
+Uri? resolveCookieTargetUri({
+  required String? matchUrl,
+  required String? currentUrl,
+  required String? fallbackUrl,
+}) {
+  final match = matchUrl?.trim() ?? '';
+  final current = currentUrl?.trim() ?? '';
+  if (match.isNotEmpty &&
+      current.isNotEmpty &&
+      webViewUrlMatches(current, match)) {
+    final reached = _absoluteWebUri(current);
+    if (reached != null) return reached;
+  }
+  return _absoluteWebUri(matchUrl) ??
+      _absoluteWebUri(currentUrl) ??
+      _absoluteWebUri(fallbackUrl);
 }
 
 /// Whether [currentUrl] has reached [matchUrl].

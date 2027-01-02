@@ -3,11 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_windows/webview_flutter_windows.dart' as win_wv;
 
 import 'plugin_webview_utils.dart';
+
+const MethodChannel _androidWebViewCookieChannel = MethodChannel(
+  'com.beatboss.app/webview_cookies',
+);
 
 /// Cross-platform in-app WebView dialog for plugins.
 ///
@@ -74,6 +79,8 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
   bool _ready = false;
   bool _completed = false;
   bool _capturing = false;
+  bool _pasteDialogOpen = false;
+  String? _pendingAutoCaptureUrl;
   String? _error;
   String? _currentUrl;
 
@@ -106,6 +113,26 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
             $postExpr;
           }
         };
+        if (!window.__beatbossLocationHookInstalled) {
+          window.__beatbossLocationHookInstalled = true;
+          var reportLocation = function() {
+            var payload = { action: 'locationChanged', url: String(window.location.href || '') };
+            $postExpr;
+          };
+          var wrapHistory = function(name) {
+            var original = history[name];
+            if (typeof original !== 'function') return;
+            history[name] = function() {
+              var result = original.apply(this, arguments);
+              reportLocation();
+              return result;
+            };
+          };
+          wrapHistory('pushState');
+          wrapHistory('replaceState');
+          window.addEventListener('popstate', reportLocation);
+          window.addEventListener('hashchange', reportLocation);
+        }
       })();
     ''';
   }
@@ -139,6 +166,10 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
       await ctrl.initialize();
       await ctrl.setBackgroundColor(const Color(0xFF121318));
       _winMsgSub = ctrl.webMessage.listen(_handleBridgeMessage);
+      // SourceChanged can fire before ContentLoading for a full navigation, so
+      // only record the URL here. Full navigations capture after
+      // navigationCompleted, and same-page history changes are reported by the
+      // injected location hook in _bridgeScript.
       _winUrlSub = ctrl.url.listen((currentUrl) {
         _currentUrl = currentUrl;
       });
@@ -216,9 +247,12 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
     if (_completed || _capturing) return;
     final matchUrl = widget.matchUrl?.trim() ?? '';
     if (matchUrl.isEmpty || url == null) return;
-    if (webViewUrlMatches(url, matchUrl)) {
-      unawaited(_captureCookiesAndClose(url));
+    if (!webViewUrlMatches(url, matchUrl)) return;
+    if (_pasteDialogOpen) {
+      _pendingAutoCaptureUrl = url;
+      return;
     }
+    unawaited(_captureCookiesAndClose(url));
   }
 
   void _handleBridgeMessage(dynamic raw) {
@@ -243,27 +277,22 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
         if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
           launchUrl(uri, mode: LaunchMode.externalApplication);
         }
+      } else if (action == 'locationChanged') {
+        final currentUrl = msg['url']?.toString() ?? '';
+        if (currentUrl.isNotEmpty) {
+          _currentUrl = currentUrl;
+          _maybeAutoCapture(currentUrl);
+        }
       }
     }
   }
 
   Uri? _targetCookieUri(String? currentUrl) {
-    final candidates = <String?>[
-      widget.matchUrl?.trim(),
-      currentUrl,
-      widget.url?.trim(),
-    ];
-    for (final raw in candidates) {
-      if (raw == null || raw.isEmpty) continue;
-      final uri = Uri.tryParse(raw);
-      if (uri != null &&
-          uri.isAbsolute &&
-          (uri.scheme == 'http' || uri.scheme == 'https') &&
-          uri.host.isNotEmpty) {
-        return uri.path.isEmpty ? uri.replace(path: '/') : uri;
-      }
-    }
-    return null;
+    return resolveCookieTargetUri(
+      matchUrl: widget.matchUrl,
+      currentUrl: currentUrl ?? _currentUrl,
+      fallbackUrl: widget.url,
+    );
   }
 
   Future<String> _readDocumentCookie(
@@ -291,27 +320,58 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
       if (current == null || !current.isAbsolute || current.host.isEmpty) {
         return text.trim();
       }
-      final parsedCookies = <CapturedWebViewCookie>[];
-      for (final part in text.split(';')) {
-        final piece = part.trim();
-        final eq = piece.indexOf('=');
-        if (eq <= 0) continue;
-        parsedCookies.add(
-          CapturedWebViewCookie(
-            name: piece.substring(0, eq).trim(),
-            value: piece.substring(eq + 1),
-            domain: current.host,
-            path: '/',
-          ),
-        );
-      }
       return buildCookieHeader(
-        parsedCookies,
+        parseCapturedCookieHeader(text, domain: current.host),
         url: targetUri ?? current,
       );
     } catch (_) {
       return '';
     }
+  }
+
+  Future<String> _readPlatformCookieHeader(Uri targetUri) async {
+    if (Platform.isAndroid) {
+      final raw = await _androidWebViewCookieChannel.invokeMethod<String>(
+        'getCookies',
+        <String, String>{'url': targetUri.toString()},
+      );
+      if (raw == null || raw.trim().isEmpty) return '';
+      return buildCookieHeader(
+        parseCapturedCookieHeader(raw, domain: targetUri.host),
+        url: targetUri,
+      );
+    }
+    if (Platform.isWindows && _winCtrl != null) {
+      final cookies = await _winCtrl!.getCookies(targetUri.toString());
+      return buildCookieHeader(
+        cookies.map(
+          (cookie) => CapturedWebViewCookie(
+            name: cookie.name,
+            value: cookie.value,
+            domain: cookie.domain,
+            path: cookie.path,
+            expires: cookie.expires,
+          ),
+        ),
+        url: targetUri,
+      );
+    }
+    if (_mobileCtrl != null) {
+      final cookies =
+          await WebViewCookieManager().getCookies(domain: targetUri);
+      return buildCookieHeader(
+        cookies.map(
+          (cookie) => CapturedWebViewCookie(
+            name: cookie.name,
+            value: cookie.value,
+            domain: cookie.domain,
+            path: cookie.path,
+          ),
+        ),
+        url: targetUri,
+      );
+    }
+    return '';
   }
 
   Future<void> _captureCookiesAndClose([String? currentUrl]) async {
@@ -322,41 +382,16 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
     var captured = '';
     try {
       if (targetUri != null) {
-        if (Platform.isWindows && _winCtrl != null) {
-          final cookies = await _winCtrl!.getCookies(targetUri.toString());
-          captured = buildCookieHeader(
-            cookies.map(
-              (cookie) => CapturedWebViewCookie(
-                name: cookie.name,
-                value: cookie.value,
-                domain: cookie.domain,
-                path: cookie.path,
-                expires: cookie.expires,
-              ),
-            ),
-            url: targetUri,
-          );
-        } else if (_mobileCtrl != null) {
-          final cookies =
-              await WebViewCookieManager().getCookies(domain: targetUri);
-          captured = buildCookieHeader(
-            cookies.map(
-              (cookie) => CapturedWebViewCookie(
-                name: cookie.name,
-                value: cookie.value,
-                domain: cookie.domain,
-                path: cookie.path,
-              ),
-            ),
-            url: targetUri,
-          );
-        }
+        captured = await _readPlatformCookieHeader(targetUri);
       }
     } catch (_) {}
     if (captured.isEmpty) {
       captured = await _readDocumentCookie(url, targetUri);
     }
-    if (!mounted) return;
+    if (!mounted || _completed) {
+      if (mounted) _capturing = false;
+      return;
+    }
     _capturing = false;
     _completed = true;
     Navigator.of(context).pop(captured.isEmpty ? null : captured);
@@ -404,11 +439,27 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
   }
 
   Future<void> _pasteManually() async {
-    if (_completed || _capturing) return;
-    final pasted = await _showPasteDialog();
-    if (pasted == null || !mounted || _completed) return;
-    _completed = true;
-    Navigator.of(context).pop(pasted);
+    if (_completed || _capturing || _pasteDialogOpen) return;
+    _pasteDialogOpen = true;
+    String? pasted;
+    try {
+      pasted = await _showPasteDialog();
+    } finally {
+      _pasteDialogOpen = false;
+    }
+    if (!mounted) return;
+    if (pasted != null) {
+      if (_completed) return;
+      _pendingAutoCaptureUrl = null;
+      _completed = true;
+      Navigator.of(context).pop(pasted);
+      return;
+    }
+    final pendingUrl = _pendingAutoCaptureUrl;
+    _pendingAutoCaptureUrl = null;
+    if (!_completed && pendingUrl != null) {
+      _maybeAutoCapture(pendingUrl);
+    }
   }
 
   @override

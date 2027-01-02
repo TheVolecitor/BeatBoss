@@ -82,6 +82,68 @@ void main() {
     });
   });
 
+  group('parseCapturedCookieHeader', () {
+    test('splits cookie pairs at the first = and preserves values', () {
+      final cookies = parseCapturedCookieHeader(
+        'PREF=f6=40000000&hl=en; __Secure-3PSID=abc==; malformed; '
+        '=blank; SID=xyz',
+        domain: 'music.youtube.com',
+      );
+      expect(
+        cookies.map((cookie) => '${cookie.name}=${cookie.value}').toList(),
+        [
+          'PREF=f6=40000000&hl=en',
+          '__Secure-3PSID=abc==',
+          'SID=xyz',
+        ],
+      );
+      expect(cookies.every((cookie) => cookie.path == '/'), isTrue);
+      expect(
+        cookies.every((cookie) => cookie.domain == 'music.youtube.com'),
+        isTrue,
+      );
+    });
+  });
+
+  group('resolveCookieTargetUri', () {
+    test('prefers the reached URL when it satisfies matchUrl', () {
+      final uri = resolveCookieTargetUri(
+        matchUrl: 'https://example.com',
+        currentUrl: 'https://example.com/app?tab=1',
+        fallbackUrl: 'https://example.com/login',
+      );
+      expect(uri.toString(), 'https://example.com/app?tab=1');
+    });
+
+    test('falls back to the configured match URL for other pages', () {
+      final uri = resolveCookieTargetUri(
+        matchUrl: 'https://example.com',
+        currentUrl: 'https://accounts.google.com/ServiceLogin',
+        fallbackUrl: 'https://accounts.google.com/',
+      );
+      expect(uri.toString(), 'https://example.com/');
+    });
+
+    test('uses current URL before fallback when no match URL is configured',
+        () {
+      final uri = resolveCookieTargetUri(
+        matchUrl: null,
+        currentUrl: 'https://example.com/app',
+        fallbackUrl: 'https://example.com/login',
+      );
+      expect(uri.toString(), 'https://example.com/app');
+    });
+
+    test('rejects non-http targets', () {
+      final uri = resolveCookieTargetUri(
+        matchUrl: 'javascript:alert(1)',
+        currentUrl: 'file:///tmp/page.html',
+        fallbackUrl: 'https://example.com',
+      );
+      expect(uri.toString(), 'https://example.com/');
+    });
+  });
+
   group('buildCookieHeader', () {
     final now = DateTime.utc(2027, 1, 2, 12);
 
