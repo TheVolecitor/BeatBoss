@@ -68,4 +68,7 @@ class PlatformHelper {
 
   /// No-op on web
   static void ensureMpvConfig() {}
+
+  /// No-op on web
+  static Future<String> prepareWindowsHiveDir() async => '';
 }

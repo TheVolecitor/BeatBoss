@@ -105,9 +105,15 @@ void main(List<String> args) async {
       MpvAudioKit.ensureInitialized();
     }
 
-    // Initialize Hive for local storage. Inside a Flatpak sandbox, ~/Documents
-    // is not persisted across runs, so store Hive boxes under XDG_DATA_HOME.
-    if (!kIsWeb &&
+    // Initialize Hive for local storage.
+    // On Windows, Hive.initFlutter() defaults to Documents (often OneDrive\Documents,
+    // which triggers Controlled Folder Access). Store Hive under AppData instead.
+    // Inside a Linux Flatpak sandbox, ~/Documents is not persisted across runs,
+    // so store Hive boxes under XDG_DATA_HOME.
+    if (!kIsWeb && PlatformHelper.isWindows) {
+      final hivePath = await PlatformHelper.prepareWindowsHiveDir();
+      Hive.init(hivePath);
+    } else if (!kIsWeb &&
         PlatformHelper.isLinux &&
         PlatformHelper.getEnv('FLATPAK_ID').isNotEmpty) {
       final supportDir = await getApplicationSupportDirectory();
@@ -396,7 +402,7 @@ class BeatBossApp extends StatelessWidget {
     final settings = context.watch<SettingsService>();
     final isMiniPlayer =
         context.select<DesktopTrayService, bool>((t) => t.isMiniPlayer);
-    final themeMode = settings.isDarkMode ? ThemeMode.dark : ThemeMode.light;
+    final themeMode = settings.themeMode;
 
     return MaterialApp(
       title: 'BeatBoss',

@@ -213,4 +213,40 @@ network-timeout=30
       print('[PlatformHelper] Failed to create mpv.conf: $e');
     }
   }
+
+  /// Prepares the Windows Hive directory under `ApplicationSupport` (`%APPDATA%`)
+  /// and performs a best-effort one-time copy of existing `.hive` files from
+  /// `Documents` (which may live under OneDrive and trigger Controlled Folder Access).
+  static Future<String> prepareWindowsHiveDir() async {
+    final supportDir = await getApplicationSupportDirectory();
+    final hiveDir = Directory('${supportDir.path}${Platform.pathSeparator}hive');
+    if (!hiveDir.existsSync()) {
+      hiveDir.createSync(recursive: true);
+    }
+
+    final hasMigrated = hiveDir
+        .listSync()
+        .any((e) => e.path.toLowerCase().endsWith('.hive'));
+    if (!hasMigrated) {
+      try {
+        final docsDir = await getApplicationDocumentsDirectory();
+        if (docsDir.existsSync()) {
+          for (final entity in docsDir.listSync()) {
+            if (entity is File && entity.path.toLowerCase().endsWith('.hive')) {
+              final name = entity.uri.pathSegments.last;
+              final dest = File('${hiveDir.path}${Platform.pathSeparator}$name');
+              if (!dest.existsSync()) {
+                try {
+                  entity.copySync(dest.path);
+                } catch (_) {}
+              }
+            }
+          }
+        }
+      } catch (_) {
+        // Documents folder may be blocked by Controlled Folder Access; start fresh.
+      }
+    }
+    return hiveDir.path;
+  }
 }
