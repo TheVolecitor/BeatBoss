@@ -214,8 +214,11 @@ class DownloadManagerService extends ChangeNotifier {
     if (cache != null) {
       try {
         final downloadDir = await _settingsService.getDownloadLocation();
+        final workDir = PlatformHelper.isAndroid
+            ? await _dm.getAndroidStagingDir()
+            : downloadDir;
         final promoted = await cache.promote(track,
-            destDir: downloadDir, safeName: safeName);
+            destDir: workDir, safeName: safeName);
         if (promoted != null) {
           print('[Download] Reused cached file: $promoted');
           try {
@@ -223,7 +226,18 @@ class DownloadManagerService extends ChangeNotifier {
           } catch (e) {
             print('[Download] Metadata error (ignored): $e');
           }
-          await _settingsService.registerDownload(trackId, promoted,
+          String finalStoredPath = promoted;
+          if (PlatformHelper.isAndroid) {
+            final dot = promoted.lastIndexOf('.');
+            final ext = dot >= 0 ? promoted.substring(dot) : '.m4a';
+            finalStoredPath = await _dm.exportAndroidDownload(
+              sourcePath: promoted,
+              destDir: downloadDir,
+              fileName: '$safeName$ext',
+              mimeType: _mimeForExtension(ext),
+            );
+          }
+          await _settingsService.registerDownload(trackId, finalStoredPath,
               track: track);
           _notifyComplete(trackId, title,
               success: true, message: 'Downloaded · $artist');
@@ -244,10 +258,13 @@ class DownloadManagerService extends ChangeNotifier {
 
     try {
       final downloadDir = await _settingsService.getDownloadLocation();
-      await PlatformHelper.ensureDir(downloadDir);
+      final workDir = PlatformHelper.isAndroid
+          ? await _dm.getAndroidStagingDir()
+          : downloadDir;
+      await PlatformHelper.ensureDir(workDir);
 
       final tempPath =
-          '$downloadDir${PlatformHelper.pathSeparator}$safeName.tmp';
+          '$workDir${PlatformHelper.pathSeparator}$safeName.tmp';
 
       print('[Download] Starting: $tempPath');
 
@@ -281,18 +298,28 @@ class DownloadManagerService extends ChangeNotifier {
       print(
           '[Download] Detected format: $extension (ContentType: $contentType)');
 
-      final finalPath =
-          '$downloadDir${PlatformHelper.pathSeparator}$safeName$extension';
+      final stagedFinalPath =
+          '$workDir${PlatformHelper.pathSeparator}$safeName$extension';
 
       // Rename .tmp -> .extension
-      await PlatformHelper.renameFile(tempPath, finalPath);
+      await PlatformHelper.renameFile(tempPath, stagedFinalPath);
 
       // Write Metadata (Try-Catch Wrapper)
-      print('[Download] Writing metadata to $finalPath...');
+      print('[Download] Writing metadata to $stagedFinalPath...');
       await Future.delayed(
           const Duration(milliseconds: 500)); // Wait for file handle release
 
-      await _writeMetadata(finalPath, track);
+      await _writeMetadata(stagedFinalPath, track);
+
+      String finalPath = stagedFinalPath;
+      if (PlatformHelper.isAndroid) {
+        finalPath = await _dm.exportAndroidDownload(
+          sourcePath: stagedFinalPath,
+          destDir: downloadDir,
+          fileName: '$safeName$extension',
+          mimeType: _mimeForExtension(extension),
+        );
+      }
 
       // Register download in settings (with metadata)
       await _settingsService.registerDownload(trackId, finalPath, track: track);
@@ -327,6 +354,25 @@ class DownloadManagerService extends ChangeNotifier {
       notifyListeners();
       onComplete?.call(false, errText);
       return false;
+    }
+  }
+
+  /// Pick a SAF directory on Android (ACTION_OPEN_DOCUMENT_TREE).
+  Future<String?> pickAndroidDownloadDirectory() => _dm.pickSafDirectory();
+
+  String _mimeForExtension(String ext) {
+    switch (ext.toLowerCase()) {
+      case '.flac':
+        return 'audio/flac';
+      case '.mp3':
+        return 'audio/mpeg';
+      case '.ogg':
+        return 'audio/ogg';
+      case '.opus':
+        return 'audio/opus';
+      case '.m4a':
+      default:
+        return 'audio/mp4';
     }
   }
 
@@ -431,7 +477,11 @@ class DownloadManagerService extends ChangeNotifier {
     final path = _settingsService.getLocalPath(trackId);
     if (path == null) return false;
     try {
-      PlatformHelper.deleteFile(path);
+      if (path.startsWith('content://')) {
+        await _dm.deleteContentUri(path);
+      } else {
+        PlatformHelper.deleteFile(path);
+      }
       await _settingsService.unregisterDownload(trackId);
       notifyListeners();
       return true;

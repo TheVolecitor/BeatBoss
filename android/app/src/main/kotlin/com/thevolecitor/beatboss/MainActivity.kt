@@ -1,10 +1,12 @@
 package com.thevolecitor.beatboss
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.UiModeManager
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -19,6 +21,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -34,6 +38,9 @@ class MainActivity : FlutterActivity() {
     private val displayChannelName = "com.beatboss.app/display"
     private val updaterChannelName = "com.beatboss.app/updater"
     private val downloadsChannelName = "com.beatboss.app/downloads"
+    private val safChannelName = "com.beatboss.app/saf"
+    private val safTreeRequestCode = 9412
+    private var pendingSafTreeResult: MethodChannel.Result? = null
     private val videoExportChannelName = "com.beatboss.app/video_export"
     private val deepLinkChannelName = "com.thevolecitor.beatboss/deep_link"
     private val discordRpcChannelName = "com.beatboss.app/discord_rpc"
@@ -199,6 +206,57 @@ class MainActivity : FlutterActivity() {
                     val id = call.argument<String>("id") ?: ""
                     cancelDownloadNotification(id)
                     result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(messenger, safChannelName).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickSafDirectory" -> {
+                    if (pendingSafTreeResult != null) {
+                        result.error("BUSY", "Directory picker already active", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingSafTreeResult = result
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                        addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                        )
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, safTreeRequestCode)
+                }
+                "exportAudioFile" -> {
+                    val sourcePath = call.argument<String>("sourcePath") ?: ""
+                    val destDir = call.argument<String>("destDir") ?: ""
+                    val fileName = call.argument<String>("fileName") ?: ""
+                    val mimeType = call.argument<String>("mimeType") ?: "audio/mp4"
+                    Thread {
+                        try {
+                            val outPath = exportAudioFileToDestination(sourcePath, destDir, fileName, mimeType)
+                            mainHandler.post { result.success(outPath) }
+                        } catch (e: Exception) {
+                            mainHandler.post { result.error("EXPORT_FAILED", e.message ?: "Export failed", null) }
+                        }
+                    }.start()
+                }
+                "deleteUri" -> {
+                    val uriStr = call.argument<String>("uri") ?: ""
+                    Thread {
+                        val ok = deleteContentUri(uriStr)
+                        mainHandler.post { result.success(ok) }
+                    }.start()
+                }
+                "uriExists" -> {
+                    val uriStr = call.argument<String>("uri") ?: ""
+                    Thread {
+                        val ok = contentUriExists(uriStr)
+                        mainHandler.post { result.success(ok) }
+                    }.start()
                 }
                 else -> result.notImplemented()
             }
@@ -791,5 +849,132 @@ class MainActivity : FlutterActivity() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
         nm.cancel(downloadNotifId(id))
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == safTreeRequestCode) {
+            val cb = pendingSafTreeResult
+            pendingSafTreeResult = null
+            if (cb == null) return
+            if (resultCode == Activity.RESULT_OK) {
+                val uri = data?.data
+                if (uri != null) {
+                    try {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                    } catch (_: Exception) {
+                    }
+                    cb.success(uri.toString())
+                    return
+                }
+            }
+            cb.success(null)
+        }
+    }
+
+    private fun exportAudioFileToDestination(
+        sourcePath: String,
+        destDir: String,
+        fileName: String,
+        mimeType: String
+    ): String {
+        val srcFile = File(sourcePath)
+        if (!srcFile.exists()) throw IllegalStateException("Staged file missing: $sourcePath")
+
+        if (destDir.startsWith("content://")) {
+            val treeUri = Uri.parse(destDir)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri)
+            )
+            val docUri = DocumentsContract.createDocument(contentResolver, parentDocUri, mimeType, fileName)
+                ?: throw IllegalStateException("Failed to create SAF document")
+            contentResolver.openOutputStream(docUri)?.use { out ->
+                srcFile.inputStream().use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("Failed to open SAF output stream")
+            srcFile.delete()
+            return docUri.toString()
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rel = if (destDir.startsWith("/storage/emulated/0/")) {
+                destDir.removePrefix("/storage/emulated/0/").trimEnd('/') + "/"
+            } else {
+                "Music/BeatBoss/"
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, rel)
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val itemUri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("MediaStore insert failed")
+            try {
+                contentResolver.openOutputStream(itemUri)?.use { out ->
+                    srcFile.inputStream().use { input -> input.copyTo(out) }
+                } ?: throw IllegalStateException("Failed to open MediaStore output stream")
+                val done = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                contentResolver.update(itemUri, done, null, null)
+                srcFile.delete()
+            } catch (e: Exception) {
+                try {
+                    contentResolver.delete(itemUri, null, null)
+                } catch (_: Exception) {
+                }
+                throw e
+            }
+            try {
+                contentResolver.query(itemUri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+                        if (idx >= 0) {
+                            val dataPath = c.getString(idx)
+                            if (!dataPath.isNullOrEmpty() && File(dataPath).canRead()) {
+                                return dataPath
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            return itemUri.toString()
+        }
+
+        val dir = File(destDir)
+        if (!dir.exists()) dir.mkdirs()
+        val destFile = File(dir, fileName)
+        srcFile.inputStream().use { input ->
+            destFile.outputStream().use { out -> input.copyTo(out) }
+        }
+        srcFile.delete()
+        return destFile.absolutePath
+    }
+
+    private fun deleteContentUri(uriStr: String): Boolean {
+        if (!uriStr.startsWith("content://")) return false
+        val uri = Uri.parse(uriStr)
+        return try {
+            DocumentsContract.deleteDocument(contentResolver, uri)
+        } catch (_: Exception) {
+            try {
+                contentResolver.delete(uri, null, null) > 0
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    private fun contentUriExists(uriStr: String): Boolean {
+        if (!uriStr.startsWith("content://")) return false
+        return try {
+            contentResolver.openAssetFileDescriptor(Uri.parse(uriStr), "r")?.use { true } ?: false
+        } catch (_: Exception) {
+            false
+        }
     }
 }

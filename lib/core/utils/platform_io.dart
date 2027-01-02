@@ -12,7 +12,8 @@ class PlatformHelper {
   static bool get isIOS => Platform.isIOS;
   static bool get isMacOS => Platform.isMacOS;
 
-  static bool fileExists(String path) => File(path).existsSync();
+  static bool fileExists(String path) =>
+      path.startsWith('content://') || File(path).existsSync();
 
   static List<int> zlibDecode(List<int> bytes) => zlib.decode(bytes);
 

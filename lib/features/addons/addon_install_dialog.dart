@@ -101,15 +101,22 @@ class _AddonInstallDialogState extends State<AddonInstallDialog> {
       _error = null;
     });
     try {
+      final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
       final res = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['bbplugin', 'zip', 'js'],
+        type: isAndroid ? FileType.any : FileType.custom,
+        allowedExtensions: isAndroid ? null : const ['bbplugin', 'zip', 'js'],
         withData: true,
       );
       final file = res?.files.singleOrNull;
       if (file == null) {
         if (mounted) setState(() => _isLoading = false);
         return;
+      }
+      final lowerName = file.name.toLowerCase();
+      if (!lowerName.endsWith('.bbplugin') &&
+          !lowerName.endsWith('.zip') &&
+          !lowerName.endsWith('.js')) {
+        throw Exception('Please select a .bbplugin, .zip, or .js plugin file');
       }
       final bytes = file.bytes;
       if (bytes == null) {

@@ -1029,8 +1029,8 @@ class _SettingsPageScaffoldState extends State<_SettingsPageScaffold> {
     // TraversalDirection.up
     var prevIdx = idx - 1;
     if (curGroup != null) {
-      while (prevIdx >= 0 &&
-          _horizontalGroupId(candidates[prevIdx]) == curGroup) {
+      while (
+          prevIdx >= 0 && _horizontalGroupId(candidates[prevIdx]) == curGroup) {
         prevIdx--;
       }
     }
@@ -1318,19 +1318,46 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
               onSelect: (style) {
                 settings.setUiStyle(style);
                 if (style == AppUiStyle.monolith) {
-                  settings.setAccentColor(
-                      MonolithTheme.defaultAccent.toARGB32());
+                  settings
+                      .setAccentColor(MonolithTheme.defaultAccent.toARGB32());
                 }
               },
             ),
             ListTile(
-              leading: const Icon(Icons.dark_mode_outlined),
+              leading: const Icon(Icons.brightness_auto_outlined),
               title: Text(s.darkMode),
-              subtitle: Text(s.darkModeSub),
-              trailing: _ThemedSwitch(
-                value: isDark,
-                onChanged: (_) => settings.toggleTheme(),
-                activeThumbColor: AppTheme.primaryGreen,
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    segments: [
+                      const ButtonSegment(
+                        value: 'system',
+                        label: Text('System'),
+                      ),
+                      ButtonSegment(
+                        value: 'light',
+                        label: Text(s.lightLabel),
+                      ),
+                      ButtonSegment(
+                        value: 'dark',
+                        label: Text(s.darkLabel),
+                      ),
+                    ],
+                    selected: {
+                      const {'system', 'light', 'dark'}.contains(settings.theme)
+                          ? settings.theme
+                          : 'system',
+                    },
+                    onSelectionChanged: (sel) => settings.setTheme(sel.first),
+                  ),
+                ),
               ),
             ),
             if (!settings.simpleSettingsMode &&
@@ -1541,569 +1568,577 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
           const SizedBox(height: 20),
           _SettingsSection(
             title: s.typographyAndFonts,
-          isDark: isDark,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: (isDark ? Colors.white : Colors.black)
-                      .withValues(alpha: 0.035),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
+            isDark: isDark,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
                     color: (isDark ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.07),
+                        .withValues(alpha: 0.035),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (isDark ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.07),
+                    ),
                   ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Now Playing - BeatBoss',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: isDark ? Colors.white : Colors.black,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Now Playing - BeatBoss',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: isDark ? Colors.white : Colors.black,
+                              ),
                             ),
                           ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color:
-                                AppTheme.primaryGreen.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${(settings.fontScale * 100).round()}%',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.primaryGreen,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color:
+                                  AppTheme.primaryGreen.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${(settings.fontScale * 100).round()}%',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryGreen,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'The quick brown fox jumps over the lazy dog • 123456',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: isDark ? Colors.white70 : Colors.black87,
+                        ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.format_size_rounded,
-                        size: 18,
-                        color: isDark ? Colors.white70 : Colors.black87,
-                      ),
-                      const SizedBox(width: 10),
+                      const SizedBox(height: 4),
                       Text(
-                        s.textSize,
+                        'The quick brown fox jumps over the lazy dog • 123456',
                         style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                      ),
-                      const Spacer(),
-                      if ((settings.fontScale - 1.0).abs() > 0.01)
-                        TextButton.icon(
-                          onPressed: () => settings.setFontScale(1.0),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          icon: const Icon(Icons.restart_alt_rounded, size: 15),
-                          label: Text(s.reset),
-                        ),
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      Text(
-                        'A',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white54 : Colors.black54,
-                        ),
-                      ),
-                      Expanded(
-                        child: _TvSafeSlider(
-                          value: settings.fontScale,
-                          min: 0.80,
-                          max: 1.40,
-                          divisions: 12,
-                          activeColor: AppTheme.primaryGreen,
-                          onChanged: (v) => settings.setFontScale(v),
-                        ),
-                      ),
-                      Text(
-                        'A',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
                           color: isDark ? Colors.white70 : Colors.black87,
                         ),
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
-            Divider(
-              height: 1,
-              indent: 16,
-              endIndent: 16,
-              color: (isDark ? Colors.white : Colors.black)
-                  .withValues(alpha: 0.06),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        s.appFont,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
-                      ),
-                      const Spacer(),
-                      TextButton.icon(
-                        onPressed: _importingFont
-                            ? null
-                            : () => _pickAndImportFont(settings),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                        ),
-                        icon: _importingFont
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.add_rounded, size: 17),
-                        label: Text(
-                          _importingFont ? 'Importing...' : s.importFont,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _TvHorizontalGroup(
-                    groupId: 'font_family',
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                      for (final preset in SettingsService.builtInFonts)
-                        _FontOptionCard(
-                          label: preset.label,
-                          fontFamily: preset.family,
-                          selected: settings.fontFamily == preset.family,
-                          isDark: isDark,
-                          onTap: () => settings.setFontFamily(preset.family),
+                        Icon(
+                          Icons.format_size_rounded,
+                          size: 18,
+                          color: isDark ? Colors.white70 : Colors.black87,
                         ),
-                      for (final custom in settings.customFonts)
-                        _FontOptionCard(
-                          label: custom.name,
-                          fontFamily: custom.family,
-                          selected: settings.fontFamily == custom.family,
-                          isDark: isDark,
-                          onTap: () => settings.setFontFamily(custom.family),
-                          onDelete: () =>
-                              settings.removeCustomFont(custom.family),
+                        const SizedBox(width: 10),
+                        Text(
+                          s.textSize,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : Colors.black,
+                          ),
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        _SettingsSection(
-          title: s.fullscreenPlayerAndSeekbar,
-          isDark: isDark,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.seekbarStyle,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white70 : Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: (isDark ? Colors.white : Colors.black)
-                          .withValues(alpha: 0.04),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: PlayerSeekBar(
-                      style: settings.seekbarStyle,
-                      value: _previewValue,
-                      bufferedValue: 740,
-                      seed: 'settings_preview',
-                      isDark: isDark,
-                      isPlaying: true,
-                      trackHeight: settings.seekbarHeight,
-                      wavyAmplitude: settings.wavyAmplitude,
-                      onChanged: (v) => setState(() => _previewValue = v),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _TvHorizontalGroup(
-                    groupId: 'seekbar_style',
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final style in PlayerSeekBar.styles)
-                          ChoiceChip(
-                            label: Text(style.label),
-                            selected: settings.seekbarStyle == style.id,
-                            selectedColor: AppTheme.primaryGreen
-                                .withValues(alpha: isDark ? 0.22 : 0.18),
-                            labelStyle: TextStyle(
-                              fontWeight: settings.seekbarStyle == style.id
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: settings.seekbarStyle == style.id
-                                  ? AppTheme.primaryGreen
-                                  : (isDark ? Colors.white70 : Colors.black87),
+                        const Spacer(),
+                        if ((settings.fontScale - 1.0).abs() > 0.01)
+                          TextButton.icon(
+                            onPressed: () => settings.setFontScale(1.0),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
                             ),
-                            onSelected: (_) =>
-                                settings.setSeekbarStyle(style.id),
+                            icon:
+                                const Icon(Icons.restart_alt_rounded, size: 15),
+                            label: Text(s.reset),
                           ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.line_weight_rounded),
-              title: Text(s.seekbarThickness),
-              subtitle: Text('${settings.seekbarHeight.toStringAsFixed(1)} px'),
-              trailing: SizedBox(
-                width: 150,
-                child: _TvSafeSlider(
-                  value: settings.seekbarHeight,
-                  min: 2.0,
-                  max: 6.0,
-                  divisions: 8,
-                  activeColor: AppTheme.primaryGreen,
-                  onChanged: (v) => settings.setSeekbarHeight(v),
+                    Row(
+                      children: [
+                        Text(
+                          'A',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white54 : Colors.black54,
+                          ),
+                        ),
+                        Expanded(
+                          child: _TvSafeSlider(
+                            value: settings.fontScale,
+                            min: 0.80,
+                            max: 1.40,
+                            divisions: 12,
+                            activeColor: AppTheme.primaryGreen,
+                            onChanged: (v) => settings.setFontScale(v),
+                          ),
+                        ),
+                        Text(
+                          'A',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            ),
-            if (settings.seekbarStyle == 'wavy')
+              Divider(
+                height: 1,
+                indent: 16,
+                endIndent: 16,
+                color: (isDark ? Colors.white : Colors.black)
+                    .withValues(alpha: 0.06),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          s.appFont,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : Colors.black,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          onPressed: _importingFont
+                              ? null
+                              : () => _pickAndImportFont(settings),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                          ),
+                          icon: _importingFont
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.add_rounded, size: 17),
+                          label: Text(
+                            _importingFont ? 'Importing...' : s.importFont,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _TvHorizontalGroup(
+                      groupId: 'font_family',
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final preset in SettingsService.builtInFonts)
+                            _FontOptionCard(
+                              label: preset.label,
+                              fontFamily: preset.family,
+                              selected: settings.fontFamily == preset.family,
+                              isDark: isDark,
+                              onTap: () =>
+                                  settings.setFontFamily(preset.family),
+                            ),
+                          for (final custom in settings.customFonts)
+                            _FontOptionCard(
+                              label: custom.name,
+                              fontFamily: custom.family,
+                              selected: settings.fontFamily == custom.family,
+                              isDark: isDark,
+                              onTap: () =>
+                                  settings.setFontFamily(custom.family),
+                              onDelete: () =>
+                                  settings.removeCustomFont(custom.family),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          _SettingsSection(
+            title: s.fullscreenPlayerAndSeekbar,
+            isDark: isDark,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.seekbarStyle,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: (isDark ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.04),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: PlayerSeekBar(
+                        style: settings.seekbarStyle,
+                        value: _previewValue,
+                        bufferedValue: 740,
+                        seed: 'settings_preview',
+                        isDark: isDark,
+                        isPlaying: true,
+                        trackHeight: settings.seekbarHeight,
+                        wavyAmplitude: settings.wavyAmplitude,
+                        onChanged: (v) => setState(() => _previewValue = v),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _TvHorizontalGroup(
+                      groupId: 'seekbar_style',
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final style in PlayerSeekBar.styles)
+                            ChoiceChip(
+                              label: Text(style.label),
+                              selected: settings.seekbarStyle == style.id,
+                              selectedColor: AppTheme.primaryGreen
+                                  .withValues(alpha: isDark ? 0.22 : 0.18),
+                              labelStyle: TextStyle(
+                                fontWeight: settings.seekbarStyle == style.id
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: settings.seekbarStyle == style.id
+                                    ? AppTheme.primaryGreen
+                                    : (isDark
+                                        ? Colors.white70
+                                        : Colors.black87),
+                              ),
+                              onSelected: (_) =>
+                                  settings.setSeekbarStyle(style.id),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
               ListTile(
-                leading: const Icon(Icons.waves_rounded),
-                title: Text(s.wavySquiggleHeight),
+                leading: const Icon(Icons.line_weight_rounded),
+                title: Text(s.seekbarThickness),
                 subtitle:
-                    Text('${settings.wavyAmplitude.toStringAsFixed(1)} px'),
+                    Text('${settings.seekbarHeight.toStringAsFixed(1)} px'),
                 trailing: SizedBox(
                   width: 150,
                   child: _TvSafeSlider(
-                    value: settings.wavyAmplitude,
-                    min: 1.5,
+                    value: settings.seekbarHeight,
+                    min: 2.0,
                     max: 6.0,
-                    divisions: 9,
+                    divisions: 8,
                     activeColor: AppTheme.primaryGreen,
-                    onChanged: (v) => settings.setWavyAmplitude(v),
+                    onChanged: (v) => settings.setSeekbarHeight(v),
                   ),
                 ),
               ),
-            if (!kIsWeb)
-              _buildResponsiveDropdownTile<String>(
-                context: context,
-                isDark: isDark,
-                icon: Icons.graphic_eq_rounded,
-                title: 'Audio Visualiser',
-                subtitle: AudioVisualizerView.labelFor(settings.visualizerStyle),
-                value: AudioVisualizerView.styles
-                        .any((st) => st.id == settings.visualizerStyle)
-                    ? settings.visualizerStyle
-                    : AudioVisualizerView.styles.first.id,
-                items: [
-                  for (final style in AudioVisualizerView.styles)
-                    DropdownMenuItem<String>(
-                      value: style.id,
-                      child: Text(style.label),
+              if (settings.seekbarStyle == 'wavy')
+                ListTile(
+                  leading: const Icon(Icons.waves_rounded),
+                  title: Text(s.wavySquiggleHeight),
+                  subtitle:
+                      Text('${settings.wavyAmplitude.toStringAsFixed(1)} px'),
+                  trailing: SizedBox(
+                    width: 150,
+                    child: _TvSafeSlider(
+                      value: settings.wavyAmplitude,
+                      min: 1.5,
+                      max: 6.0,
+                      divisions: 9,
+                      activeColor: AppTheme.primaryGreen,
+                      onChanged: (v) => settings.setWavyAmplitude(v),
                     ),
-                ],
-                onChanged: (v) {
-                  if (v != null) settings.setVisualizerStyle(v);
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.rounded_corner_rounded),
-              title: Text(s.coverArtCorners),
-              subtitle: Text(s.coverArtCornersSub),
-              trailing: DropdownButton<double>(
-                value:
-                    const [6.0, 16.0, 26.0].contains(settings.playerArtRadius)
-                        ? settings.playerArtRadius
-                        : 16.0,
-                underline: const SizedBox.shrink(),
-                items: [
-                  DropdownMenuItem(value: 6.0, child: Text(s.sharp)),
-                  DropdownMenuItem(value: 16.0, child: Text(s.rounded)),
-                  DropdownMenuItem(value: 26.0, child: Text(s.soft)),
-                ],
-                onChanged: (v) {
-                  if (v != null) settings.setPlayerArtRadius(v);
-                },
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.layers_outlined),
-              title: Text(s.coverArtShadow),
-              subtitle: Text(s.coverArtShadowSub),
-              trailing: _ThemedSwitch(
-                value: settings.playerArtShadow,
-                onChanged: (v) => settings.setPlayerArtShadow(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.wallpaper_outlined),
-              title: Text(s.blurredBackdrop),
-              subtitle: Text(s.blurredBackdropSub),
-              trailing: _ThemedSwitch(
-                value: settings.playerShowBgArt,
-                onChanged: (v) => settings.setPlayerShowBgArt(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.motion_photos_on_outlined),
-              title: Text(s.animatedCoverArt),
-              subtitle: Text(s.animatedCoverArtSub),
-              trailing: _ThemedSwitch(
-                value: settings.animatedCoverArt,
-                onChanged: (v) => settings.setAnimatedCoverArt(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.blur_on_outlined),
-              title: Text(s.backgroundBlur),
-              subtitle: Text('${settings.playerBgBlur.round()} px'),
-              trailing: SizedBox(
-                width: 150,
-                child: _TvSafeSlider(
-                  value: settings.playerBgBlur,
-                  min: 0,
-                  max: 90,
-                  divisions: 9,
-                  activeColor: AppTheme.primaryGreen,
-                  onChanged: (v) => settings.setPlayerBgBlur(v),
+                  ),
+                ),
+              if (!kIsWeb)
+                _buildResponsiveDropdownTile<String>(
+                  context: context,
+                  isDark: isDark,
+                  icon: Icons.graphic_eq_rounded,
+                  title: 'Audio Visualiser',
+                  subtitle:
+                      AudioVisualizerView.labelFor(settings.visualizerStyle),
+                  value: AudioVisualizerView.styles
+                          .any((st) => st.id == settings.visualizerStyle)
+                      ? settings.visualizerStyle
+                      : AudioVisualizerView.styles.first.id,
+                  items: [
+                    for (final style in AudioVisualizerView.styles)
+                      DropdownMenuItem<String>(
+                        value: style.id,
+                        child: Text(style.label),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) settings.setVisualizerStyle(v);
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.rounded_corner_rounded),
+                title: Text(s.coverArtCorners),
+                subtitle: Text(s.coverArtCornersSub),
+                trailing: DropdownButton<double>(
+                  value:
+                      const [6.0, 16.0, 26.0].contains(settings.playerArtRadius)
+                          ? settings.playerArtRadius
+                          : 16.0,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    DropdownMenuItem(value: 6.0, child: Text(s.sharp)),
+                    DropdownMenuItem(value: 16.0, child: Text(s.rounded)),
+                    DropdownMenuItem(value: 26.0, child: Text(s.soft)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) settings.setPlayerArtRadius(v);
+                  },
                 ),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.opacity_outlined),
-              title: Text(s.backdropDim),
-              subtitle:
-                  Text('${(settings.playerGradientOpacity * 100).round()}%'),
-              trailing: SizedBox(
-                width: 150,
-                child: _TvSafeSlider(
-                  value: settings.playerGradientOpacity,
-                  min: 0.35,
-                  max: 0.95,
-                  divisions: 12,
-                  activeColor: AppTheme.primaryGreen,
-                  onChanged: (v) => settings.setPlayerGradientOpacity(v),
+              ListTile(
+                leading: const Icon(Icons.layers_outlined),
+                title: Text(s.coverArtShadow),
+                subtitle: Text(s.coverArtShadowSub),
+                trailing: _ThemedSwitch(
+                  value: settings.playerArtShadow,
+                  onChanged: (v) => settings.setPlayerArtShadow(v),
+                  activeThumbColor: AppTheme.primaryGreen,
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        _SettingsSection(
-          title: s.listsCardsLyrics,
-          isDark: isDark,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.text_rotation_none_rounded),
-              title: Text(s.marqueeTitle),
-              subtitle: Text(s.marqueeSub),
-              trailing: _ThemedSwitch(
-                value: settings.enableMarquee,
-                onChanged: (v) => settings.setEnableMarquee(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.speed_rounded),
-              title: Text(s.highFpsMode),
-              subtitle: Text(s.highFpsModeSub),
-              trailing: _ThemedSwitch(
-                value: settings.highFpsMode,
-                onChanged: (v) => settings.setHighFpsMode(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.density_small_rounded),
-              title: Text(s.compactTrackLists),
-              subtitle: Text(s.compactTrackListsSub),
-              trailing: _ThemedSwitch(
-                value: settings.compactTrackList,
-                onChanged: (v) => settings.setCompactTrackList(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.image_outlined),
-              title: Text(s.showTrackArt),
-              subtitle: Text(s.showTrackArtSub),
-              trailing: _ThemedSwitch(
-                value: settings.showTrackArtInLists,
-                onChanged: (v) => settings.setShowTrackArtInLists(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.high_quality_outlined),
-              title: Text(s.showQualityBadges),
-              subtitle: Text(s.showQualityBadgesSub),
-              trailing: _ThemedSwitch(
-                value: settings.showQualityBadges,
-                onChanged: (v) => settings.setShowQualityBadges(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.subtitles_outlined),
-              title: Text(s.wordSyncedLyrics),
-              subtitle: Text(s.wordSyncedLyricsSub),
-              trailing: _ThemedSwitch(
-                value: settings.wordSyncedLyrics,
-                onChanged: (v) => settings.setWordSyncedLyrics(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.crop_square_rounded),
-              title: Text(s.cardCornerRadius),
-              subtitle: Text(s.cardCornerRadiusSub),
-              trailing: DropdownButton<double>(
-                value: const [4.0, 12.0, 20.0].contains(settings.cardRadius)
-                    ? settings.cardRadius
-                    : 12.0,
-                underline: const SizedBox.shrink(),
-                items: [
-                  DropdownMenuItem(value: 4.0, child: Text(s.sharp)),
-                  DropdownMenuItem(value: 12.0, child: Text(s.defaultLabel)),
-                  DropdownMenuItem(value: 20.0, child: Text(s.soft)),
-                ],
-                onChanged: (v) {
-                  if (v != null) settings.setCardRadius(v);
-                },
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.text_fields_rounded),
-              title: Text(s.lyricsTextSize),
-              subtitle: Text(
-                  '${settings.lyricsFontSize.round()} pt / ${(settings.lyricsFontSize + 8).round()} pt'),
-              trailing: SizedBox(
-                width: 150,
-                child: _TvSafeSlider(
-                  value: settings.lyricsFontSize,
-                  min: 14,
-                  max: 28,
-                  divisions: 7,
-                  activeColor: AppTheme.primaryGreen,
-                  onChanged: (v) => settings.setLyricsFontSize(v),
+              ListTile(
+                leading: const Icon(Icons.wallpaper_outlined),
+                title: Text(s.blurredBackdrop),
+                subtitle: Text(s.blurredBackdropSub),
+                trailing: _ThemedSwitch(
+                  value: settings.playerShowBgArt,
+                  onChanged: (v) => settings.setPlayerShowBgArt(v),
+                  activeThumbColor: AppTheme.primaryGreen,
                 ),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.format_align_center_rounded),
-              title: Text(s.centerAlignLyrics),
-              subtitle: Text(settings.lyricsCentered
-                  ? s.centeredKaraoke
-                  : s.leftAlignedLyrics),
-              trailing: _ThemedSwitch(
-                value: settings.lyricsCentered,
-                onChanged: (v) => settings.setLyricsCentered(v),
-                activeThumbColor: AppTheme.primaryGreen,
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.contrast_outlined),
-              title: Text(s.inactiveLyricsBrightness),
-              subtitle: Text(
-                  '${(settings.lyricsDimOpacity * 100).round()}% opacity for non-active lines'),
-              trailing: SizedBox(
-                width: 150,
-                child: _TvSafeSlider(
-                  value: settings.lyricsDimOpacity,
-                  min: 0.10,
-                  max: 0.55,
-                  divisions: 9,
-                  activeColor: AppTheme.primaryGreen,
-                  onChanged: (v) => settings.setLyricsDimOpacity(v),
+              ListTile(
+                leading: const Icon(Icons.motion_photos_on_outlined),
+                title: Text(s.animatedCoverArt),
+                subtitle: Text(s.animatedCoverArtSub),
+                trailing: _ThemedSwitch(
+                  value: settings.animatedCoverArt,
+                  onChanged: (v) => settings.setAnimatedCoverArt(v),
+                  activeThumbColor: AppTheme.primaryGreen,
                 ),
               ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.translate_rounded),
-              title: const Text('Side-by-Side Transliteration'),
-              subtitle: const Text(
-                'Show original lyrics slightly dimmed above transliterated lines',
+              ListTile(
+                leading: const Icon(Icons.blur_on_outlined),
+                title: Text(s.backgroundBlur),
+                subtitle: Text('${settings.playerBgBlur.round()} px'),
+                trailing: SizedBox(
+                  width: 150,
+                  child: _TvSafeSlider(
+                    value: settings.playerBgBlur,
+                    min: 0,
+                    max: 90,
+                    divisions: 9,
+                    activeColor: AppTheme.primaryGreen,
+                    onChanged: (v) => settings.setPlayerBgBlur(v),
+                  ),
+                ),
               ),
-              trailing: _ThemedSwitch(
-                value: settings.lyricsDualScript,
-                onChanged: (v) => settings.setLyricsDualScript(v),
-                activeThumbColor: AppTheme.primaryGreen,
+              ListTile(
+                leading: const Icon(Icons.opacity_outlined),
+                title: Text(s.backdropDim),
+                subtitle:
+                    Text('${(settings.playerGradientOpacity * 100).round()}%'),
+                trailing: SizedBox(
+                  width: 150,
+                  child: _TvSafeSlider(
+                    value: settings.playerGradientOpacity,
+                    min: 0.35,
+                    max: 0.95,
+                    divisions: 12,
+                    activeColor: AppTheme.primaryGreen,
+                    onChanged: (v) => settings.setPlayerGradientOpacity(v),
+                  ),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          _SettingsSection(
+            title: s.listsCardsLyrics,
+            isDark: isDark,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.text_rotation_none_rounded),
+                title: Text(s.marqueeTitle),
+                subtitle: Text(s.marqueeSub),
+                trailing: _ThemedSwitch(
+                  value: settings.enableMarquee,
+                  onChanged: (v) => settings.setEnableMarquee(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.speed_rounded),
+                title: Text(s.highFpsMode),
+                subtitle: Text(s.highFpsModeSub),
+                trailing: _ThemedSwitch(
+                  value: settings.highFpsMode,
+                  onChanged: (v) => settings.setHighFpsMode(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.density_small_rounded),
+                title: Text(s.compactTrackLists),
+                subtitle: Text(s.compactTrackListsSub),
+                trailing: _ThemedSwitch(
+                  value: settings.compactTrackList,
+                  onChanged: (v) => settings.setCompactTrackList(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.image_outlined),
+                title: Text(s.showTrackArt),
+                subtitle: Text(s.showTrackArtSub),
+                trailing: _ThemedSwitch(
+                  value: settings.showTrackArtInLists,
+                  onChanged: (v) => settings.setShowTrackArtInLists(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.high_quality_outlined),
+                title: Text(s.showQualityBadges),
+                subtitle: Text(s.showQualityBadgesSub),
+                trailing: _ThemedSwitch(
+                  value: settings.showQualityBadges,
+                  onChanged: (v) => settings.setShowQualityBadges(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.subtitles_outlined),
+                title: Text(s.wordSyncedLyrics),
+                subtitle: Text(s.wordSyncedLyricsSub),
+                trailing: _ThemedSwitch(
+                  value: settings.wordSyncedLyrics,
+                  onChanged: (v) => settings.setWordSyncedLyrics(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.crop_square_rounded),
+                title: Text(s.cardCornerRadius),
+                subtitle: Text(s.cardCornerRadiusSub),
+                trailing: DropdownButton<double>(
+                  value: const [4.0, 12.0, 20.0].contains(settings.cardRadius)
+                      ? settings.cardRadius
+                      : 12.0,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    DropdownMenuItem(value: 4.0, child: Text(s.sharp)),
+                    DropdownMenuItem(value: 12.0, child: Text(s.defaultLabel)),
+                    DropdownMenuItem(value: 20.0, child: Text(s.soft)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) settings.setCardRadius(v);
+                  },
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.text_fields_rounded),
+                title: Text(s.lyricsTextSize),
+                subtitle: Text(
+                    '${settings.lyricsFontSize.round()} pt / ${(settings.lyricsFontSize + 8).round()} pt'),
+                trailing: SizedBox(
+                  width: 150,
+                  child: _TvSafeSlider(
+                    value: settings.lyricsFontSize,
+                    min: 14,
+                    max: 28,
+                    divisions: 7,
+                    activeColor: AppTheme.primaryGreen,
+                    onChanged: (v) => settings.setLyricsFontSize(v),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.format_align_center_rounded),
+                title: Text(s.centerAlignLyrics),
+                subtitle: Text(settings.lyricsCentered
+                    ? s.centeredKaraoke
+                    : s.leftAlignedLyrics),
+                trailing: _ThemedSwitch(
+                  value: settings.lyricsCentered,
+                  onChanged: (v) => settings.setLyricsCentered(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.contrast_outlined),
+                title: Text(s.inactiveLyricsBrightness),
+                subtitle: Text(
+                    '${(settings.lyricsDimOpacity * 100).round()}% opacity for non-active lines'),
+                trailing: SizedBox(
+                  width: 150,
+                  child: _TvSafeSlider(
+                    value: settings.lyricsDimOpacity,
+                    min: 0.10,
+                    max: 0.55,
+                    divisions: 9,
+                    activeColor: AppTheme.primaryGreen,
+                    onChanged: (v) => settings.setLyricsDimOpacity(v),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.translate_rounded),
+                title: const Text('Side-by-Side Transliteration'),
+                subtitle: const Text(
+                  'Show original lyrics slightly dimmed above transliterated lines',
+                ),
+                trailing: _ThemedSwitch(
+                  value: settings.lyricsDualScript,
+                  onChanged: (v) => settings.setLyricsDualScript(v),
+                  activeThumbColor: AppTheme.primaryGreen,
+                ),
+              ),
+            ],
+          ),
         ],
       ],
     );
@@ -2194,7 +2229,8 @@ class _GeneralSettingsPage extends StatelessWidget {
                       ? s.autoRecommended
                       : settings.audioDriver,
                   value: settings.audioDriver,
-                  dropdownColor: isDark ? const Color(0xFF282828) : Colors.white,
+                  dropdownColor:
+                      isDark ? const Color(0xFF282828) : Colors.white,
                   selectedLabels: [
                     s.autoLabel,
                     'WASAPI',
@@ -2209,7 +2245,8 @@ class _GeneralSettingsPage extends StatelessWidget {
                     const DropdownMenuItem(
                         value: 'wasapi', child: Text('WASAPI (Windows)')),
                     const DropdownMenuItem(
-                        value: 'coreaudio', child: Text('CoreAudio (macOS/iOS)')),
+                        value: 'coreaudio',
+                        child: Text('CoreAudio (macOS/iOS)')),
                     const DropdownMenuItem(
                         value: 'pipewire', child: Text('PipeWire (Linux)')),
                     const DropdownMenuItem(
@@ -2273,13 +2310,13 @@ class _GeneralSettingsPage extends StatelessWidget {
                   title: Text(s.prefetchDuration),
                   subtitle: Text(s.nSeconds(settings.prefetchDuration)),
                   trailing: _buildStepper(
-                  currentValue: settings.prefetchDuration,
-                  step: 5,
-                  minValue: 0,
-                  isDark: isDark,
-                  onChanged: (val) => settings.setPrefetchDuration(val),
+                    currentValue: settings.prefetchDuration,
+                    step: 5,
+                    minValue: 0,
+                    isDark: isDark,
+                    onChanged: (val) => settings.setPrefetchDuration(val),
+                  ),
                 ),
-              ),
             ],
             if (!kIsWeb) ...[
               ListTile(
@@ -2328,7 +2365,8 @@ class _GeneralSettingsPage extends StatelessWidget {
                                 : s.offLabel),
                   ),
                   trailing: IgnorePointer(
-                    ignoring: settings.bitPerfectMode || settings.smartCrossfade,
+                    ignoring:
+                        settings.bitPerfectMode || settings.smartCrossfade,
                     child: _buildStepper(
                       currentValue: settings.crossfadeDuration,
                       step: 1,
@@ -2553,9 +2591,9 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                 icon: Icons.storefront_outlined,
                 title: 'Discovery Storefront',
                 subtitle: 'Metadata provider for mood & chart browsing',
-                value: DiscoveryProviderId.fromString(
-                        settings.discoveryProvider)
-                    .name,
+                value:
+                    DiscoveryProviderId.fromString(settings.discoveryProvider)
+                        .name,
                 items: [
                   for (final p in DiscoveryProviderId.availableValues)
                     DropdownMenuItem<String>(
@@ -2823,105 +2861,106 @@ class _IntegrationsSettingsPage extends StatelessWidget {
                     activeThumbColor: AppTheme.primaryGreen,
                   ),
                 ),
-              _buildResponsiveDropdownTile<String>(
-                context: context,
-                isDark: isDark,
-                enabled: settings.discordRpcEnabled,
-                icon: Icons.timer_outlined,
-                title: s.timerDisplay,
-                subtitle: s.timerDisplaySub,
-                value: const ['bar', 'elapsed', 'off']
-                        .contains(settings.discordTimerMode)
-                    ? settings.discordTimerMode
-                    : 'bar',
-                items: [
-                  DropdownMenuItem(value: 'bar', child: Text(s.progressBar)),
-                  DropdownMenuItem(value: 'elapsed', child: Text(s.basicTimer)),
-                  DropdownMenuItem(value: 'off', child: Text(s.offLabel)),
-                ],
-                onChanged: settings.discordRpcEnabled
-                    ? (mode) {
-                        if (mode != null) settings.setDiscordTimerMode(mode);
-                      }
-                    : null,
-              ),
-              ListTile(
-                enabled: settings.discordRpcEnabled,
-                leading: const Icon(Icons.album_outlined),
-                title: Text(s.showAlbumName),
-                subtitle: Text(s.showAlbumNameSub),
-                trailing: _ThemedSwitch(
-                  value: settings.discordShowAlbum,
+                _buildResponsiveDropdownTile<String>(
+                  context: context,
+                  isDark: isDark,
+                  enabled: settings.discordRpcEnabled,
+                  icon: Icons.timer_outlined,
+                  title: s.timerDisplay,
+                  subtitle: s.timerDisplaySub,
+                  value: const ['bar', 'elapsed', 'off']
+                          .contains(settings.discordTimerMode)
+                      ? settings.discordTimerMode
+                      : 'bar',
+                  items: [
+                    DropdownMenuItem(value: 'bar', child: Text(s.progressBar)),
+                    DropdownMenuItem(
+                        value: 'elapsed', child: Text(s.basicTimer)),
+                    DropdownMenuItem(value: 'off', child: Text(s.offLabel)),
+                  ],
                   onChanged: settings.discordRpcEnabled
-                      ? (val) => settings.setDiscordShowAlbum(val)
+                      ? (mode) {
+                          if (mode != null) settings.setDiscordTimerMode(mode);
+                        }
                       : null,
-                  activeThumbColor: AppTheme.primaryGreen,
                 ),
-              ),
-              ListTile(
-                enabled: settings.discordRpcEnabled,
-                leading: const Icon(Icons.image_outlined),
-                title: Text(s.showCoverArt),
-                subtitle: Text(s.showCoverArtSub),
-                trailing: _ThemedSwitch(
-                  value: settings.discordShowCoverArt,
-                  onChanged: settings.discordRpcEnabled
-                      ? (val) => settings.setDiscordShowCoverArt(val)
-                      : null,
-                  activeThumbColor: AppTheme.primaryGreen,
+                ListTile(
+                  enabled: settings.discordRpcEnabled,
+                  leading: const Icon(Icons.album_outlined),
+                  title: Text(s.showAlbumName),
+                  subtitle: Text(s.showAlbumNameSub),
+                  trailing: _ThemedSwitch(
+                    value: settings.discordShowAlbum,
+                    onChanged: settings.discordRpcEnabled
+                        ? (val) => settings.setDiscordShowAlbum(val)
+                        : null,
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
                 ),
-              ),
-              ListTile(
-                enabled: settings.discordRpcEnabled,
-                leading: const Icon(Icons.pause_circle_outline),
-                title: Text(s.showPlayPauseBadge),
-                subtitle: Text(s.showPlayPauseBadgeSub),
-                trailing: _ThemedSwitch(
-                  value: settings.discordShowPauseState,
-                  onChanged: settings.discordRpcEnabled
-                      ? (val) => settings.setDiscordShowPauseState(val)
-                      : null,
-                  activeThumbColor: AppTheme.primaryGreen,
+                ListTile(
+                  enabled: settings.discordRpcEnabled,
+                  leading: const Icon(Icons.image_outlined),
+                  title: Text(s.showCoverArt),
+                  subtitle: Text(s.showCoverArtSub),
+                  trailing: _ThemedSwitch(
+                    value: settings.discordShowCoverArt,
+                    onChanged: settings.discordRpcEnabled
+                        ? (val) => settings.setDiscordShowCoverArt(val)
+                        : null,
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
                 ),
-              ),
-              ListTile(
-                enabled: settings.discordRpcEnabled,
-                leading: const Icon(Icons.visibility_off_outlined),
-                title: Text(s.clearOnPause),
-                subtitle: Text(s.clearOnPauseSub),
-                trailing: _ThemedSwitch(
-                  value: settings.discordClearOnPause,
-                  onChanged: settings.discordRpcEnabled
-                      ? (val) => settings.setDiscordClearOnPause(val)
-                      : null,
-                  activeThumbColor: AppTheme.primaryGreen,
+                ListTile(
+                  enabled: settings.discordRpcEnabled,
+                  leading: const Icon(Icons.pause_circle_outline),
+                  title: Text(s.showPlayPauseBadge),
+                  subtitle: Text(s.showPlayPauseBadgeSub),
+                  trailing: _ThemedSwitch(
+                    value: settings.discordShowPauseState,
+                    onChanged: settings.discordRpcEnabled
+                        ? (val) => settings.setDiscordShowPauseState(val)
+                        : null,
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
                 ),
-              ),
-              ListTile(
-                enabled: settings.discordRpcEnabled,
-                leading: const Icon(Icons.link_rounded),
-                title: Text(s.showVisitButton),
-                trailing: _ThemedSwitch(
-                  value: settings.discordShowButtons,
-                  onChanged: settings.discordRpcEnabled
-                      ? (val) => settings.setDiscordShowButtons(val)
-                      : null,
-                  activeThumbColor: AppTheme.primaryGreen,
+                ListTile(
+                  enabled: settings.discordRpcEnabled,
+                  leading: const Icon(Icons.visibility_off_outlined),
+                  title: Text(s.clearOnPause),
+                  subtitle: Text(s.clearOnPauseSub),
+                  trailing: _ThemedSwitch(
+                    value: settings.discordClearOnPause,
+                    onChanged: settings.discordRpcEnabled
+                        ? (val) => settings.setDiscordClearOnPause(val)
+                        : null,
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
                 ),
-              ),
-              ListTile(
-                enabled: settings.discordRpcEnabled,
-                leading: const Icon(Icons.text_fields_rounded),
-                title: Text(s.titleArtistOnly),
-                subtitle: Text(s.titleArtistOnlySub),
-                trailing: _ThemedSwitch(
-                  value: settings.discordTitleArtistOnly,
-                  onChanged: settings.discordRpcEnabled
-                      ? (val) => settings.setDiscordTitleArtistOnly(val)
-                      : null,
-                  activeThumbColor: AppTheme.primaryGreen,
+                ListTile(
+                  enabled: settings.discordRpcEnabled,
+                  leading: const Icon(Icons.link_rounded),
+                  title: Text(s.showVisitButton),
+                  trailing: _ThemedSwitch(
+                    value: settings.discordShowButtons,
+                    onChanged: settings.discordRpcEnabled
+                        ? (val) => settings.setDiscordShowButtons(val)
+                        : null,
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
                 ),
-              ),
+                ListTile(
+                  enabled: settings.discordRpcEnabled,
+                  leading: const Icon(Icons.text_fields_rounded),
+                  title: Text(s.titleArtistOnly),
+                  subtitle: Text(s.titleArtistOnlySub),
+                  trailing: _ThemedSwitch(
+                    value: settings.discordTitleArtistOnly,
+                    onChanged: settings.discordRpcEnabled
+                        ? (val) => settings.setDiscordTitleArtistOnly(val)
+                        : null,
+                    activeThumbColor: AppTheme.primaryGreen,
+                  ),
+                ),
               ],
             ],
           ),
@@ -3287,7 +3326,8 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
     if (code.length < 4) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Enter a valid pairing code from the receiving device.'),
+          content:
+              Text('Enter a valid pairing code from the receiving device.'),
         ),
       );
       return;
@@ -3356,7 +3396,8 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
           final theme = Theme.of(ctx);
           final scheme = theme.colorScheme;
           return Dialog(
-            backgroundColor: theme.dialogTheme.backgroundColor ?? theme.cardColor,
+            backgroundColor:
+                theme.dialogTheme.backgroundColor ?? theme.cardColor,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(radius),
               side: BorderSide(
@@ -3369,8 +3410,7 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
                 padding: const EdgeInsets.all(24),
                 child: Builder(
                   builder: (ctx) {
-                    final isPortrait =
-                        MediaQuery.sizeOf(ctx).width < 600;
+                    final isPortrait = MediaQuery.sizeOf(ctx).width < 600;
                     final infoColumn = Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: isPortrait
@@ -3445,10 +3485,12 @@ class _BackupRestoreSettingsPage extends StatelessWidget {
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(isMonolith ? 0 : 14),
+                        borderRadius:
+                            BorderRadius.circular(isMonolith ? 0 : 14),
                       ),
                       child: QrImageView(
-                        data: 'https://beatboss-tv-sync.thevolecitor.qzz.io?code=$code',
+                        data:
+                            'https://beatboss-tv-sync.thevolecitor.qzz.io?code=$code',
                         version: QrVersions.auto,
                         size: isPortrait ? 190 : 204,
                         backgroundColor: Colors.white,
@@ -3827,9 +3869,13 @@ class _StorageSettingsPageState extends State<_StorageSettingsPage> {
                   ],
                 ),
                 onTap: () async {
-                  final picked = await FilePicker.platform.getDirectoryPath(
-                    dialogTitle: s.downloadLocation,
-                  );
+                  final picked = PlatformHelper.isAndroid
+                      ? await context
+                          .read<DownloadManagerService>()
+                          .pickAndroidDownloadDirectory()
+                      : await FilePicker.platform.getDirectoryPath(
+                          dialogTitle: s.downloadLocation,
+                        );
                   if (picked == null || picked.trim().isEmpty) return;
                   await settings.setDownloadLocation(picked.trim());
                   if (!context.mounted) return;
@@ -4775,57 +4821,60 @@ class _EqualizerSettingsPage extends StatelessWidget {
                 child: SizedBox(
                   height: 220,
                   child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    for (int i = 0; i < freqs.length; i++)
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Text(
-                              '${bands[i] >= 0 ? '+' : ''}${bands[i].toStringAsFixed(1)}',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: isDark ? Colors.white70 : Colors.black54,
-                              ),
-                            ),
-                            Expanded(
-                              child: RotatedBox(
-                                quarterTurns: 3,
-                                child: Slider(
-                                  value: bands[i],
-                                  min: -12.0,
-                                  max: 12.0,
-                                  divisions: 48,
-                                  activeColor: active
-                                      ? AppTheme.primaryGreen
-                                      : Colors.grey,
-                                  onChanged: settings.bitPerfectMode
-                                      ? null
-                                      : (val) {
-                                          if (!settings.equalizerEnabled) {
-                                            settings.setEqualizerEnabled(true);
-                                          }
-                                          final updated =
-                                              List<double>.from(bands);
-                                          updated[i] = val;
-                                          settings.setEqualizerBands(updated);
-                                        },
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      for (int i = 0; i < freqs.length; i++)
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Text(
+                                '${bands[i] >= 0 ? '+' : ''}${bands[i].toStringAsFixed(1)}',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color:
+                                      isDark ? Colors.white70 : Colors.black54,
                                 ),
                               ),
-                            ),
-                            Text(
-                              _formatFreq(freqs[i]),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: isDark ? Colors.white70 : Colors.black87,
+                              Expanded(
+                                child: RotatedBox(
+                                  quarterTurns: 3,
+                                  child: Slider(
+                                    value: bands[i],
+                                    min: -12.0,
+                                    max: 12.0,
+                                    divisions: 48,
+                                    activeColor: active
+                                        ? AppTheme.primaryGreen
+                                        : Colors.grey,
+                                    onChanged: settings.bitPerfectMode
+                                        ? null
+                                        : (val) {
+                                            if (!settings.equalizerEnabled) {
+                                              settings
+                                                  .setEqualizerEnabled(true);
+                                            }
+                                            final updated =
+                                                List<double>.from(bands);
+                                            updated[i] = val;
+                                            settings.setEqualizerBands(updated);
+                                          },
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                              Text(
+                                _formatFreq(freqs[i]),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color:
+                                      isDark ? Colors.white70 : Colors.black87,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -5104,9 +5153,10 @@ class _HrirSettingsPageState extends State<HrirSettingsPage> {
                     max: 12.0,
                     divisions: 24,
                     activeColor: AppTheme.primaryGreen,
-                    onChanged: (!settings.bitPerfectMode && settings.hrirEnabled)
-                        ? (val) => settings.setHrirSpatialBoostDb(val)
-                        : null,
+                    onChanged:
+                        (!settings.bitPerfectMode && settings.hrirEnabled)
+                            ? (val) => settings.setHrirSpatialBoostDb(val)
+                            : null,
                   ),
                   trailing: Text(
                     '+${settings.hrirSpatialBoostDb.toStringAsFixed(1)} dB',
@@ -5415,7 +5465,6 @@ class _SettingsModeSwitcher extends StatelessWidget {
   }
 }
 
-
 class _OpenSourceLicensesPage extends StatefulWidget {
   const _OpenSourceLicensesPage();
 
@@ -5568,8 +5617,7 @@ class _OpenSourceLicensesPageState extends State<_OpenSourceLicensesPage> {
                                 .map((p) => p.text)
                                 .join('\n\n');
                             return Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                               child: SelectableText(
                                 text,
                                 style: TextStyle(

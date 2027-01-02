@@ -11,6 +11,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:audiotags/audiotags.dart';
 
@@ -27,18 +29,64 @@ Future<void> requestNativePermissions({
   required bool isIOS,
 }) async {
   if (isAndroid) {
-    var status = await Permission.storage.status;
-    if (!status.isGranted) {
-      status = await Permission.storage.request();
-    }
-    if (!status.isGranted) {
-      await Permission.audio.request();
-      await Permission.manageExternalStorage.request();
+    // Downloads stage in app-private temp storage and export via MediaStore or
+    // SAF (ACTION_OPEN_DOCUMENT_TREE); no MANAGE_EXTERNAL_STORAGE needed.
+    // On Android 9 and below, request legacy WRITE_EXTERNAL_STORAGE if needed.
+    final status = await Permission.storage.status;
+    if (status.isDenied) {
+      await Permission.storage.request();
     }
   } else if (isIOS) {
     // App sandbox Documents directory is always writable on iOS without
     // requesting Permission.storage.
     return;
+  }
+}
+
+const MethodChannel _safChannel = MethodChannel('com.beatboss.app/saf');
+
+Future<String> getAndroidStagingDir() async {
+  final tmp = await getTemporaryDirectory();
+  final dir = Directory('${tmp.path}${Platform.pathSeparator}beatboss_dl');
+  if (!await dir.exists()) {
+    await dir.create(recursive: true);
+  }
+  return dir.path;
+}
+
+Future<String?> pickSafDirectory() async {
+  try {
+    return await _safChannel.invokeMethod<String>('pickSafDirectory');
+  } catch (e) {
+    debugPrint('[SAF] pickSafDirectory error: $e');
+    return null;
+  }
+}
+
+Future<String> exportAndroidDownload({
+  required String sourcePath,
+  required String destDir,
+  required String fileName,
+  required String mimeType,
+}) async {
+  final exported = await _safChannel.invokeMethod<String>('exportAudioFile', {
+    'sourcePath': sourcePath,
+    'destDir': destDir,
+    'fileName': fileName,
+    'mimeType': mimeType,
+  });
+  if (exported == null || exported.isEmpty) {
+    throw Exception('Failed to export downloaded file to $destDir');
+  }
+  return exported;
+}
+
+Future<bool> deleteContentUri(String uri) async {
+  try {
+    return (await _safChannel.invokeMethod<bool>('deleteUri', {'uri': uri})) ??
+        false;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -709,7 +757,9 @@ Future<bool> downloadDashTrack({
     }
 
     // 3 & 4. Remux (FLAC or fMP4) and stream/write to disk on a background isolate
-    final finalPath = await Isolate.run(() async {
+    final workDir =
+        Platform.isAndroid ? await getAndroidStagingDir() : downloadDir;
+    final stagedPath = await Isolate.run(() async {
       Uint8List? flacMetadata;
       if (initBuffer != null) {
         final raw = DashUtils.extractBoxData(initBuffer, 'dfLa');
@@ -719,7 +769,7 @@ Future<bool> downloadDashTrack({
       }
 
       final String extension = flacMetadata != null ? '.flac' : '.m4a';
-      final outPath = '$downloadDir${Platform.pathSeparator}$safeName$extension';
+      final outPath = '$workDir${Platform.pathSeparator}$safeName$extension';
       final sink = File(outPath).openWrite();
       try {
         if (flacMetadata != null) {
@@ -746,7 +796,18 @@ Future<bool> downloadDashTrack({
     });
 
     // 5. Write Metadata
-    await writeNativeMetadata(finalPath, track, dio);
+    await writeNativeMetadata(stagedPath, track, dio);
+    String finalPath = stagedPath;
+    if (Platform.isAndroid) {
+      final dot = stagedPath.lastIndexOf('.');
+      final ext = dot >= 0 ? stagedPath.substring(dot) : '.m4a';
+      finalPath = await exportAndroidDownload(
+        sourcePath: stagedPath,
+        destDir: downloadDir,
+        fileName: '$safeName$ext',
+        mimeType: ext == '.flac' ? 'audio/flac' : 'audio/mp4',
+      );
+    }
     await settingsService.registerDownload(trackId, finalPath, track: track);
 
     activeDownloads.remove(trackId);

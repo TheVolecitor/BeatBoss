@@ -66,3 +66,14 @@ jobs:
             fi
             exit 1
           fi
+          mkdir -p ../apk-out
+          find unsigned repo build/com.thevolecitor.beatboss/build/app/outputs/flutter-apk -maxdepth 3 -name "*.apk" -exec cp -v {} ../apk-out/ \; 2>/dev/null || true
+          ls -lh ../apk-out/
+
+      - name: Upload built APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fdroid-test-apk-${{ inputs.version_code }}
+          path: apk-out/*.apk
+          if-no-files-found: ignore

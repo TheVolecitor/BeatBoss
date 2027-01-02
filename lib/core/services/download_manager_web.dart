@@ -243,6 +243,17 @@ Future<bool> triggerWebDownloadBlob(Uint8List bytes, String filename) async {
   }
 }
 
+Future<String> getAndroidStagingDir() async => '';
+Future<String?> pickSafDirectory() async => null;
+Future<String> exportAndroidDownload({
+  required String sourcePath,
+  required String destDir,
+  required String fileName,
+  required String mimeType,
+}) async =>
+    sourcePath;
+Future<bool> deleteContentUri(String uri) async => false;
+
 Future<void> requestNativePermissions(
     {required bool isAndroid, required bool isIOS}) async {}
 Future<void> writeNativeMetadata(String filePath, Track track, Dio dio) async {}
