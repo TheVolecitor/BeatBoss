@@ -19,7 +19,7 @@
 #include <url_launcher_windows/url_launcher_windows.h>
 #include <share_plus/share_plus_windows_plugin_c_api.h>
 #include <video_player_win/video_player_win_plugin_c_api.h>
-#include <webview_windows/webview_windows_plugin.h>
+#include <webview_flutter_windows/webview_flutter_windows_plugin.h>
 #include <window_manager/window_manager_plugin.h>
 #include <windows_gpu_recovery/windows_gpu_recovery_plugin_c_api.h>
 
@@ -50,8 +50,8 @@ void RegisterPlugins(flutter::PluginRegistry* registry) {
       registry->GetRegistrarForPlugin("SharePlusWindowsPluginCApi"));
   VideoPlayerWinPluginCApiRegisterWithRegistrar(
       registry->GetRegistrarForPlugin("VideoPlayerWinPluginCApi"));
-  WebviewWindowsPluginRegisterWithRegistrar(
-      registry->GetRegistrarForPlugin("WebviewWindowsPlugin"));
+  WebviewFlutterWindowsPluginRegisterWithRegistrar(
+      registry->GetRegistrarForPlugin("WebviewFlutterWindowsPlugin"));
   WindowManagerPluginRegisterWithRegistrar(
       registry->GetRegistrarForPlugin("WindowManagerPlugin"));
   WindowsGpuRecoveryPluginCApiRegisterWithRegistrar(

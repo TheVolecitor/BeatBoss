@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_windows/webview_windows.dart' as win_wv;
+import 'package:webview_flutter_windows/webview_flutter_windows.dart' as win_wv;
+
+import 'plugin_webview_utils.dart';
 
 /// Cross-platform in-app WebView dialog for plugins.
 ///
@@ -13,9 +15,13 @@ import 'package:webview_windows/webview_windows.dart' as win_wv;
 /// 1. Custom HTML UI (`html` non-empty): renders plugin-supplied HTML/CSS/JS
 ///    with `window.beatbossWebView.save(value)` and `.initialValue`.
 /// 2. Remote URL (`url` non-empty): opens a login/config URL, optionally
-///    auto-capturing `document.cookie` when reaching `matchUrl`, or when the
-///    user taps "Save & Done".
+///    auto-capturing the full WebView cookie store (including HttpOnly
+///    cookies) when reaching `matchUrl`, or when the user taps "Done".
 class PluginWebViewDialog {
+  static const String _androidChromeUserAgent =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
   static Future<String?> show(
     BuildContext context, {
     required String title,
@@ -67,7 +73,9 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
   WebViewController? _mobileCtrl;
   bool _ready = false;
   bool _completed = false;
+  bool _capturing = false;
   String? _error;
+  String? _currentUrl;
 
   late final TextEditingController _fallbackCtrl = TextEditingController(
     text: widget.initialValue?.toString() ?? '',
@@ -119,7 +127,8 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
     } else if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
       _initMobile();
     } else {
-      _error = 'Embedded WebView is not available on this OS. Paste value below.';
+      _error =
+          'Embedded WebView is not available on this OS. Paste value below.';
     }
   }
 
@@ -130,21 +139,17 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
       await ctrl.initialize();
       await ctrl.setBackgroundColor(const Color(0xFF121318));
       _winMsgSub = ctrl.webMessage.listen(_handleBridgeMessage);
+      _winUrlSub = ctrl.url.listen((currentUrl) {
+        _currentUrl = currentUrl;
+      });
       _winLoadSub = ctrl.loadingState.listen((state) async {
         if (state == win_wv.LoadingState.navigationCompleted) {
           try {
             await ctrl.executeScript(_bridgeScript(isWindows: true));
           } catch (_) {}
+          _maybeAutoCapture(_currentUrl);
         }
       });
-      if (widget.matchUrl != null && widget.matchUrl!.trim().isNotEmpty) {
-        _winUrlSub = ctrl.url.listen((currentUrl) {
-          if (_completed) return;
-          if (currentUrl.contains(widget.matchUrl!.trim())) {
-            _captureCookiesAndClose();
-          }
-        });
-      }
       if (_hasHtml) {
         await ctrl.loadStringContent(
           _injectBridgeIntoHtml(widget.html!, isWindows: true),
@@ -158,43 +163,62 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
     }
   }
 
-  void _initMobile() {
-    final ctrl = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..addJavaScriptChannel(
-        'BeatBossWV',
-        onMessageReceived: (msg) {
-          try {
-            _handleBridgeMessage(jsonDecode(msg.message));
-          } catch (_) {
-            _handleBridgeMessage(msg.message);
-          }
-        },
-      )
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageFinished: (currentUrl) async {
+  Future<void> _initMobile() async {
+    try {
+      final ctrl = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..addJavaScriptChannel(
+          'BeatBossWV',
+          onMessageReceived: (msg) {
             try {
-              await _mobileCtrl?.runJavaScript(_bridgeScript(isWindows: false));
-            } catch (_) {}
-            if (!_completed &&
-                widget.matchUrl != null &&
-                widget.matchUrl!.trim().isNotEmpty &&
-                currentUrl.contains(widget.matchUrl!.trim())) {
-              _captureCookiesAndClose();
+              _handleBridgeMessage(jsonDecode(msg.message));
+            } catch (_) {
+              _handleBridgeMessage(msg.message);
             }
           },
-        ),
-      );
-    _mobileCtrl = ctrl;
-    if (_hasHtml) {
-      ctrl.loadHtmlString(
-        _injectBridgeIntoHtml(widget.html!, isWindows: false),
-      );
-    } else if (widget.url != null && widget.url!.trim().isNotEmpty) {
-      ctrl.loadRequest(Uri.parse(widget.url!.trim()));
+        )
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onUrlChange: (change) {
+              final url = change.url;
+              if (url != null) _currentUrl = url;
+            },
+            onPageFinished: (currentUrl) async {
+              _currentUrl = currentUrl;
+              try {
+                await _mobileCtrl
+                    ?.runJavaScript(_bridgeScript(isWindows: false));
+              } catch (_) {}
+              _maybeAutoCapture(currentUrl);
+            },
+          ),
+        );
+      if (!_hasHtml && Platform.isAndroid) {
+        await ctrl.setUserAgent(
+          PluginWebViewDialog._androidChromeUserAgent,
+        );
+      }
+      _mobileCtrl = ctrl;
+      if (_hasHtml) {
+        await ctrl.loadHtmlString(
+          _injectBridgeIntoHtml(widget.html!, isWindows: false),
+        );
+      } else if (widget.url != null && widget.url!.trim().isNotEmpty) {
+        await ctrl.loadRequest(Uri.parse(widget.url!.trim()));
+      }
+      if (mounted) setState(() => _ready = true);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Failed to initialize WebView: $e');
     }
-    _ready = true;
+  }
+
+  void _maybeAutoCapture(String? url) {
+    if (_completed || _capturing) return;
+    final matchUrl = widget.matchUrl?.trim() ?? '';
+    if (matchUrl.isEmpty || url == null) return;
+    if (webViewUrlMatches(url, matchUrl)) {
+      unawaited(_captureCookiesAndClose(url));
+    }
   }
 
   void _handleBridgeMessage(dynamic raw) {
@@ -216,35 +240,175 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
       } else if (action == 'openExternal') {
         final rawUrl = msg['url']?.toString() ?? '';
         final uri = Uri.tryParse(rawUrl);
-        if (uri != null &&
-            (uri.scheme == 'https' || uri.scheme == 'http')) {
+        if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
           launchUrl(uri, mode: LaunchMode.externalApplication);
         }
       }
     }
   }
 
-  Future<void> _captureCookiesAndClose() async {
-    if (_completed || !mounted) return;
-    String? captured;
+  Uri? _targetCookieUri(String? currentUrl) {
+    final candidates = <String?>[
+      widget.matchUrl?.trim(),
+      currentUrl,
+      widget.url?.trim(),
+    ];
+    for (final raw in candidates) {
+      if (raw == null || raw.isEmpty) continue;
+      final uri = Uri.tryParse(raw);
+      if (uri != null &&
+          uri.isAbsolute &&
+          (uri.scheme == 'http' || uri.scheme == 'https') &&
+          uri.host.isNotEmpty) {
+        return uri.path.isEmpty ? uri.replace(path: '/') : uri;
+      }
+    }
+    return null;
+  }
+
+  Future<String> _readDocumentCookie(
+    String? currentUrl,
+    Uri? targetUri,
+  ) async {
     try {
+      dynamic raw;
       if (Platform.isWindows && _winCtrl != null) {
-        final raw = await _winCtrl!.executeScript('document.cookie');
-        captured = raw?.toString();
+        raw = await _winCtrl!.executeScript('document.cookie');
       } else if (_mobileCtrl != null) {
-        final raw =
+        raw =
             await _mobileCtrl!.runJavaScriptReturningResult('document.cookie');
-        captured = raw.toString();
-        if (captured.startsWith('"') &&
-            captured.endsWith('"') &&
-            captured.length >= 2) {
-          captured = jsonDecode(captured)?.toString();
+      }
+      var text = (raw == null || raw == 'null') ? '' : raw.toString();
+      if (text.startsWith('"') && text.endsWith('"') && text.length >= 2) {
+        try {
+          final decoded = jsonDecode(text);
+          if (decoded is String) text = decoded;
+        } catch (_) {}
+      }
+      if (text.trim().isEmpty) return '';
+      final current =
+          currentUrl == null ? null : Uri.tryParse(currentUrl.trim());
+      if (current == null || !current.isAbsolute || current.host.isEmpty) {
+        return text.trim();
+      }
+      final parsedCookies = <CapturedWebViewCookie>[];
+      for (final part in text.split(';')) {
+        final piece = part.trim();
+        final eq = piece.indexOf('=');
+        if (eq <= 0) continue;
+        parsedCookies.add(
+          CapturedWebViewCookie(
+            name: piece.substring(0, eq).trim(),
+            value: piece.substring(eq + 1),
+            domain: current.host,
+            path: '/',
+          ),
+        );
+      }
+      return buildCookieHeader(
+        parsedCookies,
+        url: targetUri ?? current,
+      );
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> _captureCookiesAndClose([String? currentUrl]) async {
+    if (_completed || _capturing || !mounted) return;
+    _capturing = true;
+    final url = currentUrl ?? _currentUrl;
+    final targetUri = _targetCookieUri(url);
+    var captured = '';
+    try {
+      if (targetUri != null) {
+        if (Platform.isWindows && _winCtrl != null) {
+          final cookies = await _winCtrl!.getCookies(targetUri.toString());
+          captured = buildCookieHeader(
+            cookies.map(
+              (cookie) => CapturedWebViewCookie(
+                name: cookie.name,
+                value: cookie.value,
+                domain: cookie.domain,
+                path: cookie.path,
+                expires: cookie.expires,
+              ),
+            ),
+            url: targetUri,
+          );
+        } else if (_mobileCtrl != null) {
+          final cookies =
+              await WebViewCookieManager().getCookies(domain: targetUri);
+          captured = buildCookieHeader(
+            cookies.map(
+              (cookie) => CapturedWebViewCookie(
+                name: cookie.name,
+                value: cookie.value,
+                domain: cookie.domain,
+                path: cookie.path,
+              ),
+            ),
+            url: targetUri,
+          );
         }
       }
     } catch (_) {}
-    if (!mounted || _completed) return;
+    if (captured.isEmpty) {
+      captured = await _readDocumentCookie(url, targetUri);
+    }
+    if (!mounted) return;
+    _capturing = false;
     _completed = true;
-    Navigator.of(context).pop(captured);
+    Navigator.of(context).pop(captured.isEmpty ? null : captured);
+  }
+
+  Future<String?> _showPasteDialog() {
+    var text = widget.initialValue?.toString() ?? '';
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Paste cookie header'),
+          content: SizedBox(
+            width: 520,
+            child: TextFormField(
+              initialValue: text,
+              maxLines: 6,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: 'Cookie header',
+                hintText: 'SID=...; __Secure-3PAPISID=...; ...',
+              ),
+              onChanged: (value) => text = value,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = text.trim();
+                if (value.isEmpty) return;
+                Navigator.of(dialogContext).pop(value);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _pasteManually() async {
+    if (_completed || _capturing) return;
+    final pasted = await _showPasteDialog();
+    if (pasted == null || !mounted || _completed) return;
+    _completed = true;
+    Navigator.of(context).pop(pasted);
   }
 
   @override
@@ -278,9 +442,17 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
               actions: [
                 if (!_hasHtml && _error == null)
                   TextButton.icon(
-                    onPressed: _captureCookiesAndClose,
+                    onPressed: _capturing
+                        ? null
+                        : () => _captureCookiesAndClose(_currentUrl),
                     icon: const Icon(Icons.check_rounded, size: 18),
                     label: const Text('Done'),
+                  ),
+                if (!_hasHtml)
+                  IconButton(
+                    tooltip: 'Paste cookie header',
+                    icon: const Icon(Icons.content_paste_rounded, size: 20),
+                    onPressed: _pasteManually,
                   ),
                 IconButton(
                   icon: const Icon(Icons.close_rounded),
@@ -333,4 +505,3 @@ class _PluginWebViewDialogBodyState extends State<_PluginWebViewDialogBody> {
     );
   }
 }
-

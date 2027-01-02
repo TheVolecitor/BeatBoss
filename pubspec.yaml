@@ -57,8 +57,8 @@ dependencies:
   url_launcher: ^6.2.4
   file_selector: ^1.0.3
   devlipi: ^0.0.5
-  webview_flutter: ^4.10.0
-  webview_windows: ^0.4.0
+  webview_flutter: ^4.14.1
+  webview_flutter_windows: ^1.4.0
   permission_handler: ^11.3.0
   tray_manager: ^0.2.4
   window_manager: ^0.4.3
