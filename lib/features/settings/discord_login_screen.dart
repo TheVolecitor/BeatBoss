@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_windows/webview_windows.dart' as win_wv;
+import 'package:webview_flutter_windows/webview_flutter_windows.dart' as win_wv;
 
 /// In-app Discord login screen modeled after Kizzy's `DiscordLoginWebView`.
 /// Loads `https://discord.com/login` and captures the session token from
@@ -138,7 +138,8 @@ class _DiscordLoginScreenState extends State<DiscordLoginScreen> {
     }
 
     try {
-      final raw = await controller.runJavaScriptReturningResult(_extractTokenJs);
+      final raw =
+          await controller.runJavaScriptReturningResult(_extractTokenJs);
       final token = _normalizeJsString(raw);
       if (token.isNotEmpty && mounted && !_captured) {
         _captured = true;
@@ -211,4 +212,3 @@ class _DiscordLoginScreenState extends State<DiscordLoginScreen> {
     );
   }
 }
-

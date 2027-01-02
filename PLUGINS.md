@@ -273,7 +273,7 @@ Writes `[JSPlugin:<id>] ...` to BeatBoss diagnostics/console.
 Many streaming APIs require user cookies, CSRF tokens, or OAuth tokens. Here is how authentication & cookie/token persistence work in BeatBoss:
 
 ### How BeatBoss Handles WebView Cookie Capture
-For built-in integrations that require browser sign-in (such as YouTube Music and Discord Gateway RPC), BeatBoss uses an in-app WebView (`webview_flutter` on mobile/macOS, `webview_windows` on Windows) to let the user sign in directly on the provider's login page, reads the resulting session cookies (`Cookie` header / `Set-Cookie` / auth token) from the WebView cookie manager or page storage, and persists them locally in Hive/secure storage.
+For built-in integrations that require browser sign-in (such as YouTube Music and Discord Gateway RPC), BeatBoss uses an in-app WebView (`webview_flutter` on mobile/macOS, `webview_flutter_windows` on Windows) to let the user sign in directly on the provider's login page. For plugin login URLs, BeatBoss reads the full platform WebView cookie store for the page — including `HttpOnly` session cookies that `document.cookie` cannot see — filters expired/domain/path cookies, and saves the resulting `Cookie` header (`name=value; ...`) to the plugin setting. If the cookie store is unavailable or empty it falls back to `document.cookie`, and a manual paste action is always available.
 
 > [!NOTE]
 > Plugins can open an interactive in-app WebView directly from **Addon Settings** by declaring a `webview` setting field in `manifest.json`. This works for both **provider login / cookie capture** and **custom HTML/CSS/JS configuration UIs**.
@@ -295,7 +295,7 @@ Declare a `webview` field with `url` (and optional `matchUrl` to auto-close & ca
 }
 ```
 
-When the user reaches `matchUrl` (or taps **Done**), BeatBoss reads `document.cookie` and saves it to `settings.sessionCookie`.
+When the user reaches `matchUrl` (or taps **Done**), BeatBoss reads the full WebView cookie store for that URL (`WebViewCookieManager.getCookies` on Android/iOS/macOS, `WebviewController.getCookies` on Windows), filters out expired and non-matching domain/path cookies, and saves the resulting `name=value; ...` header to `settings.sessionCookie`. `matchUrl` compares scheme, host, port, and path (never query parameters), so a login URL containing `continue=https://music.youtube.com/` does not trigger early capture. If the cookie store returns nothing, BeatBoss falls back to `document.cookie`. Users can also tap the paste button in the WebView app bar (or use the paste field on Linux, where no embedded WebView is available) to enter a cookie header manually.
 
 #### Option B: Custom Plugin Config UI (`html` or `getSettingsHtml`)
 Plugins can render their own HTML/CSS/JS interface inside the WebView, either via `html` in `manifest.json` or dynamically by exporting `getSettingsHtml(fieldKey, settings)` in `index.js`.

@@ -1962,6 +1962,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.15.1"
+  webview_flutter_windows:
+    dependency: "direct main"
+    description:
+      name: webview_flutter_windows
+      sha256: fb924864968e212be80eafb087fb8015c450e5a97730f9e07b747b95c19edcb3
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.4.0"
   webview_flutter_wkwebview:
     dependency: transitive
     description:
@@ -1970,14 +1978,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.27.2"
-  webview_windows:
-    dependency: "direct main"
-    description:
-      name: webview_windows
-      sha256: "47fcad5875a45db29dbb5c9e6709bf5c88dcc429049872701343f91ed7255730"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.4.0"
   win32:
     dependency: "direct main"
     description:

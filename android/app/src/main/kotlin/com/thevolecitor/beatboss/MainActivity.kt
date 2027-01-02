@@ -24,6 +24,7 @@ import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.webkit.CookieManager
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -43,6 +44,7 @@ class MainActivity : FlutterActivity() {
     private var pendingSafTreeResult: MethodChannel.Result? = null
     private val videoExportChannelName = "com.beatboss.app/video_export"
     private val deepLinkChannelName = "com.thevolecitor.beatboss/deep_link"
+    private val webViewCookieChannelName = "com.beatboss.app/webview_cookies"
     private val discordRpcChannelName = "com.beatboss.app/discord_rpc"
     private val downloadNotifChannelId = "beatboss_downloads"
     private var networkChannel: MethodChannel? = null
@@ -105,6 +107,27 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(messenger, webViewCookieChannelName).setMethodCallHandler { call, result ->
+            if (call.method == "getCookies") {
+                val url = call.argument<String>("url")
+                if (url.isNullOrBlank()) {
+                    result.error("INVALID_ARGS", "Missing URL", null)
+                } else {
+                    try {
+                        result.success(CookieManager.getInstance().getCookie(url))
+                    } catch (e: Exception) {
+                        result.error(
+                            "COOKIE_READ_FAILED",
+                            e.message ?: "Failed to read cookies",
+                            null,
+                        )
+                    }
+                }
+            } else {
+                result.notImplemented()
             }
         }
 
